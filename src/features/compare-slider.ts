@@ -43,6 +43,9 @@ export function initCompareSliders(root: ParentNode = document): void {
     const stop = (): void => {
       dragging = false;
     };
+    // The retouch brush overlays this stage and owns the pointer while it is
+    // open. Capturing here would steal the stroke's moves and its pointerup.
+    const brushActive = (): boolean => figure.classList.contains('retouchOn');
     const setFromPointer = (clientX: number): void => {
       if (figure.dataset.compareOn === 'false') return;
       const rect = stage.getBoundingClientRect();
@@ -52,6 +55,7 @@ export function initCompareSliders(root: ParentNode = document): void {
       apply(pct);
     };
     stage.addEventListener('pointerdown', (e) => {
+      if (brushActive()) return;
       e.preventDefault();
       dragging = true;
       try {
@@ -62,6 +66,7 @@ export function initCompareSliders(root: ParentNode = document): void {
       setFromPointer(e.clientX);
     });
     stage.addEventListener('pointermove', (e) => {
+      if (brushActive()) return;
       if (dragging || stage.hasPointerCapture?.(e.pointerId)) setFromPointer(e.clientX);
     });
     window.addEventListener('pointerup', stop);

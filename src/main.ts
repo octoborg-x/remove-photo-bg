@@ -1518,6 +1518,12 @@ function onRetouchPointerDown(e: PointerEvent): void {
 function onRetouchPointerMove(e: PointerEvent): void {
   const s = retouchSession;
   if (!s || !s.drawing || !retouchOverlay) return;
+  // A release that never reached the canvas (lost capture, focus change) would
+  // otherwise leave the stroke live and paint on every later hover.
+  if (e.pointerType !== 'touch' && e.buttons === 0) {
+    onRetouchPointerUp(e);
+    return;
+  }
   const p = retouchPointerPoint(e, retouchOverlay);
   const points = s.drawing.points;
   const last = points[points.length - 1];
@@ -1593,6 +1599,7 @@ function buildRetouchOverlay(s: RetouchSession): void {
   canvas.addEventListener('pointermove', onRetouchPointerMove);
   canvas.addEventListener('pointerup', onRetouchPointerUp);
   canvas.addEventListener('pointercancel', onRetouchPointerUp);
+  canvas.addEventListener('lostpointercapture', onRetouchPointerUp);
 }
 
 function enterRetouchMode(): void {

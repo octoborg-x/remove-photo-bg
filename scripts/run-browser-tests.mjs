@@ -879,6 +879,56 @@ try {
       `alpha ${retouchSave.beforeAlpha} → ${retouchSave.afterAlpha}, panel ${retouchSave.panelHiddenAfter}, download ${retouchSave.downloadHiddenAfter}`,
     );
 
+    // Real pointer gesture: the compare slider's stage handler must not capture
+    // the brush's pointer, or the stroke never gets pointerup and keeps painting
+    // on hover. Synthetic dispatchEvent cannot catch that (no active pointer to
+    // capture), so this one drives the actual mouse.
+    await page.waitForFunction(
+      () => {
+        const b = document.getElementById('resultEditToggle');
+        return b && !b.hidden && b.getBoundingClientRect().width > 0;
+      },
+      { timeout: 20000 },
+    );
+    const pointerRect = await page.evaluate(() => {
+      document.getElementById('resultEditToggle').click();
+      document.getElementById('retouchErase').click();
+      const c = document.getElementById('retouchCanvas');
+      const r = c.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    });
+    const canvasAlphaSum = () =>
+      page.evaluate(() => {
+        const c = document.getElementById('retouchCanvas');
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let sum = 0;
+        for (let i = 3; i < d.length; i += 4) sum += d[i];
+        return sum;
+      });
+    const pointerBefore = await canvasAlphaSum();
+    const px = pointerRect.left + pointerRect.width / 2;
+    const py = pointerRect.top + pointerRect.height / 2;
+    await page.mouse.move(px, py);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(px + i * 8, py + i * 4);
+    }
+    await page.mouse.up();
+    const pointerAfterRelease = await canvasAlphaSum();
+    const pointerUndoEnabled = await page.evaluate(
+      () => !document.getElementById('retouchUndo').disabled,
+    );
+    await page.mouse.move(px + pointerRect.width * 0.3, py + pointerRect.height * 0.3);
+    const pointerAfterHover = await canvasAlphaSum();
+    record(
+      'a real mouse drag commits one stroke and releasing ends it',
+      pointerUndoEnabled &&
+        pointerAfterRelease !== pointerBefore &&
+        pointerAfterHover === pointerAfterRelease,
+      `undo ${pointerUndoEnabled}, release changed ${pointerAfterRelease !== pointerBefore}, hover changed ${pointerAfterHover !== pointerAfterRelease}`,
+    );
+    await page.evaluate(() => document.getElementById('retouchCancel').click());
+
     const retouchCancel = await page.evaluate(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const dl = document.getElementById('downloadImage');

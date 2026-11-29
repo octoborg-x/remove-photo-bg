@@ -1509,6 +1509,7 @@
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
+                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene" disabled>Scenes</button>
                   <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
                 </div>
               </div>
@@ -1874,6 +1875,11 @@
                     </div>
                   </div>
 
+                  <!-- Smart Scenes Tab -->
+                  <div id="panelScene" class="editorPanel scenePanel" role="tabpanel" aria-labelledby="tabScene" hidden>
+                    <div id="sceneEditor"></div>
+                  </div>
+
                   <!-- Bulk Tab -->
                   <div id="panelBulk" class="editorPanel" role="tabpanel" aria-labelledby="tabBulk" hidden>
                     <div class="bulkPanel">
@@ -1934,8 +1940,11 @@
                     </div>
                   </div>
 
-                  <!-- Manual Retouch Panel — compact icon-only toolbar -->
+                  <!-- Manual Retouch Panel — floating, draggable icon toolbar over the photo -->
                   <div id="retouchPanel" class="retouchPanel" hidden role="region" aria-label="Retouch">
+                    <button id="retouchGrip" type="button" class="retouchGrip" aria-label="Move retouch toolbar" title="Drag to move · double-click to reset" aria-describedby="retouchHintText">
+                      <span class="retouchGripDots" aria-hidden="true"></span>
+                    </button>
                     <div class="retouchToolbar" role="toolbar" aria-label="Retouch tools">
 
                       <div class="retouchGroup" role="group" aria-label="Brush tool">
@@ -1964,16 +1973,6 @@
                             <line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" />
                           </svg>
                         </button>
-                        <div id="retouchBrushPopover" class="retouchPopover" hidden>
-                          <label class="retouchSlider">
-                            <span>Size <span id="retouchSizeValue" class="retouchValue">48px</span></span>
-                            <input id="retouchSize" type="range" min="4" max="160" step="1" value="48" aria-label="Brush size" />
-                          </label>
-                          <label class="retouchSlider">
-                            <span>Feather <span id="retouchFeatherValue" class="retouchValue">40%</span></span>
-                            <input id="retouchFeather" type="range" min="0" max="100" step="1" value="40" aria-label="Stroke feather" />
-                          </label>
-                        </div>
                       </div>
 
                       <span class="retouchDivider" aria-hidden="true"></span>
@@ -1997,8 +1996,11 @@
                         </svg>
                       </button>
 
+                    </div>
+                    <!-- Commit actions stay outside the scrolling toolbar so Save
+                         is reachable without scrolling on a phone. -->
+                    <div class="retouchActions">
                       <span class="retouchDivider" aria-hidden="true"></span>
-
                       <button id="retouchCancel" type="button" class="retouchIconBtn" title="Cancel" aria-label="Cancel">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                           <path d="M18 6 6 18" /><path d="m6 6 12 12" />
@@ -2010,7 +2012,18 @@
                         </svg>
                       </button>
                     </div>
-                    <span class="retouchHint">Edits the mask only.</span>
+                    <span id="retouchHintText" class="retouchHint">Edits the mask only.</span>
+                    <!-- Outside the scrolling toolbar so the popover is never clipped. -->
+                    <div id="retouchBrushPopover" class="retouchPopover" hidden>
+                      <label class="retouchSlider">
+                        <span>Size <span id="retouchSizeValue" class="retouchValue">48px</span></span>
+                        <input id="retouchSize" type="range" min="4" max="160" step="1" value="48" aria-label="Brush size" />
+                      </label>
+                      <label class="retouchSlider">
+                        <span>Feather <span id="retouchFeatherValue" class="retouchValue">40%</span></span>
+                        <input id="retouchFeather" type="range" min="0" max="100" step="1" value="40" aria-label="Stroke feather" />
+                      </label>
+                    </div>
                   </div>
                 </div>
               </div>

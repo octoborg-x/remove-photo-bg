@@ -1725,6 +1725,7 @@
     background: transparent;
   }
   #panelStep,
+  #panelScene,
   #panelBulk {
     flex: 1 1 auto;
     min-height: 0;
@@ -1735,6 +1736,7 @@
     overflow-y: auto;
   }
   #panelStep[hidden],
+  #panelScene[hidden],
   #panelBulk[hidden] {
     display: none;
   }
@@ -2446,21 +2448,95 @@
     }
   }
 
-  /* ——— Manual retouch panel: compact icon-only toolbar ——— */
+  /* ——— Manual retouch panel: a floating, draggable icon toolbar ———
+     It used to sit in the tab body under the image, which stole height from the
+     stage the user is painting on. It is now fixed-positioned over the image
+     frame (main.ts computes the start point and clamps drags to the editor) and
+     takes no layout space at all. */
   .retouchPanel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 50;
     flex: none;
+    width: max-content;
+    max-width: calc(100vw - 1.5rem);
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.3rem 0.5rem;
+    justify-content: flex-start;
+    gap: 0.45rem;
+    padding: 0.3rem 0.5rem 0.3rem 0.3rem;
     border: 1px solid var(--color-slate-200);
     border-radius: 999px;
-    background: var(--color-slate-50);
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow:
+      0 18px 40px -18px rgb(9 9 11 / 0.45),
+      0 2px 8px rgb(9 9 11 / 0.1);
+    cursor: grab;
+    user-select: none;
+    animation: retouchPanelIn 0.18s ease;
+  }
+  .retouchPanel.is-dragging {
+    cursor: grabbing;
+    box-shadow:
+      0 24px 48px -18px rgb(9 9 11 / 0.5),
+      0 3px 10px rgb(9 9 11 / 0.14);
   }
   .retouchPanel[hidden] {
     display: none;
   }
+  @keyframes retouchPanelIn {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .retouchPanel {
+      animation: none;
+    }
+  }
+
+  /* Explicit drag handle: a real button so it is focusable and the arrow keys
+     can nudge the bar (main.ts handles both pointer and keyboard movement). */
+  .retouchGrip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 2.25rem;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0.6rem;
+    background: transparent;
+    color: var(--color-slate-400);
+    cursor: grab;
+    touch-action: none;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .retouchGrip:hover,
+  .retouchPanel.is-dragging .retouchGrip {
+    background: var(--color-slate-100);
+    color: var(--color-slate-600);
+  }
+  .retouchGrip:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .retouchGripDots {
+    width: 0.4rem;
+    height: 1.15rem;
+    background-image: radial-gradient(currentColor 1.2px, transparent 1.3px);
+    background-size: 0.4rem 0.4rem;
+    background-position: 0 0;
+  }
+
 
   .retouchToolbar {
     display: flex;
@@ -2472,6 +2548,12 @@
     display: inline-flex;
     gap: 0.1rem;
     position: relative;
+  }
+  .retouchActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex: none;
   }
   .retouchDivider {
     width: 1px;
@@ -2535,6 +2617,7 @@
 
   .retouchHint {
     display: none;
+    margin-left: auto;
     font-size: 0.64rem;
     font-weight: 500;
     color: var(--color-slate-400);
@@ -2544,6 +2627,44 @@
   @media (min-width: 860px) {
     .retouchHint {
       display: inline;
+    }
+  }
+
+  /* Phones: keep the bar to one compact row that is narrower than the stage.
+     The buttons scroll horizontally instead of wrapping, so the bar never
+     covers a third of the photo. The grip and the hint stay in place. */
+  @media (max-width: 639px) {
+    .retouchPanel {
+      max-width: min(calc(100vw - 3rem), 19rem);
+      gap: 0.3rem;
+      padding: 0.22rem 0.35rem 0.22rem 0.22rem;
+    }
+    .retouchGrip {
+      width: 1.35rem;
+      height: 2rem;
+    }
+    .retouchIconBtn {
+      width: 2rem;
+      height: 2rem;
+    }
+    .retouchIconBtn svg {
+      width: 1rem;
+      height: 1rem;
+    }
+    .retouchDivider {
+      height: 1.1rem;
+      margin: 0 0.1rem;
+    }
+    .retouchToolbar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      touch-action: pan-x;
+      -webkit-overflow-scrolling: touch;
+    }
+    .retouchToolbar::-webkit-scrollbar {
+      display: none;
     }
   }
 
@@ -3910,5 +4031,577 @@ button {
   button,
   .stepView.stepFadeIn {
     animation: none;
+  }
+}
+
+/* ——— Smart Scenes: static product environments ———
+   Two columns: the scene stage + adjustments on the left, the scene library on
+   the right. Everything is token-driven so it follows the light/dark theme. */
+@layer components {
+  .scenePanel {
+    container-type: inline-size;
+  }
+  .sceneEditor {
+    padding-bottom: 0.25rem;
+  }
+  .sceneWorkspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    gap: 0.9rem;
+    align-items: start;
+  }
+  .sceneMain {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-width: 0;
+  }
+  .sceneStageCard,
+  .sceneControlsCard,
+  .sceneCatalog {
+    border: 1px solid var(--color-slate-200);
+    border-radius: 1rem;
+    background: var(--color-white);
+    box-shadow: var(--shadow-float);
+  }
+  .sceneStageCard {
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+  .sceneStageHead,
+  .sceneCatalogHead,
+  .scenePremiumHead,
+  .sceneControlsHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .sceneStageTitle,
+  .sceneCatalogHead h4,
+  .scenePremiumHead h4,
+  .sceneControlsHead h4 {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--color-slate-900);
+  }
+  .sceneStageMeta,
+  .sceneCatalogBadge,
+  .scenePremiumBadge {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 0.64rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-slate-500);
+    border: 1px solid var(--color-slate-200);
+    border-radius: 9999px;
+    padding: 0.12rem 0.5rem;
+    white-space: nowrap;
+  }
+  .sceneStage {
+    position: relative;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background:
+      repeating-conic-gradient(var(--color-slate-100) 0% 25%, var(--color-white) 0% 50%) 50% / 18px 18px;
+    border: 1px solid var(--color-slate-200);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+  }
+  .sceneCanvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: min(62vh, 620px);
+  }
+  .sceneLoading,
+  .sceneEmpty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-align: center;
+    padding: 1.25rem;
+    font-size: 0.75rem;
+    color: var(--color-slate-600);
+    background: color-mix(in srgb, var(--color-white) 72%, transparent);
+    backdrop-filter: blur(3px);
+  }
+  .sceneEmpty[hidden] {
+    display: none;
+  }
+  .sceneLoading {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.18s ease 0.12s, visibility 0s linear 0.3s;
+    pointer-events: none;
+  }
+  .sceneStage[data-loading='true'] .sceneLoading {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0.12s, 0s;
+  }
+  .sceneSpinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 2px solid var(--color-slate-300);
+    border-top-color: var(--color-blue-600);
+    animation: sceneSpin 0.7s linear infinite;
+    flex: none;
+  }
+  @keyframes sceneSpin {
+    to { transform: rotate(360deg); }
+  }
+  .sceneStatus {
+    margin: 0;
+    min-height: 1rem;
+    font-size: 0.68rem;
+    color: var(--color-slate-500);
+    font-variant-numeric: tabular-nums;
+  }
+  .sceneExportBar {
+    display: flex;
+    align-items: end;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  .sceneField {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-slate-500);
+    min-width: 0;
+    flex: 1 1 9rem;
+  }
+  .sceneField--color {
+    flex: 0 0 auto;
+  }
+  .sceneSelect {
+    width: 100%;
+    appearance: none;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-800);
+    border-radius: 0.5rem;
+    padding: 0.42rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  .sceneSelect:focus-visible,
+  .sceneCategory:focus-visible,
+  .sceneCard:focus-visible,
+  .sceneResetBtn:focus-visible,
+  .sceneDownload:focus-visible,
+  .sceneField--color input:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .sceneField--color input[type='color'] {
+    width: 3rem;
+    height: 2rem;
+    padding: 0.15rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.5rem;
+    background: var(--color-white);
+    cursor: pointer;
+  }
+  .sceneDownload {
+    flex: 0 0 auto;
+    padding: 0.55rem 1rem;
+    border-radius: 0.55rem;
+    font-size: 0.74rem;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .sceneDownload:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .sceneControlsCard {
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+  .sceneControlsHead h4 {
+    font-size: 0.74rem;
+  }
+  .sceneResetBtn {
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    border-radius: 0.5rem;
+    padding: 0.25rem 0.55rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+  }
+  .sceneResetBtn:hover {
+    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+  }
+  .sceneControlGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 0.7rem 0.9rem;
+  }
+  .sceneControl {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .sceneControlLabel {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--color-slate-700);
+  }
+  .sceneControlValue {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 0.64rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-blue-600);
+  }
+  .sceneControl input[type='range'] {
+    width: 100%;
+    accent-color: var(--color-blue-600);
+  }
+  .sceneControl input[type='range']:disabled {
+    opacity: 0.4;
+  }
+  .sceneControlDivider {
+    height: 1px;
+    background: var(--color-slate-100);
+  }
+  .sceneSwitch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--color-slate-600);
+    cursor: pointer;
+    user-select: none;
+  }
+  .sceneSwitch input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sceneSwitchTrack {
+    position: relative;
+    width: 1.7rem;
+    height: 0.95rem;
+    border-radius: 9999px;
+    background: var(--color-slate-300);
+    transition: background 0.15s ease;
+    flex: none;
+  }
+  .sceneSwitchTrack::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: calc(0.95rem - 4px);
+    height: calc(0.95rem - 4px);
+    border-radius: 9999px;
+    background: var(--color-white);
+    box-shadow: 0 1px 2px rgb(9 9 11 / 0.25);
+    transition: transform 0.15s ease;
+  }
+  .sceneSwitch input:checked + .sceneSwitchTrack {
+    background: var(--color-blue-600);
+  }
+  .sceneSwitch input:checked + .sceneSwitchTrack::after {
+    transform: translateX(0.75rem);
+  }
+  .sceneSwitch input:focus-visible + .sceneSwitchTrack {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
+  /* ——— Scene library ——— */
+  .sceneCatalog {
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    position: sticky;
+    top: 0.5rem;
+  }
+  .sceneCategories {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .sceneCategory {
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    border-radius: 9999px;
+    padding: 0.22rem 0.6rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .sceneCategory:hover {
+    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+  }
+  .sceneCategory[aria-pressed='true'] {
+    background: var(--color-blue-600);
+    border-color: var(--color-blue-600);
+    color: var(--color-white);
+  }
+  .sceneGallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.55rem;
+  }
+  .sceneCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.7rem;
+    overflow: hidden;
+    background: var(--color-white);
+    padding: 0;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .sceneCard:hover:not(:disabled) {
+    border-color: var(--color-slate-300);
+    box-shadow: var(--shadow-float);
+    transform: translateY(-1px);
+  }
+  .sceneCard.is-selected {
+    border-color: var(--color-blue-600);
+    box-shadow: 0 0 0 1px var(--color-blue-600);
+  }
+  .sceneCard:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .sceneCardThumb {
+    position: relative;
+    display: block;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    background: var(--color-slate-100);
+  }
+  .sceneCardThumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .sceneCardChip {
+    position: absolute;
+    left: 0.3rem;
+    bottom: 0.3rem;
+    font-size: 0.56rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.3rem;
+    background: rgb(9 9 11 / 0.7);
+    color: #fff;
+  }
+  .sceneCardBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+    padding: 0.4rem 0.5rem 0.45rem;
+    min-width: 0;
+  }
+  .sceneCardName {
+    font-size: 0.7rem;
+    font-weight: 650;
+    color: var(--color-slate-900);
+    line-height: 1.2;
+  }
+  .sceneCardCategory {
+    font-size: 0.58rem;
+    color: var(--color-slate-500);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sceneCardCheck {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 9999px;
+    background: var(--color-blue-600);
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.7);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+  .sceneCard.is-selected .sceneCardCheck {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* Locked premium packs: a representative gradient, never a fake photo. */
+  .scenePremiumHead {
+    margin-top: 0.35rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  .scenePremiumNote {
+    margin: 0;
+    font-size: 0.62rem;
+    line-height: 1.35;
+    color: var(--color-slate-500);
+  }
+  .scenePremium {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+  .scenePackCard {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    text-align: left;
+    border: 1px dashed var(--color-slate-300);
+    border-radius: 0.7rem;
+    background: var(--color-slate-50);
+    padding: 0.4rem;
+    cursor: not-allowed;
+  }
+  .scenePackCard:disabled {
+    opacity: 1;
+  }
+  .scenePackThumb {
+    position: relative;
+    flex: none;
+    width: 4.2rem;
+    aspect-ratio: 4 / 3;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--pack-a), var(--pack-b));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .scenePackThumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgb(9 9 11 / 0.05), rgb(9 9 11 / 0.35));
+  }
+  .scenePackLock {
+    position: relative;
+    z-index: 1;
+    width: 1.15rem;
+    height: 1.15rem;
+    color: rgb(255 255 255 / 0.92);
+    filter: drop-shadow(0 1px 2px rgb(9 9 11 / 0.45));
+  }
+  .scenePackLock svg {
+    width: 100%;
+    height: 100%;
+  }
+  .scenePackBadge {
+    position: absolute;
+    z-index: 1;
+    top: 0.2rem;
+    right: 0.2rem;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 0.08rem 0.28rem;
+    border-radius: 0.25rem;
+    color: #fff;
+  }
+  .scenePackBadge--pro {
+    background: rgb(9 9 11 / 0.8);
+  }
+  .scenePackBadge--soon {
+    background: rgb(37 99 235 / 0.9);
+  }
+  .scenePackBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .scenePackName {
+    font-size: 0.7rem;
+    font-weight: 650;
+    color: var(--color-slate-800);
+    line-height: 1.2;
+  }
+  .scenePackDesc {
+    font-size: 0.6rem;
+    line-height: 1.3;
+    color: var(--color-slate-500);
+  }
+
+  @container (max-width: 60rem) {
+    .sceneWorkspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .sceneCatalog {
+      position: static;
+    }
+    .sceneGallery {
+      grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+    }
+    .scenePremium {
+      grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    }
+  }
+  @media (max-width: 520px) {
+    .sceneStageCard,
+    .sceneControlsCard,
+    .sceneCatalog {
+      padding: 0.7rem;
+    }
+    .sceneExportBar {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .sceneField,
+    .sceneField--color {
+      flex: 1 1 auto;
+    }
+    .sceneDownload {
+      width: 100%;
+    }
+    .sceneGallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 }

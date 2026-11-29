@@ -148,6 +148,24 @@ async function chooseFile(page, filePath) {
   throw new Error(`could not open the file chooser for ${filePath}`);
 }
 
+// Smart Scenes paints asynchronously (background decode + worker). A render is
+// complete when the counter advanced and the stage left its loading state.
+async function waitForSceneRender(page, minRenders = 1) {
+  await page.waitForFunction(
+    (min) => {
+      const root = document.getElementById('sceneEditor');
+      const stage = document.getElementById('sceneStage');
+      return (
+        !!root &&
+        Number(root.dataset.renders || 0) >= min &&
+        stage?.dataset.loading === 'false'
+      );
+    },
+    { timeout: 30000 },
+    minRenders,
+  );
+}
+
 async function waitForServer(url, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -737,10 +755,9 @@ try {
     );
 
     // ——— Manual retouch: open → stroke → Save, then open → Cancel ———
-    // The edit icon lives only on the Result tab. Opening it swaps the
-    // background & export block for the retouch panel in the same slot; Save
-    // commits the edited alpha and restores the block, Cancel restores it
-    // pixel-for-pixel.
+    // The edit icon lives only on the Result tab. It opens a floating brush
+    // toolbar over the photo and an overlay canvas; Save commits the edited
+    // alpha, Cancel restores the result pixel-for-pixel.
     const retouchEntry = await page.evaluate(() => {
       const btn = document.getElementById('resultEditToggle');
       const panel = document.getElementById('retouchPanel');
@@ -754,7 +771,7 @@ try {
       };
     });
     record(
-      'the retouch edit icon appears in the result actions, above the shared panel slot',
+      'the retouch edit icon appears in the result actions with the toolbar still closed',
       retouchEntry.hasBtn &&
         retouchEntry.hidden === false &&
         retouchEntry.visible &&
@@ -762,6 +779,164 @@ try {
         retouchEntry.sameSlot,
       `btn ${retouchEntry.hasBtn} hidden ${retouchEntry.hidden} visible ${retouchEntry.visible} sameSlot ${retouchEntry.sameSlot}`,
     );
+
+    // The brush bar floats over the photo instead of taking height from the
+    // stage: opening it must not move or shrink the image frame.
+    const retouchFloat = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const frame = document.getElementById('outputFrame').getBoundingClientRect();
+      document.getElementById('resultEditToggle').click();
+      await sleep(80);
+      const panel = document.getElementById('retouchPanel');
+      const after = document.getElementById('outputFrame').getBoundingClientRect();
+      const bar = panel.getBoundingClientRect();
+      const photo = document.getElementById('retouchCanvas')?.getBoundingClientRect();
+      const editor = document.querySelector('.studioTabBody').getBoundingClientRect();
+      return {
+        start: { x: Math.round(bar.x), y: Math.round(bar.y) },
+        position: getComputedStyle(panel).position,
+        cursor: getComputedStyle(panel).cursor,
+        frameUnchanged:
+          Math.abs(frame.width - after.width) < 1 &&
+          Math.abs(frame.height - after.height) < 1 &&
+          Math.abs(frame.top - after.top) < 1,
+        // The bar is wider than a narrow photo, so require its centre to sit
+        // over the photo rather than full containment.
+        overPhoto:
+          !!photo &&
+          bar.left + bar.width / 2 >= photo.left &&
+          bar.left + bar.width / 2 <= photo.right &&
+          bar.top + bar.height / 2 >= photo.top &&
+          bar.top + bar.height / 2 <= photo.bottom,
+        insideEditor:
+          bar.left >= editor.left - 1 &&
+          bar.right <= editor.right + 1 &&
+          bar.top >= editor.top - 1 &&
+          bar.bottom <= editor.bottom + 1,
+      };
+    });
+    record(
+      'the retouch toolbar floats over the photo and takes no height from the stage',
+      retouchFloat.position === 'fixed' &&
+        retouchFloat.cursor === 'grab' &&
+        retouchFloat.frameUnchanged &&
+        retouchFloat.overPhoto &&
+        retouchFloat.insideEditor,
+      `${retouchFloat.position} at ${retouchFloat.start.x},${retouchFloat.start.y} frameUnchanged ${retouchFloat.frameUnchanged}`,
+    );
+
+    const gripBox = await (await page.$('#retouchGrip')).boundingBox();
+    await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(gripBox.x + gripBox.width / 2 + 140, gripBox.y + gripBox.height / 2 - 70, {
+      steps: 6,
+    });
+    const draggingFlag = await page.evaluate(
+      () => document.getElementById('retouchPanel')?.dataset.dragging ?? '',
+    );
+    await page.mouse.up();
+    const draggedTo = await page.evaluate(() => {
+      const r = document.getElementById('retouchPanel').getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y) };
+    });
+    record(
+      'dragging the grip moves the toolbar by the pointer delta',
+      draggingFlag === 'true' &&
+        Math.abs(draggedTo.x - (retouchFloat.start.x + 140)) <= 1 &&
+        Math.abs(draggedTo.y - (retouchFloat.start.y - 70)) <= 1,
+      `${draggingFlag} ${retouchFloat.start.x},${retouchFloat.start.y} → ${draggedTo.x},${draggedTo.y}`,
+    );
+
+    await page.focus('#retouchGrip');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowDown');
+    const nudgedTo = await page.evaluate(() => {
+      const r = document.getElementById('retouchPanel').getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y) };
+    });
+    record(
+      'the arrow keys nudge the focused toolbar',
+      Math.abs(nudgedTo.x - (draggedTo.x - 12)) <= 1 &&
+        Math.abs(nudgedTo.y - (draggedTo.y + 12)) <= 1,
+      `${draggedTo.x},${draggedTo.y} → ${nudgedTo.x},${nudgedTo.y}`,
+    );
+
+    // Drag far past the top-left corner: the bar must stay inside the editor.
+    const gripAgain = await (await page.$('#retouchGrip')).boundingBox();
+    await page.mouse.move(gripAgain.x + 8, gripAgain.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(2, 2, { steps: 6 });
+    await page.mouse.up();
+    const clampedBar = await page.evaluate(() => {
+      const r = document.getElementById('retouchPanel').getBoundingClientRect();
+      const editor = document.querySelector('.studioTabBody').getBoundingClientRect();
+      return {
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        inside:
+          r.left >= editor.left - 1 &&
+          r.top >= editor.top - 1 &&
+          r.right <= editor.right + 1 &&
+          r.bottom <= editor.bottom + 1,
+      };
+    });
+    record(
+      'a drag past the edge clamps the toolbar inside the editor',
+      clampedBar.inside,
+      `${clampedBar.x},${clampedBar.y}`,
+    );
+
+    const gripReset = await (await page.$('#retouchGrip')).boundingBox();
+    await page.mouse.click(gripReset.x + gripReset.width / 2, gripReset.y + gripReset.height / 2, {
+      clickCount: 2,
+    });
+    const resetTo = await page.evaluate(() => {
+      const r = document.getElementById('retouchPanel').getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y) };
+    });
+    record(
+      'double-clicking the grip restores the default position over the photo',
+      Math.abs(resetTo.x - retouchFloat.start.x) <= 1 &&
+        Math.abs(resetTo.y - retouchFloat.start.y) <= 1,
+      `${resetTo.x},${resetTo.y}`,
+    );
+
+    // Phone width: one compact, horizontally scrollable row, narrower than the
+    // stage, with the commit actions pinned outside the scroll area.
+    await page.setViewport({ width: 390, height: 844 });
+    await new Promise((r) => setTimeout(r, 300));
+    const mobileBar = await page.evaluate(() => {
+      const bar = document.getElementById('retouchPanel');
+      const r = bar.getBoundingClientRect();
+      const editor = document.querySelector('.studioTabBody').getBoundingClientRect();
+      const toolbar = bar.querySelector('.retouchToolbar');
+      const save = document.getElementById('retouchSave').getBoundingClientRect();
+      return {
+        height: Math.round(r.height),
+        narrower: r.width < editor.width - 1,
+        fits: r.left >= 0 && r.right <= window.innerWidth + 1,
+        scrollable: toolbar.scrollWidth > toolbar.clientWidth + 1,
+        nowrap: getComputedStyle(toolbar).flexWrap === 'nowrap',
+        saveVisible: save.width > 0 && save.left >= r.left - 1 && save.right <= r.right + 1,
+      };
+    });
+    record(
+      'on a phone the toolbar is one compact, scrollable row that keeps Save visible',
+      mobileBar.height < 60 &&
+        mobileBar.narrower &&
+        mobileBar.fits &&
+        mobileBar.scrollable &&
+        mobileBar.nowrap &&
+        mobileBar.saveVisible,
+      `h ${mobileBar.height} narrower ${mobileBar.narrower} scrollable ${mobileBar.scrollable} save ${mobileBar.saveVisible}`,
+    );
+    await page.setViewport({ width: 800, height: 600 });
+    await new Promise((r) => setTimeout(r, 300));
+
+    await page.click('#retouchCancel');
+    await page.waitForFunction(() => document.getElementById('retouchPanel')?.hidden === true, {
+      timeout: 10000,
+    });
 
     const retouchSave = await page.evaluate(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1405,6 +1580,403 @@ try {
       }
     });
     record('no third-party requests during processing', thirdParty.length === 0, thirdParty.slice(0, 3).join(', '));
+    await page.close();
+  }
+
+  // ——— Scenario 1b: Smart Scenes — static environments, no extra inference ———
+  {
+    const page = await browser.newPage();
+    await page.evaluateOnNewDocument(() => {
+      // Count inference requests so scene switching can be proved not to re-run
+      // the model, and capture download clicks so the encoded exports can be
+      // inspected without writing files.
+      window.__inferenceRuns = 0;
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          const post = this.postMessage.bind(this);
+          this.postMessage = (message, transfer) => {
+            try {
+              if (message && message.kind === 'run') window.__inferenceRuns += 1;
+            } catch {
+              /* ignore */
+            }
+            return post(message, transfer);
+          };
+        }
+      };
+      window.__downloads = [];
+      const nativeClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) {
+          window.__downloads.push({ href: this.href, download: this.download });
+          return;
+        }
+        return nativeClick.call(this);
+      };
+    });
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+
+    const sceneTabBefore = await page.evaluate(() => {
+      const tab = document.getElementById('tabScene');
+      return { exists: !!tab, disabled: tab ? tab.disabled : true };
+    });
+    record(
+      'the Scenes tab exists and stays disabled until a cut-out exists',
+      sceneTabBefore.exists && sceneTabBefore.disabled,
+      `exists ${sceneTabBefore.exists} disabled ${sceneTabBefore.disabled}`,
+    );
+
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    // Let edge refinement settle so the preview hashes below are stable.
+    await page
+      .waitForFunction(() => document.getElementById('refineNotice')?.hidden !== false, {
+        timeout: 300000,
+      })
+      .catch(() => {});
+    const runsAfterResult = await page.evaluate(() => window.__inferenceRuns);
+
+    await page.click('#tabScene');
+    await page.waitForFunction(() => document.getElementById('panelScene')?.hidden === false, {
+      timeout: 20000,
+    });
+    await waitForSceneRender(page, 1);
+
+    const catalog = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('#sceneGallery .sceneCard'));
+      const packs = Array.from(document.querySelectorAll('#scenePremium .scenePackCard'));
+      const cats = Array.from(document.querySelectorAll('#sceneCategories .sceneCategory'));
+      const root = document.getElementById('sceneEditor');
+      return {
+        freeCount: cards.length,
+        galleryCount: document.getElementById('sceneGallery')?.dataset.count ?? '',
+        categories: cats.map((c) => c.dataset.category),
+        thumbsOk: cards.every((c) =>
+          (c.querySelector('img')?.getAttribute('src') ?? '').startsWith('/scenes/thumbnails/'),
+        ),
+        premiumCount: packs.length,
+        premiumAllDisabled: packs.every((p) => p.disabled === true),
+        badges: packs.map((p) => p.dataset.badge),
+        descriptions: packs.map((p) => p.querySelector('.scenePackDesc')?.textContent?.trim() ?? ''),
+        locks: packs.every((p) => !!p.querySelector('.scenePackLock svg')),
+        selectedCards: document.querySelectorAll('#sceneGallery .sceneCard[aria-pressed="true"]')
+          .length,
+        sceneId: root?.dataset.sceneId ?? '',
+        renders: Number(root?.dataset.renders || 0),
+        renderMode: root?.dataset.renderMode ?? '',
+      };
+    });
+    record(
+      'the Free Pack shows all 12 scenes as selectable cards with thumbnails',
+      catalog.freeCount === 12 &&
+        catalog.galleryCount === '12' &&
+        catalog.thumbsOk &&
+        catalog.selectedCards === 1,
+      `${catalog.freeCount} cards, selected ${catalog.selectedCards}`,
+    );
+    record(
+      'the five premium collections are visible, locked, badged and described',
+      catalog.premiumCount === 5 &&
+        catalog.premiumAllDisabled &&
+        catalog.locks &&
+        catalog.badges.includes('PRO') &&
+        catalog.badges.includes('SOON') &&
+        catalog.descriptions.every((d) => d.length > 20),
+      `${catalog.premiumCount} packs [${catalog.badges.join(',')}]`,
+    );
+    record(
+      'the preview renders through the compositor (worker when available)',
+      catalog.renders >= 1 && ['worker', 'main'].includes(catalog.renderMode),
+      `${catalog.renders} renders via ${catalog.renderMode}`,
+    );
+
+    const premiumClick = await page.evaluate(() => {
+      const root = document.getElementById('sceneEditor');
+      const before = root?.dataset.sceneId ?? '';
+      document.querySelector('#scenePremium .scenePackCard')?.click();
+      return { before, after: root?.dataset.sceneId ?? '' };
+    });
+    record(
+      'clicking a locked premium card never changes the editor',
+      premiumClick.before === premiumClick.after && premiumClick.before !== '',
+      `${premiumClick.before} → ${premiumClick.after}`,
+    );
+
+    await page.click('#sceneCategories .sceneCategory[data-category="cosmetics"]');
+    const filtered = await page.evaluate(() => ({
+      count: document.querySelectorAll('#sceneGallery .sceneCard').length,
+      categories: Array.from(document.querySelectorAll('#sceneGallery .sceneCardCategory')).map(
+        (el) => el.textContent,
+      ),
+      selectedChip: document.querySelector('#sceneCategories .sceneCategory[aria-pressed="true"]')
+        ?.dataset.category,
+    }));
+    record(
+      'a category chip filters the gallery to that category',
+      filtered.count === 3 &&
+        filtered.selectedChip === 'cosmetics' &&
+        filtered.categories.every((c) => c === 'Cosmetics & Skincare'),
+      `${filtered.count} cards`,
+    );
+
+    const hashPreview = () =>
+      page.evaluate(() => {
+        const canvas = document.getElementById('sceneCanvas');
+        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        let hash = 0;
+        for (let i = 0; i < data.length; i += 97) hash = (hash * 31 + data[i]) >>> 0;
+        return { hash, width: canvas.width, height: canvas.height };
+      });
+
+    const first = await hashPreview();
+    await page.click('#sceneGallery .sceneCard[data-scene-id="free-cosmetics-marble"]');
+    await page.waitForFunction(
+      () => document.getElementById('sceneEditor')?.dataset.sceneId === 'free-cosmetics-marble',
+      { timeout: 10000 },
+    );
+    await waitForSceneRender(page, catalog.renders + 1);
+    const second = await hashPreview();
+    const afterScene = await page.evaluate(() => ({
+      selected: document.querySelector('#sceneGallery .sceneCard[aria-pressed="true"]')?.dataset
+        .sceneId,
+      runs: window.__inferenceRuns,
+    }));
+    record(
+      'selecting a scene re-renders the preview and marks the card selected',
+      second.hash !== first.hash && afterScene.selected === 'free-cosmetics-marble',
+      `hash ${first.hash} → ${second.hash}`,
+    );
+    record(
+      'switching scenes does not re-run background removal',
+      afterScene.runs === runsAfterResult,
+      `${runsAfterResult} → ${afterScene.runs} inference runs`,
+    );
+
+    const controlState = await page.evaluate(() => {
+      const posX = document.getElementById('scenePosX');
+      posX.value = '30';
+      posX.dispatchEvent(new Event('input', { bubbles: true }));
+      return { label: document.getElementById('scenePosXValue')?.textContent };
+    });
+    await waitForSceneRender(page, catalog.renders + 2);
+    const moved = await hashPreview();
+    record(
+      'the horizontal position control moves the product in the preview',
+      moved.hash !== second.hash && controlState.label === '30',
+      `hash ${second.hash} → ${moved.hash}`,
+    );
+
+    const shadowOff = await page.evaluate(() => {
+      const toggle = document.getElementById('sceneShadowToggle');
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      return {
+        shadows: document.getElementById('sceneStage')?.dataset.shadows,
+        disabled: document.getElementById('sceneShadowOpacity')?.disabled,
+      };
+    });
+    await waitForSceneRender(page, catalog.renders + 3);
+    const withoutShadow = await hashPreview();
+    record(
+      'the shadow toggle removes the shadow layer and disables its sliders',
+      withoutShadow.hash !== moved.hash && shadowOff.shadows === 'off' && shadowOff.disabled === true,
+      `shadows ${shadowOff.shadows}`,
+    );
+
+    await page.evaluate(() => {
+      const toggle = document.getElementById('sceneShadowToggle');
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      const opacity = document.getElementById('sceneShadowOpacity');
+      opacity.value = '200';
+      opacity.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForSceneRender(page, catalog.renders + 4);
+    const strongShadow = await hashPreview();
+    record(
+      'the shadow opacity control changes the rendered shadow',
+      strongShadow.hash !== withoutShadow.hash,
+      `hash ${withoutShadow.hash} → ${strongShadow.hash}`,
+    );
+
+    const runSceneExport = async (format, size) =>
+      page.evaluate(
+        async (nextFormat, nextSize) => {
+          const formatSelect = document.getElementById('sceneFormat');
+          formatSelect.value = nextFormat;
+          formatSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          const sizeSelect = document.getElementById('sceneSize');
+          sizeSelect.value = nextSize;
+          sizeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          const before = window.__downloads.length;
+          document.getElementById('sceneDownload').click();
+          const start = Date.now();
+          while (window.__downloads.length === before && Date.now() - start < 30000) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return window.__downloads[window.__downloads.length - 1] ?? null;
+        },
+        format,
+        size,
+      );
+
+    const decodeExport = (href) =>
+      page.evaluate(async (dataUrl) => {
+        const img = new Image();
+        img.src = dataUrl;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        return {
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          cornerAlpha: ctx.getImageData(1, 1, 1, 1).data[3],
+        };
+      }, href);
+
+    const pngExport = await runSceneExport('png-scene', 'square');
+    const pngInfo = pngExport ? await decodeExport(pngExport.href) : null;
+    record(
+      'PNG scene export downloads at the chosen 1080 × 1080 resolution',
+      !!pngExport &&
+        pngExport.href.startsWith('data:image/png') &&
+        pngExport.download.endsWith('.png') &&
+        pngInfo.width === 1080 &&
+        pngInfo.height === 1080 &&
+        pngInfo.cornerAlpha === 255,
+      `${pngExport?.download} ${pngInfo?.width}×${pngInfo?.height}`,
+    );
+
+    const jpegExport = await runSceneExport('jpeg-scene', 'story');
+    const jpegInfo = jpegExport ? await decodeExport(jpegExport.href) : null;
+    record(
+      'JPG scene export flattens the scene at 1080 × 1920',
+      !!jpegExport &&
+        jpegExport.href.startsWith('data:image/jpeg') &&
+        jpegExport.download.endsWith('.jpg') &&
+        jpegInfo.width === 1080 &&
+        jpegInfo.height === 1920,
+      `${jpegExport?.download} ${jpegInfo?.width}×${jpegInfo?.height}`,
+    );
+
+    const webpExport = await runSceneExport('webp-scene', 'landscape');
+    const webpInfo = webpExport ? await decodeExport(webpExport.href) : null;
+    record(
+      'WebP scene export works at 1920 × 1080',
+      !!webpExport &&
+        webpExport.href.startsWith('data:image/webp') &&
+        webpExport.download.endsWith('.webp') &&
+        webpInfo.width === 1920 &&
+        webpInfo.height === 1080,
+      `${webpExport?.download} ${webpInfo?.width}×${webpInfo?.height}`,
+    );
+
+    const transparentExport = await runSceneExport('png-transparent', 'square');
+    const transparentInfo = transparentExport ? await decodeExport(transparentExport.href) : null;
+    record(
+      'transparent PNG export is produced only when explicitly chosen',
+      !!transparentExport &&
+        transparentInfo.width === 1080 &&
+        transparentInfo.cornerAlpha === 0,
+      `corner alpha ${transparentInfo?.cornerAlpha}`,
+    );
+
+    // Missing asset: make the next background fetch fail and confirm the card is
+    // marked unavailable instead of compositing a blank surface.
+    await page.click('#sceneCategories .sceneCategory[data-category="all"]');
+    const missing = await page.evaluate(async () => {
+      const nativeFetch = window.fetch;
+      window.fetch = (url, options) =>
+        String(url).includes('free-food-premium')
+          ? Promise.resolve(new Response('', { status: 404 }))
+          : nativeFetch(url, options);
+      document.querySelector('#sceneGallery .sceneCard[data-scene-id="free-food-premium"]')?.click();
+      const start = Date.now();
+      let state = '';
+      while (Date.now() - start < 15000) {
+        const card = document.querySelector(
+          '#sceneGallery .sceneCard[data-scene-id="free-food-premium"]',
+        );
+        state = card?.dataset.state ?? '';
+        if (state === 'unavailable') break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const card = document.querySelector(
+        '#sceneGallery .sceneCard[data-scene-id="free-food-premium"]',
+      );
+      window.fetch = nativeFetch;
+      return {
+        state,
+        disabled: card?.disabled ?? false,
+        chip: card?.querySelector('.sceneCardChip')?.textContent ?? '',
+        status: document.getElementById('sceneStatus')?.textContent ?? '',
+      };
+    });
+    record(
+      'a scene whose background fails to load is marked unavailable',
+      missing.state === 'unavailable' &&
+        missing.disabled === true &&
+        missing.chip === 'Unavailable' &&
+        /unavailable|could not be loaded/i.test(missing.status),
+      `${missing.state} / ${missing.status}`,
+    );
+
+    // Mobile: one column, library under the stage, no horizontal overflow.
+    await page.setViewport({ width: 390, height: 844 });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const mobile = await page.evaluate(() => {
+      const stage = document.querySelector('.sceneStageCard')?.getBoundingClientRect();
+      const catalogEl = document.querySelector('.sceneCatalog')?.getBoundingClientRect();
+      const panel = document.getElementById('panelScene');
+      const clipped = Array.from(document.querySelectorAll('#panelScene *')).filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.right > window.innerWidth + 1;
+      }).length;
+      return {
+        stacked: !!stage && !!catalogEl && catalogEl.top >= stage.bottom - 1,
+        // The page itself can overflow on a phone for reasons outside this tab,
+        // so measure the scene panel and its own descendants.
+        panelOverflow: panel.scrollWidth - panel.clientWidth,
+        clipped,
+      };
+    });
+    record(
+      'the scene editor stacks on a phone width without horizontal overflow',
+      mobile.stacked && mobile.panelOverflow <= 1 && mobile.clipped === 0,
+      `stacked ${mobile.stacked}, panel overflow ${mobile.panelOverflow}px, clipped ${mobile.clipped}`,
+    );
+    await page.setViewport({ width: 1280, height: 900 });
+
+    // Regression: the Photo tab still owns the cut-out and its export.
+    await page.click('#tabStep');
+    await page.waitForFunction(() => document.getElementById('panelScene')?.hidden === true, {
+      timeout: 10000,
+    });
+    const regression = await page.evaluate(() => ({
+      hasResult: !!document.querySelector('#outputBox img'),
+      sceneHidden: document.getElementById('panelScene')?.hidden === true,
+      sceneTabEnabled: document.getElementById('tabScene')?.disabled === false,
+      downloadHref: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      runs: window.__inferenceRuns,
+    }));
+    record(
+      'the Photo result and its export survive a round-trip through Scenes',
+      regression.hasResult &&
+        regression.sceneHidden &&
+        regression.sceneTabEnabled &&
+        regression.downloadHref.startsWith('data:image/') &&
+        regression.runs === runsAfterResult,
+      `runs ${regression.runs}`,
+    );
     await page.close();
   }
 

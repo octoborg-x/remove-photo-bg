@@ -1,0 +1,734 @@
+// The Smart Scenes editor panel: scene gallery, live preview and export.
+//
+// It owns only scene UI state and rendering. The transparent cut-out is read
+// through `getProduct()` (the existing result canvas), so switching scenes never
+// re-runs background removal and the source alpha is never modified.
+
+import {
+  PREMIUM_PACKS,
+  SCENE_CATEGORY_LABELS,
+  SCENE_CATEGORY_OPTIONS,
+  filterScenes,
+  premiumBadgeLabel,
+  sceneById,
+  sceneCardState,
+  type Scene,
+  type SceneCategoryFilter,
+  type ScenePack,
+} from './catalog';
+import { SceneAssetCache } from './assets';
+import { composeScene, type SceneImage } from './compositor';
+import { SCENE_SIZE_PRESETS, resolveOutputSize } from './placement';
+import {
+  SCENE_EXPORT_FORMATS,
+  initialSceneState,
+  isTransparentExport,
+  normalizeSceneFormat,
+  sceneExportFileName,
+  sceneFormatInfo,
+  sceneRenderKey,
+  selectCategory,
+  selectScene,
+  setBackdrop,
+  setSceneFormat,
+  setSizePreset,
+  updateAdjustments,
+  updateShadow,
+  resetAdjustments,
+  type SceneEditorState,
+} from './scene-editor';
+import { encodeSceneCanvas, sceneFormatSupported, triggerDownload } from './scene-export';
+
+export interface ScenePanelOptions {
+  root: HTMLElement;
+  /** The current transparent cut-out, or null before the first result. */
+  getProduct: () => HTMLCanvasElement | null;
+  log?: (message: string) => void;
+}
+
+export interface ScenePanel {
+  /** The tab became visible. */
+  open(): void;
+  /** The tab was left; rendering stops until the next open. */
+  close(): void;
+  /** The cut-out changed (new run, retouch, restored bulk result). */
+  refreshProduct(): void;
+  dispose(): void;
+}
+
+const PREVIEW_MAX_SIDE = 960;
+const PREVIEW_PRODUCT_MAX_SIDE = 1200;
+
+function createEl<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function template(): string {
+  return `
+    <div class="sceneWorkspace">
+      <section class="sceneMain" aria-label="Scene preview and controls">
+        <div class="sceneStageCard">
+          <div class="sceneStageHead">
+            <span class="sceneStageTitle">Scene preview</span>
+            <span id="sceneStageMeta" class="sceneStageMeta"></span>
+          </div>
+          <div id="sceneStage" class="sceneStage" data-loading="false">
+            <canvas id="sceneCanvas" class="sceneCanvas" width="800" height="600" aria-label="Scene preview"></canvas>
+            <div class="sceneLoading" aria-hidden="true"><span class="sceneSpinner"></span><span>Applying scene…</span></div>
+            <div id="sceneEmpty" class="sceneEmpty" hidden><p>Process a photo first — your cut-out appears here.</p></div>
+          </div>
+          <p id="sceneStatus" class="sceneStatus" role="status" aria-live="polite"></p>
+          <div class="sceneExportBar">
+            <label class="sceneField" for="sceneFormat">
+              <span>Format</span>
+              <select id="sceneFormat" class="sceneSelect"></select>
+            </label>
+            <label class="sceneField" for="sceneSize">
+              <span>Size</span>
+              <select id="sceneSize" class="sceneSelect"></select>
+            </label>
+            <button id="sceneDownload" type="button" class="sceneDownload btn-obsidian">Download scene</button>
+          </div>
+        </div>
+
+        <div class="sceneControlsCard">
+          <div class="sceneControlsHead">
+            <h4>Adjust product</h4>
+            <button id="sceneReset" type="button" class="sceneResetBtn">Reset positioning</button>
+          </div>
+          <div class="sceneControlGrid">
+            <div class="sceneControl">
+              <div class="sceneControlLabel"><label for="scenePosX">Horizontal position</label><span id="scenePosXValue" class="sceneControlValue">0</span></div>
+              <input id="scenePosX" type="range" min="-45" max="45" step="1" value="0" />
+            </div>
+            <div class="sceneControl">
+              <div class="sceneControlLabel"><label for="scenePosY">Vertical position</label><span id="scenePosYValue" class="sceneControlValue">0</span></div>
+              <input id="scenePosY" type="range" min="-45" max="45" step="1" value="0" />
+            </div>
+            <div class="sceneControl">
+              <div class="sceneControlLabel"><label for="sceneScale">Product scale</label><span id="sceneScaleValue" class="sceneControlValue">100%</span></div>
+              <input id="sceneScale" type="range" min="40" max="160" step="1" value="100" />
+            </div>
+          </div>
+
+          <div class="sceneControlDivider" role="presentation"></div>
+
+          <div class="sceneControlsHead">
+            <h4>Shadow</h4>
+            <label class="sceneSwitch">
+              <input id="sceneShadowToggle" type="checkbox" checked />
+              <span class="sceneSwitchTrack" aria-hidden="true"></span>
+              <span class="sceneSwitchText">Shadows on</span>
+            </label>
+          </div>
+          <div class="sceneControlGrid">
+            <div class="sceneControl">
+              <div class="sceneControlLabel"><label for="sceneShadowOpacity">Shadow opacity</label><span id="sceneShadowOpacityValue" class="sceneControlValue">100%</span></div>
+              <input id="sceneShadowOpacity" type="range" min="0" max="200" step="5" value="100" />
+            </div>
+            <div class="sceneControl">
+              <div class="sceneControlLabel"><label for="sceneShadowBlur">Shadow blur</label><span id="sceneShadowBlurValue" class="sceneControlValue">100%</span></div>
+              <input id="sceneShadowBlur" type="range" min="0" max="200" step="5" value="100" />
+            </div>
+            <div class="sceneControl">
+              <div class="sceneControlLabel"><label for="sceneShadowOffset">Shadow offset</label><span id="sceneShadowOffsetValue" class="sceneControlValue">100%</span></div>
+              <input id="sceneShadowOffset" type="range" min="0" max="200" step="5" value="100" />
+            </div>
+          </div>
+
+          <div class="sceneControlDivider" role="presentation"></div>
+
+          <div class="sceneControlGrid">
+            <label class="sceneField" for="sceneFit">
+              <span>Background fit</span>
+              <select id="sceneFit" class="sceneSelect">
+                <option value="cover">Cover — fill the frame</option>
+                <option value="contain">Contain — show the whole scene</option>
+              </select>
+            </label>
+            <label class="sceneField sceneField--color" for="sceneBackdrop">
+              <span>Backdrop colour</span>
+              <input id="sceneBackdrop" type="color" value="#f4f4f5" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sceneCatalog" aria-label="Scene catalog">
+        <div class="sceneCatalogHead">
+          <h4>Scene library</h4>
+          <span class="sceneCatalogBadge">Free pack · 12</span>
+        </div>
+        <div id="sceneCategories" class="sceneCategories" role="group" aria-label="Filter scenes by category"></div>
+        <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
+
+        <div class="scenePremiumHead">
+          <h4>Premium collections</h4>
+          <span class="scenePremiumBadge">Locked</span>
+        </div>
+        <p class="scenePremiumNote">Planned collections. Shown for preview only — nothing here can be used yet.</p>
+        <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
+      </aside>
+    </div>
+  `;
+}
+
+export function createScenePanel(options: ScenePanelOptions): ScenePanel {
+  const { root } = options;
+  root.classList.add('sceneEditor');
+  root.innerHTML = template();
+
+  const query = <T extends HTMLElement>(selector: string): T => {
+    const el = root.querySelector<T>(selector);
+    if (!el) throw new Error(`Scene panel element missing: ${selector}`);
+    return el;
+  };
+
+  const stageEl = query<HTMLElement>('#sceneStage');
+  const canvas = query<HTMLCanvasElement>('#sceneCanvas');
+  const emptyEl = query<HTMLElement>('#sceneEmpty');
+  const statusEl = query<HTMLElement>('#sceneStatus');
+  const stageMetaEl = query<HTMLElement>('#sceneStageMeta');
+  const categoriesEl = query<HTMLElement>('#sceneCategories');
+  const galleryEl = query<HTMLElement>('#sceneGallery');
+  const premiumEl = query<HTMLElement>('#scenePremium');
+  const formatSelect = query<HTMLSelectElement>('#sceneFormat');
+  const sizeSelect = query<HTMLSelectElement>('#sceneSize');
+  const downloadBtn = query<HTMLButtonElement>('#sceneDownload');
+  const resetBtn = query<HTMLButtonElement>('#sceneReset');
+  const posXInput = query<HTMLInputElement>('#scenePosX');
+  const posYInput = query<HTMLInputElement>('#scenePosY');
+  const scaleInput = query<HTMLInputElement>('#sceneScale');
+  const shadowToggle = query<HTMLInputElement>('#sceneShadowToggle');
+  const shadowOpacityInput = query<HTMLInputElement>('#sceneShadowOpacity');
+  const shadowBlurInput = query<HTMLInputElement>('#sceneShadowBlur');
+  const shadowOffsetInput = query<HTMLInputElement>('#sceneShadowOffset');
+  const fitSelect = query<HTMLSelectElement>('#sceneFit');
+  const backdropInput = query<HTMLInputElement>('#sceneBackdrop');
+  const posXValue = query<HTMLElement>('#scenePosXValue');
+  const posYValue = query<HTMLElement>('#scenePosYValue');
+  const scaleValue = query<HTMLElement>('#sceneScaleValue');
+  const shadowOpacityValue = query<HTMLElement>('#sceneShadowOpacityValue');
+  const shadowBlurValue = query<HTMLElement>('#sceneShadowBlurValue');
+  const shadowOffsetValue = query<HTMLElement>('#sceneShadowOffsetValue');
+
+  let state = initialSceneState();
+  let open = false;
+  let disposed = false;
+  let galleryBuilt = false;
+  let renderToken = 0;
+  let rafId = 0;
+  let lastKey = '';
+  let renderCount = 0;
+  let exporting = false;
+
+  const assets = new SceneAssetCache();
+  let productSource: HTMLCanvasElement | null = null;
+  let productRevision = 0;
+  let previewProductBitmap: ImageBitmap | null = null;
+  let previewProductRevision = -1;
+
+  const log = (message: string): void => options.log?.(message);
+
+  function currentScene(): Scene {
+    return sceneById(state.sceneId) ?? sceneById(initialSceneState().sceneId)!;
+  }
+
+  function setStatus(message: string): void {
+    statusEl.textContent = message;
+  }
+
+  function showStageMessage(message: string | null): void {
+    emptyEl.hidden = message === null;
+    if (message !== null) {
+      const p = emptyEl.querySelector('p');
+      if (p) p.textContent = message;
+    }
+  }
+
+  function setLoading(value: boolean): void {
+    stageEl.dataset.loading = value ? 'true' : 'false';
+  }
+
+  function updateStageMeta(): void {
+    const size = resolveOutputSize(state.sizePresetId);
+    stageMetaEl.textContent = `${size.width} × ${size.height} px`;
+    canvas.style.aspectRatio = `${size.width} / ${size.height}`;
+  }
+
+  function updateExportAvailability(): void {
+    const hasProduct = Boolean(productSource);
+    downloadBtn.disabled = !hasProduct || exporting;
+    downloadBtn.textContent = exporting ? 'Preparing…' : 'Download scene';
+    downloadBtn.setAttribute('aria-busy', String(exporting));
+  }
+
+  function syncControls(): void {
+    const a = state.adjustments;
+    posXInput.value = String(Math.round(a.offsetX * 100));
+    posYInput.value = String(Math.round(a.offsetY * 100));
+    scaleInput.value = String(Math.round(a.scale * 100));
+    shadowToggle.checked = a.shadow.enabled;
+    shadowOpacityInput.value = String(Math.round(a.shadow.opacity * 100));
+    shadowBlurInput.value = String(Math.round(a.shadow.blur * 100));
+    shadowOffsetInput.value = String(Math.round(a.shadow.offset * 100));
+    fitSelect.value = a.fit;
+    backdropInput.value = state.backdrop;
+    formatSelect.value = state.format;
+    sizeSelect.value = state.sizePresetId;
+    posXValue.textContent = `${Math.round(a.offsetX * 100)}`;
+    posYValue.textContent = `${Math.round(a.offsetY * 100)}`;
+    scaleValue.textContent = `${Math.round(a.scale * 100)}%`;
+    shadowOpacityValue.textContent = `${Math.round(a.shadow.opacity * 100)}%`;
+    shadowBlurValue.textContent = `${Math.round(a.shadow.blur * 100)}%`;
+    shadowOffsetValue.textContent = `${Math.round(a.shadow.offset * 100)}%`;
+    shadowOpacityInput.disabled = !a.shadow.enabled;
+    shadowBlurInput.disabled = !a.shadow.enabled;
+    shadowOffsetInput.disabled = !a.shadow.enabled;
+    stageEl.dataset.shadows = a.shadow.enabled ? 'on' : 'off';
+    updateStageMeta();
+  }
+
+  function updateRootData(): void {
+    root.dataset.sceneId = state.sceneId;
+    root.dataset.category = state.category;
+    root.dataset.format = state.format;
+    root.dataset.size = state.sizePresetId;
+    root.dataset.renders = String(renderCount);
+    root.dataset.open = String(open);
+  }
+
+  function applyState(next: SceneEditorState, opts: { sync?: boolean; force?: boolean } = {}): void {
+    if (next === state) return;
+    state = next;
+    updateRootData();
+    if (opts.sync) syncControls();
+    else updateStageMeta();
+    scheduleRender(opts.force === true);
+  }
+
+  // ——— Gallery ———
+
+  function updateCategoryButtons(): void {
+    for (const button of categoriesEl.querySelectorAll<HTMLButtonElement>('.sceneCategory')) {
+      button.setAttribute('aria-pressed', String(button.dataset.category === state.category));
+    }
+  }
+
+  function updateGallerySelection(): void {
+    for (const card of galleryEl.querySelectorAll<HTMLButtonElement>('.sceneCard')) {
+      const selected = card.dataset.sceneId === state.sceneId;
+      card.classList.toggle('is-selected', selected);
+      card.setAttribute('aria-pressed', String(selected));
+    }
+  }
+
+  function renderGallery(): void {
+    galleryEl.innerHTML = '';
+    const scenes = filterScenes(state.category);
+    for (const scene of scenes) {
+      const cardState = sceneCardState(scene, assets.failed);
+      const card = createEl('button', 'sceneCard');
+      card.type = 'button';
+      card.dataset.sceneId = scene.id;
+      card.dataset.state = cardState;
+      card.disabled = cardState !== 'free';
+      card.setAttribute('aria-pressed', String(scene.id === state.sceneId));
+      card.title =
+        cardState === 'unavailable'
+          ? `${scene.name} — background image unavailable`
+          : `${scene.name} · ${SCENE_CATEGORY_LABELS[scene.category]}`;
+
+      const thumb = createEl('span', 'sceneCardThumb');
+      const img = document.createElement('img');
+      img.src = scene.thumbnail;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.width = 240;
+      img.height = 180;
+      thumb.appendChild(img);
+      if (cardState === 'unavailable') {
+        const chip = createEl('span', 'sceneCardChip', 'Unavailable');
+        thumb.appendChild(chip);
+      }
+
+      const body = createEl('span', 'sceneCardBody');
+      body.appendChild(createEl('span', 'sceneCardName', scene.name));
+      body.appendChild(createEl('span', 'sceneCardCategory', SCENE_CATEGORY_LABELS[scene.category]));
+      const check = createEl('span', 'sceneCardCheck');
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = '✓';
+
+      card.append(thumb, body, check);
+      if (cardState === 'free') {
+        card.addEventListener('click', () => chooseScene(scene.id));
+      }
+      if (scene.id === state.sceneId) card.classList.add('is-selected');
+      galleryEl.appendChild(card);
+    }
+    galleryEl.dataset.count = String(scenes.length);
+  }
+
+  function renderPremium(): void {
+    premiumEl.innerHTML = '';
+    for (const pack of PREMIUM_PACKS) {
+      premiumEl.appendChild(premiumCard(pack));
+    }
+  }
+
+  function premiumCard(pack: ScenePack): HTMLButtonElement {
+    const card = createEl('button', 'scenePackCard');
+    card.type = 'button';
+    card.disabled = true;
+    card.dataset.packId = pack.id;
+    card.dataset.badge = premiumBadgeLabel(pack);
+    card.title = `${pack.name} — ${pack.description} (${premiumBadgeLabel(pack)}, not available yet)`;
+    card.setAttribute('aria-disabled', 'true');
+
+    const thumb = createEl('span', 'scenePackThumb');
+    thumb.style.setProperty('--pack-a', pack.accent[0]);
+    thumb.style.setProperty('--pack-b', pack.accent[1]);
+    const lock = createEl('span', 'scenePackLock');
+    lock.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+    const badge = createEl('span', `scenePackBadge scenePackBadge--${pack.badge.toLowerCase()}`, premiumBadgeLabel(pack));
+    thumb.append(lock, badge);
+
+    const body = createEl('span', 'scenePackBody');
+    body.appendChild(createEl('span', 'scenePackName', pack.name));
+    body.appendChild(createEl('span', 'scenePackDesc', pack.description));
+
+    card.append(thumb, body);
+    return card;
+  }
+
+  function buildCatalog(): void {
+    categoriesEl.innerHTML = '';
+    for (const option of SCENE_CATEGORY_OPTIONS) {
+      const button = createEl('button', 'sceneCategory', option.label);
+      button.type = 'button';
+      button.dataset.category = option.id;
+      button.setAttribute('aria-pressed', String(option.id === state.category));
+      button.addEventListener('click', () => chooseCategory(option.id));
+      categoriesEl.appendChild(button);
+    }
+    renderGallery();
+    renderPremium();
+    galleryBuilt = true;
+  }
+
+  function chooseCategory(category: SceneCategoryFilter): void {
+    const next = selectCategory(state, category);
+    if (next === state) return;
+    state = next;
+    updateRootData();
+    updateCategoryButtons();
+    renderGallery();
+    updateGallerySelection();
+  }
+
+  function chooseScene(sceneId: string): void {
+    const next = selectScene(state, sceneId);
+    if (next === state) return;
+    applyState(next, { sync: true, force: true });
+    updateGallerySelection();
+    const scene = sceneById(sceneId);
+    setStatus(scene ? `${scene.name} applied.` : '');
+    if (scene) log(`Scene: ${scene.name} (${SCENE_CATEGORY_LABELS[scene.category]})`);
+  }
+
+  // ——— Preview ———
+
+  function previewSize(): { width: number; height: number } {
+    const size = resolveOutputSize(state.sizePresetId);
+    const scale = Math.min(1, PREVIEW_MAX_SIDE / Math.max(size.width, size.height));
+    return {
+      width: Math.max(1, Math.round(size.width * scale)),
+      height: Math.max(1, Math.round(size.height * scale)),
+    };
+  }
+
+  function closePreviewProduct(): void {
+    previewProductBitmap?.close();
+    previewProductBitmap = null;
+    previewProductRevision = -1;
+  }
+
+  async function previewProduct(): Promise<SceneImage | null> {
+    if (!productSource) return null;
+    if (previewProductBitmap && previewProductRevision === productRevision) return previewProductBitmap;
+    const longest = Math.max(productSource.width, productSource.height);
+    if (typeof createImageBitmap !== 'function') return productSource;
+    try {
+      if (longest <= PREVIEW_PRODUCT_MAX_SIDE) {
+        previewProductBitmap = await createImageBitmap(productSource);
+      } else {
+        const scale = PREVIEW_PRODUCT_MAX_SIDE / longest;
+        const scratch = document.createElement('canvas');
+        scratch.width = Math.max(1, Math.round(productSource.width * scale));
+        scratch.height = Math.max(1, Math.round(productSource.height * scale));
+        const ctx = scratch.getContext('2d');
+        if (!ctx) return productSource;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(productSource, 0, 0, scratch.width, scratch.height);
+        previewProductBitmap = await createImageBitmap(scratch);
+      }
+      previewProductRevision = productRevision;
+      return previewProductBitmap;
+    } catch {
+      return productSource;
+    }
+  }
+
+  async function renderPreview(force: boolean): Promise<void> {
+    if (disposed || !open) return;
+    const product = productSource;
+    if (!product) {
+      showStageMessage('Process a photo first — your cut-out appears here.');
+      updateExportAvailability();
+      return;
+    }
+    showStageMessage(null);
+    const size = previewSize();
+    const key = sceneRenderKey(state, size.width, size.height, productRevision);
+    if (!force && key === lastKey) return;
+    const token = ++renderToken;
+    setLoading(true);
+
+    const scene = currentScene();
+    const background = await assets.get(scene.background);
+    if (token !== renderToken || disposed) return;
+    if (!background) {
+      setLoading(false);
+      showStageMessage('This scene image is unavailable. Pick another scene.');
+      setStatus(`${scene.name} could not be loaded.`);
+      renderGallery();
+      updateGallerySelection();
+      return;
+    }
+    const productImage = await previewProduct();
+    if (token !== renderToken || disposed) return;
+    if (!productImage) {
+      setLoading(false);
+      showStageMessage('This cut-out could not be prepared.');
+      return;
+    }
+
+    try {
+      const scratch = document.createElement('canvas');
+      const result = await composeScene(scratch, {
+        width: size.width,
+        height: size.height,
+        product: productImage,
+        background,
+        placement: scene.placement,
+        adjustments: state.adjustments,
+        shadow: scene.shadow,
+        backdrop: state.backdrop,
+        transparent: false,
+      });
+      if (token !== renderToken || disposed) return;
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not create a 2D canvas context');
+      ctx.clearRect(0, 0, size.width, size.height);
+      ctx.drawImage(scratch, 0, 0);
+      lastKey = key;
+      renderCount += 1;
+      root.dataset.renderMode = result.mode;
+      root.dataset.renderMs = result.ms.toFixed(1);
+      updateRootData();
+      const output = resolveOutputSize(state.sizePresetId);
+      setStatus(`${scene.name} · ${output.width} × ${output.height} export`);
+    } catch (err) {
+      showStageMessage('The scene preview could not be rendered.');
+      setStatus(err instanceof Error ? err.message : 'Scene preview failed.');
+    } finally {
+      if (token === renderToken) setLoading(false);
+    }
+  }
+
+  function scheduleRender(force = false): void {
+    if (!open || disposed) return;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      void renderPreview(force);
+    });
+  }
+
+  // ——— Export ———
+
+  async function exportScene(): Promise<void> {
+    if (exporting) return;
+    const product = productSource;
+    if (!product) return;
+    const scene = currentScene();
+    const size = resolveOutputSize(state.sizePresetId);
+    const format = normalizeSceneFormat(state.format, sceneFormatSupported('webp-scene'));
+    const info = sceneFormatInfo(format);
+    exporting = true;
+    updateExportAvailability();
+    root.setAttribute('aria-busy', 'true');
+    setStatus('Rendering export…');
+    try {
+      const transparent = isTransparentExport(format);
+      const background = transparent ? null : await assets.get(scene.background);
+      if (!transparent && !background) {
+        setStatus('This scene image is unavailable, so the export was cancelled.');
+        renderGallery();
+        return;
+      }
+      let productImage: SceneImage = product;
+      if (typeof createImageBitmap === 'function') {
+        productImage = await createImageBitmap(product);
+      }
+      try {
+        const target = document.createElement('canvas');
+        await composeScene(target, {
+          width: size.width,
+          height: size.height,
+          product: productImage,
+          background,
+          placement: scene.placement,
+          adjustments: state.adjustments,
+          shadow: scene.shadow,
+          backdrop: state.backdrop,
+          transparent,
+        });
+        const dataUrl = encodeSceneCanvas(target, format, state.backdrop);
+        triggerDownload(dataUrl, sceneExportFileName(state.sceneId, state.sizePresetId, format));
+        setStatus(`Exported ${info.label} at ${size.width} × ${size.height}.`);
+        log(`Scene export: ${scene.name} · ${info.label} · ${size.width}×${size.height}`);
+      } finally {
+        if (typeof ImageBitmap !== 'undefined' && productImage instanceof ImageBitmap) productImage.close();
+      }
+    } catch (err) {
+      setStatus(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed.');
+    } finally {
+      exporting = false;
+      updateExportAvailability();
+      root.removeAttribute('aria-busy');
+    }
+  }
+
+  // ——— Wiring ———
+
+  for (const preset of SCENE_SIZE_PRESETS) {
+    const option = document.createElement('option');
+    option.value = preset.id;
+    option.textContent = preset.label;
+    sizeSelect.appendChild(option);
+  }
+  for (const format of SCENE_EXPORT_FORMATS) {
+    const option = document.createElement('option');
+    const supported = sceneFormatSupported(format.id);
+    option.value = format.id;
+    option.textContent = supported ? format.label : `${format.label} (not supported)`;
+    option.disabled = !supported;
+    option.title = format.description;
+    formatSelect.appendChild(option);
+  }
+
+  posXInput.addEventListener('input', () => {
+    applyState(updateAdjustments(state, { offsetX: Number(posXInput.value) / 100 }), { sync: true });
+  });
+  posYInput.addEventListener('input', () => {
+    applyState(updateAdjustments(state, { offsetY: Number(posYInput.value) / 100 }), { sync: true });
+  });
+  scaleInput.addEventListener('input', () => {
+    applyState(updateAdjustments(state, { scale: Number(scaleInput.value) / 100 }), { sync: true });
+  });
+  shadowToggle.addEventListener('change', () => {
+    applyState(updateShadow(state, { enabled: shadowToggle.checked }), { sync: true });
+  });
+  shadowOpacityInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { opacity: Number(shadowOpacityInput.value) / 100 }), { sync: true });
+  });
+  shadowBlurInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { blur: Number(shadowBlurInput.value) / 100 }), { sync: true });
+  });
+  shadowOffsetInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { offset: Number(shadowOffsetInput.value) / 100 }), { sync: true });
+  });
+  fitSelect.addEventListener('change', () => {
+    applyState(updateAdjustments(state, { fit: fitSelect.value === 'contain' ? 'contain' : 'cover' }), { sync: true });
+  });
+  backdropInput.addEventListener('input', () => {
+    applyState(setBackdrop(state, backdropInput.value), { sync: true });
+  });
+  resetBtn.addEventListener('click', () => {
+    applyState(resetAdjustments(state), { sync: true, force: true });
+    setStatus('Positioning reset.');
+  });
+  sizeSelect.addEventListener('change', () => {
+    applyState(setSizePreset(state, sizeSelect.value), { sync: true, force: true });
+  });
+  formatSelect.addEventListener('change', () => {
+    applyState(setSceneFormat(state, formatSelect.value as SceneEditorState['format'], sceneFormatSupported('webp-scene')), { sync: true });
+    setStatus(sceneFormatInfo(state.format).description);
+  });
+  downloadBtn.addEventListener('click', () => void exportScene());
+
+  function refreshProduct(): void {
+    if (disposed) return;
+    const product = options.getProduct();
+    if (product === productSource) {
+      updateExportAvailability();
+      return;
+    }
+    productSource = product;
+    productRevision += 1;
+    lastKey = '';
+    closePreviewProduct();
+    updateExportAvailability();
+    if (!product) {
+      showStageMessage('Process a photo first — your cut-out appears here.');
+      return;
+    }
+    showStageMessage(null);
+    scheduleRender(true);
+  }
+
+  updateRootData();
+  syncControls();
+  updateExportAvailability();
+
+  return {
+    open(): void {
+      if (disposed) return;
+      open = true;
+      if (!galleryBuilt) buildCatalog();
+      updateRootData();
+      updateGallerySelection();
+      updateCategoryButtons();
+      updateStageMeta();
+      refreshProduct();
+      scheduleRender(true);
+    },
+    close(): void {
+      open = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+      updateRootData();
+    },
+    refreshProduct,
+    dispose(): void {
+      disposed = true;
+      open = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      closePreviewProduct();
+      assets.clear();
+    },
+  };
+}

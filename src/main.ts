@@ -186,6 +186,7 @@ import type {
   ModelManifestEntry,
   WorkerProgressMessage,
 } from './features/background-removal/types';
+import { createScenePanel } from './features/scenes/scene-panel';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
@@ -228,12 +229,23 @@ const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
+  scene: document.getElementById('tabScene')! as HTMLButtonElement,
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
+  scene: document.getElementById('panelScene')!,
   bulk: document.getElementById('panelBulk')!,
 };
+
+// Smart Scenes composites the existing cut-out onto static environments. The
+// panel reads `lastResultCanvas` lazily (declared below), so it is created here
+// with the other studio refs but never touches the cut-out before a result.
+const scenePanel = createScenePanel({
+  root: document.getElementById('sceneEditor')!,
+  getProduct: () => lastResultCanvas,
+  log: (message) => log(message),
+});
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
 const stepProcessingEl = document.getElementById('stepProcessing')!;
@@ -262,9 +274,12 @@ const sidebarResizeEl = document.getElementById('sidebarResize');
 const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
 // Manual retouch layer (Result tab only): an overlay edit button on the image
-// and a compact panel below the result.
+// and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
+const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
+const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
+const studioTabBodyEl = document.querySelector<HTMLElement>('.studioTabBody');
 const retouchToolButtons: Record<BrushTool, HTMLButtonElement | null> = {
   restore: document.getElementById('retouchRestore') as HTMLButtonElement | null,
   erase: document.getElementById('retouchErase') as HTMLButtonElement | null,
@@ -342,6 +357,17 @@ let lastResultAlpha: Uint8ClampedArray | null = null;
 let retouchSession: RetouchSession | null = null;
 let retouchModeOpen = false;
 let retouchOverlay: HTMLCanvasElement | null = null;
+// Floating toolbar position (viewport pixels). Kept across sessions so the bar
+// reopens where the user left it; clamped to the editor on every open/drag.
+let retouchPanelPos: { left: number; top: number } | null = null;
+let retouchDrag: {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  left: number;
+  top: number;
+} | null = null;
+let retouchClampFrame = 0;
 const RETOUCH_DEFAULT_SIZE = 48;
 const RETOUCH_DEFAULT_FEATHER = 40; // percent
 // Read by updateRetouchUi() during the first render, so declared here too.
@@ -411,6 +437,8 @@ function renderStudioView(): void {
   }
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
+  if (studioView.tab === 'scene') scenePanel.open();
+  else scenePanel.close();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
@@ -1397,6 +1425,141 @@ function scaledImageData(source: ImageData, width: number, height: number): Imag
   return ctx.getImageData(0, 0, width, height);
 }
 
+/** Space the floating toolbar may occupy: the visible editor panel. */
+const RETOUCH_PANEL_EDGE = 10;
+
+function retouchPanelBounds(): { left: number; top: number; right: number; bottom: number } | null {
+  const host = studioTabBodyEl ?? outputFrameEl;
+  if (!host) return null;
+  const rect = host.getBoundingClientRect();
+  const left = Math.max(rect.left, 0) + RETOUCH_PANEL_EDGE;
+  const top = Math.max(rect.top, 0) + RETOUCH_PANEL_EDGE;
+  const right = Math.min(rect.right, window.innerWidth) - RETOUCH_PANEL_EDGE;
+  const bottom = Math.min(rect.bottom, window.innerHeight) - RETOUCH_PANEL_EDGE;
+  return { left, top, right: Math.max(left, right), bottom: Math.max(top, bottom) };
+}
+
+function clampRetouchPanelPos(pos: { left: number; top: number }): { left: number; top: number } {
+  const bounds = retouchPanelBounds();
+  if (!retouchPanelEl || !bounds) return pos;
+  // CSS sizes the bar for the breakpoint; only shrink it further when the
+  // editor itself is narrower than that.
+  retouchPanelEl.style.maxWidth = '';
+  let width = retouchPanelEl.offsetWidth;
+  let height = retouchPanelEl.offsetHeight;
+  const available = bounds.right - bounds.left;
+  if (width > available) {
+    retouchPanelEl.style.maxWidth = `${Math.round(Math.max(180, available))}px`;
+    width = retouchPanelEl.offsetWidth;
+    height = retouchPanelEl.offsetHeight;
+  }
+  return {
+    left: Math.min(Math.max(pos.left, bounds.left), Math.max(bounds.left, bounds.right - width)),
+    top: Math.min(Math.max(pos.top, bounds.top), Math.max(bounds.top, bounds.bottom - height)),
+  };
+}
+
+function applyRetouchPanelPos(pos: { left: number; top: number }): void {
+  if (!retouchPanelEl) return;
+  retouchPanelEl.style.left = `${Math.round(pos.left)}px`;
+  retouchPanelEl.style.top = `${Math.round(pos.top)}px`;
+}
+
+/**
+ * First open: centred over the painted photo, sitting just above its bottom
+ * edge. The brush canvas is the photo's on-screen box (the frame around it is
+ * taller), so prefer it over the frame.
+ */
+function defaultRetouchPanelPos(): { left: number; top: number } | null {
+  const bounds = retouchPanelBounds();
+  if (!retouchPanelEl || !bounds) return null;
+  const width = retouchPanelEl.offsetWidth;
+  const height = retouchPanelEl.offsetHeight;
+  const painted = retouchOverlay?.getBoundingClientRect();
+  const frame = painted && painted.width > 0 ? painted : outputFrameEl?.getBoundingClientRect();
+  const hasFrame = !!frame && frame.width > 0 && frame.height > 0;
+  const centerX = hasFrame ? frame.left + frame.width / 2 : (bounds.left + bounds.right) / 2;
+  const bottomY = hasFrame ? frame.bottom : bounds.bottom;
+  return clampRetouchPanelPos({
+    left: centerX - width / 2,
+    top: bottomY - height - RETOUCH_PANEL_EDGE,
+  });
+}
+
+function positionRetouchPanel(forceDefault = false): void {
+  if (!retouchPanelEl || !retouchModeOpen) return;
+  const pos =
+    forceDefault || !retouchPanelPos
+      ? defaultRetouchPanelPos()
+      : clampRetouchPanelPos(retouchPanelPos);
+  if (!pos) return;
+  retouchPanelPos = pos;
+  applyRetouchPanelPos(pos);
+}
+
+/** The editor can resize (console drag, sidebar, viewport) under the bar. */
+function scheduleRetouchPanelClamp(): void {
+  if (!retouchModeOpen || retouchClampFrame) return;
+  retouchClampFrame = requestAnimationFrame(() => {
+    retouchClampFrame = 0;
+    if (retouchModeOpen) positionRetouchPanel();
+  });
+}
+
+function startRetouchDrag(e: PointerEvent): void {
+  if (!retouchPanelEl || !retouchModeOpen || e.button !== 0) return;
+  const rect = retouchPanelEl.getBoundingClientRect();
+  retouchDrag = {
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    left: rect.left,
+    top: rect.top,
+  };
+  retouchPanelEl.classList.add('is-dragging');
+  retouchPanelEl.dataset.dragging = 'true';
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+
+function moveRetouchDrag(e: PointerEvent): void {
+  if (!retouchDrag || e.pointerId !== retouchDrag.pointerId) return;
+  retouchPanelPos = clampRetouchPanelPos({
+    left: retouchDrag.left + (e.clientX - retouchDrag.startX),
+    top: retouchDrag.top + (e.clientY - retouchDrag.startY),
+  });
+  applyRetouchPanelPos(retouchPanelPos);
+  e.preventDefault();
+}
+
+function endRetouchDrag(e: PointerEvent): void {
+  if (!retouchDrag || e.pointerId !== retouchDrag.pointerId) return;
+  retouchDrag = null;
+  retouchPanelEl?.classList.remove('is-dragging');
+  if (retouchPanelEl) delete retouchPanelEl.dataset.dragging;
+}
+
+function nudgeRetouchPanel(dx: number, dy: number): void {
+  if (!retouchPanelEl) return;
+  const base = retouchPanelPos ?? defaultRetouchPanelPos();
+  if (!base) return;
+  retouchPanelPos = clampRetouchPanelPos({ left: base.left + dx, top: base.top + dy });
+  applyRetouchPanelPos(retouchPanelPos);
+}
+
+function onRetouchGripKeydown(e: KeyboardEvent): void {
+  const step = e.shiftKey ? 48 : 12;
+  const moves: Record<string, [number, number]> = {
+    ArrowLeft: [-step, 0],
+    ArrowRight: [step, 0],
+    ArrowUp: [0, -step],
+    ArrowDown: [0, step],
+  };
+  const move = moves[e.key];
+  if (!move) return;
+  e.preventDefault();
+  nudgeRetouchPanel(move[0], move[1]);
+}
+
 function updateRetouchHistoryUi(): void {
   if (retouchUndoBtn) {
     retouchUndoBtn.disabled = !retouchSession || !canUndoBrush(retouchSession.history);
@@ -1432,6 +1595,7 @@ function setRetouchMode(open: boolean): void {
   }
   updateDownloadUi();
   updateRetouchUi();
+  if (open) positionRetouchPanel();
 }
 
 /** Drops the session without a log; used when a new photo replaces the result. */
@@ -1728,6 +1892,26 @@ async function saveRetouch(): Promise<void> {
 resultEditToggleBtn?.addEventListener('click', () => enterRetouchMode());
 retouchCancelBtn?.addEventListener('click', () => cancelRetouchMode());
 retouchSaveBtn?.addEventListener('click', () => void saveRetouch());
+
+// Drag the brush toolbar by its grip (or the toolbar's empty space), nudge it
+// with the arrow keys, and reset it with a double-click.
+retouchGripBtn?.addEventListener('pointerdown', startRetouchDrag);
+retouchGripBtn?.addEventListener('dblclick', () => positionRetouchPanel(true));
+retouchGripBtn?.addEventListener('keydown', onRetouchGripKeydown);
+retouchToolbarEl?.addEventListener('pointerdown', (e) => {
+  if ((e.target as Element).closest('button, input, label, select, textarea, .retouchPopover')) {
+    return;
+  }
+  startRetouchDrag(e);
+});
+window.addEventListener('pointermove', moveRetouchDrag);
+window.addEventListener('pointerup', endRetouchDrag);
+window.addEventListener('pointercancel', endRetouchDrag);
+window.addEventListener('resize', scheduleRetouchPanelClamp);
+window.addEventListener('scroll', scheduleRetouchPanelClamp, true);
+if (typeof ResizeObserver === 'function' && studioTabBodyEl) {
+  new ResizeObserver(scheduleRetouchPanelClamp).observe(studioTabBodyEl);
+}
 retouchAutoCleanupBtn?.addEventListener('click', () => void runRetouchCleanup());
 retouchUndoBtn?.addEventListener('click', () => {
   const s = retouchSession;

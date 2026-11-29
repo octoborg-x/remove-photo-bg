@@ -29,6 +29,34 @@ and the CSP stays `connect-src 'self'`. See `docs/analytics-architecture.md`,
 uploads everywhere except the text-only analytics module, which is separately
 asserted to contain no image code.
 
+## Smart Scenes (static product backgrounds)
+
+`src/features/scenes/` composites the existing cut-out onto static WebP
+environments with Canvas 2D — **no model, no API, no GPU**. Keep it that way: the
+feature must not import `features/background-removal` internals beyond the shared
+export helpers, and it must never touch the product canvas's alpha (it only draws
+it with `source-over`). Scene metadata lives in `catalog.ts`; positioning and
+shadow maths are pure (`placement.ts`, `shadow.ts`) and unit-tested; the worker
+is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
+`single-inference-worker` guard forbids a second `*.worker.ts`). Backgrounds are
+`public/scenes/free/<id>.webp` (1600 × 1200) with 480 × 360 thumbnails; see
+`docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
+`#tabScene`/`#panelScene`, enabled only when a result exists; `reduceStudio` no
+longer forces `tab: 'step'` on `preview`/`result` so a late refinement cannot
+yank the user out of Scenes. Browser coverage lives in Scenario 1b of
+`scripts/run-browser-tests.mjs` (134 checks).
+
+## Retouch toolbar placement
+
+The manual retouch bar (`#retouchPanel`) is **fixed-positioned over the photo**, not a
+row in the tab body: opening it must not change `#outputFrame`'s box. `main.ts` places it
+over the brush canvas (`#retouchCanvas`), drags it from `#retouchGrip` (or the toolbar's
+empty space) with pointer capture, nudges it with the arrow keys, resets on double-click,
+and clamps it to `.studioTabBody` (re-clamped on resize/scroll via ResizeObserver). On
+phones (≤639px) the tool row is `nowrap` + `overflow-x: auto` and `#retouchSave` /
+`#retouchCancel` sit outside it in `.retouchActions` so Save never scrolls away. The brush
+popover lives outside `.retouchToolbar` so the scroll container cannot clip it.
+
 ## Seeing an attached image (there is no vision model)
 
 The default LLM profile here is **not vision-capable**, and every `inspect_image_with_vision`

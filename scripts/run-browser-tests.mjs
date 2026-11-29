@@ -580,7 +580,7 @@ try {
       `${stepState.title} / before ${stepState.before.length > 0} / after ${stepState.after.slice(0, 22)}`,
     );
     record(
-      'the compare button floats over the image and gates the before/after slider',
+      'the compare button in the result actions gates the before/after slider',
       stepState.compareToggle &&
         stepState.beforeHidden &&
         stepState.afterClick.pressed === 'true' &&
@@ -660,7 +660,13 @@ try {
         pressed: popover.querySelector('[data-picker="transparent"]').getAttribute('aria-pressed'),
       };
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      return { opened, afterColor, afterTransparent, closed: popover.hidden };
+      return {
+        opened,
+        afterColor,
+        afterTransparent,
+        closed: popover.hidden,
+        studioOpen: document.getElementById('studio')?.classList.contains('is-open'),
+      };
     });
     record(
       'the colour button opens the picker and a solid background exports JPG',
@@ -677,6 +683,11 @@ try {
         bgState.afterTransparent.pressed === 'true' &&
         bgState.closed,
       `${bgState.afterTransparent.label} pressed=${bgState.afterTransparent.pressed} closed=${bgState.closed}`,
+    );
+    record(
+      'Escape closes the background picker without closing the studio',
+      bgState.closed && bgState.studioOpen === true,
+      `closed ${bgState.closed} studioOpen ${bgState.studioOpen}`,
     );
 
     // PNG/WebP are the alpha-capable formats, so choosing one after a solid
@@ -743,7 +754,7 @@ try {
       };
     });
     record(
-      'the retouch edit icon appears on the Result tab above the shared panel slot',
+      'the retouch edit icon appears in the result actions, above the shared panel slot',
       retouchEntry.hasBtn &&
         retouchEntry.hidden === false &&
         retouchEntry.visible &&
@@ -908,6 +919,23 @@ try {
     const pointerBefore = await canvasAlphaSum();
     const px = pointerRect.left + pointerRect.width / 2;
     const py = pointerRect.top + pointerRect.height / 2;
+    const pointerHit = await page.evaluate(
+      ({ x, y }) => {
+        const el = document.elementFromPoint(x, y);
+        const c = document.getElementById('retouchCanvas');
+        const style = c ? getComputedStyle(c) : null;
+        return {
+          hit: el ? `${el.tagName}#${el.id}.${el.className}` : 'none',
+          panelHidden: document.getElementById('retouchPanel')?.hidden ?? true,
+          canvasDisplay: style?.display ?? '',
+          canvasPointerEvents: style?.pointerEvents ?? '',
+          canvasOpacity: style?.opacity ?? '',
+          viewport: `${innerWidth}x${innerHeight}`,
+          scrollY: Math.round(scrollY),
+        };
+      },
+      { x: px, y: py },
+    );
     await page.mouse.move(px, py);
     await page.mouse.down();
     for (let i = 1; i <= 8; i += 1) {
@@ -925,7 +953,7 @@ try {
       pointerUndoEnabled &&
         pointerAfterRelease !== pointerBefore &&
         pointerAfterHover === pointerAfterRelease,
-      `undo ${pointerUndoEnabled}, release changed ${pointerAfterRelease !== pointerBefore}, hover changed ${pointerAfterHover !== pointerAfterRelease}`,
+      `undo ${pointerUndoEnabled}, release changed ${pointerAfterRelease !== pointerBefore}, hover changed ${pointerAfterHover !== pointerAfterRelease}, hit ${pointerHit.hit}, panelHidden ${pointerHit.panelHidden}, canvas ${pointerHit.canvasDisplay}/${pointerHit.canvasPointerEvents}/opacity ${pointerHit.canvasOpacity}, viewport ${pointerHit.viewport}, scrollY ${pointerHit.scrollY}`,
     );
     await page.evaluate(() => document.getElementById('retouchCancel').click());
 
@@ -1238,7 +1266,8 @@ try {
     // carries real GPU/mask facts and no image or personal data. It must be
     // visible WITHOUT opening any disclosure (a regression once buried it in a
     // collapsed <details>, so the button existed in the DOM but a user could not
-    // see or click it).
+    // see or click it). Let the reveal animation settle first.
+    await sleep(260);
     const reportState = await page.evaluate(() => {
       const btn = document.getElementById('copyReport');
       const inConsoleHead = !!btn?.closest('.consoleHead');
@@ -2462,6 +2491,16 @@ try {
 
     // 7. The quality-report form: diagnostics are off by default and the report
     //    is a separate, explicit action (works even with analytics declined).
+    //    The trigger sits in the Console heading, so reveal the console first.
+    await page.evaluate(() => {
+      if (document.querySelector('.studioGrid')?.dataset.console === 'hidden') {
+        document.getElementById('consoleToggle')?.click();
+      }
+    });
+    await page.waitForFunction(
+      () => document.querySelector('.studioGrid')?.dataset.console === 'shown',
+      { timeout: 5000 },
+    ).catch(() => {});
     await page.click('#reportProblemBtn');
     const formOpen = await page.evaluate(
       () => document.getElementById('qualityReportForm')?.hidden === false,

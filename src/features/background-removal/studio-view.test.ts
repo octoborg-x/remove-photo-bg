@@ -154,6 +154,8 @@ describe('studio background inerting', () => {
     // close button hit-test through to the studio controls underneath, so a
     // dismissed error used to close the studio instead.
     expect(shouldInertSibling('toastHost', false)).toBe(false);
+    expect(shouldInertSibling('cmdPalette', false)).toBe(false);
+    expect(shouldInertSibling('qualityReportModal', false)).toBe(false);
     expect(shouldInertSibling('siteHeader', false)).toBe(true);
     expect(shouldInertSibling('studio', true)).toBe(false);
   });

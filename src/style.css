@@ -1992,6 +1992,7 @@
      wiring as the Compare tab. The composite is the full-size layer; the
      original sits on top, clipped to the left of the divider. */
   .resultCompare {
+    position: relative;
     width: auto;
     max-width: 100%;
     height: 100%;
@@ -2032,8 +2033,33 @@
     clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
   }
   .resultCompare .compareRange {
-    flex: none;
-    margin-top: 0.5rem;
+    /* The vertical divider is the only visible control in the result editor.
+       Keep the range in the DOM for keyboard users, but out of sight. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  /* The divider is fully opaque while the pointer is away; hovering the photo
+     dims it and fades the centre grip in. */
+  .resultCompare .compareDivider {
+    opacity: 1;
+    transition: opacity 0.24s ease;
+  }
+  .resultCompare[data-hover='true'] .compareDivider {
+    opacity: 0.72;
+  }
+  .resultCompare .compareGrip {
+    opacity: 0;
+    transition: opacity 0.24s ease;
+  }
+  .resultCompare[data-hover='true'] .compareGrip {
+    opacity: 1;
   }
   /* The slider is opt-in: the Result tab shows only the cut-out until the
      compare button is pressed. */
@@ -2042,66 +2068,19 @@
   .resultCompare[data-compare-on='false'] .compareRange {
     display: none;
   }
-  /* Floats over the image's top-right corner, independent of the slider. */
-  .resultCompareToggle {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    z-index: 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.32rem 0.65rem;
-    border: 0;
-    border-radius: 999px;
-    background: rgb(15 23 42 / 0.72);
-    color: #f8fafc;
-    font-size: 0.7rem;
-    font-weight: 600;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    transition: background 0.15s ease;
+  /* Compare and retouch sit in the result action row beside "choose another
+     photo". Both use the shared round icon-button shell; only the pressed state
+     differs. */
+  #studio .resultCompareToggle[aria-pressed='true'] {
+    background: color-mix(in oklab, var(--color-blue-500) 22%, transparent);
+    border-color: color-mix(in oklab, var(--color-blue-400) 40%, transparent);
+    color: #ffffff;
   }
-  .resultCompareToggle[hidden] {
-    display: none;
-  }
-  .resultCompareToggle:hover {
-    background: rgb(15 23 42 / 0.88);
-  }
-  .resultCompareToggle[aria-pressed='true'] {
-    background: var(--color-blue-600);
-    color: var(--color-white);
-  }
-  .resultCompareToggle svg {
-    width: 0.95rem;
-    height: 0.95rem;
-  }
-  /* Manual retouch: a circular pencil button in the image's top-left corner. */
-  .resultEditToggle {
-    position: absolute;
-    top: 0.6rem;
-    left: 0.6rem;
-    z-index: 4;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: rgb(15 23 42 / 0.72);
-    color: #f8fafc;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    transition: background 0.15s ease;
-  }
+  .resultCompareToggle[hidden],
   .resultEditToggle[hidden] {
     display: none;
   }
-  .resultEditToggle:hover {
-    background: rgb(15 23 42 / 0.88);
-  }
+  .resultCompareToggle svg,
   .resultEditToggle svg {
     width: 1rem;
     height: 1rem;
@@ -3448,47 +3427,119 @@
     color: var(--color-blue-600);
   }
 
-  /* ——— Report a quality problem ——— */
-  .qualityReport {
-    margin-top: 1.25rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--color-slate-100);
+  /* ——— Report a quality problem (modal) ——— */
+  .reportModal {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+  .reportModal[hidden] {
+    display: none;
+  }
+  .reportModalBackdrop {
+    position: fixed;
+    inset: 0;
+    background: rgb(9 9 11 / 0.42);
+    backdrop-filter: blur(4px);
+    animation: reportFade 0.2s ease;
   }
   .reportProblemBtn {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    flex: none;
     border: 1px solid var(--color-slate-200);
     background: var(--color-slate-50);
     color: var(--color-slate-600);
-    border-radius: 10px;
-    padding: 0.5rem 0.85rem;
-    font-size: 0.78rem;
+    border-radius: 999px;
+    padding: 0.28rem 0.6rem;
+    font-size: 0.72rem;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
   }
   .reportProblemBtn svg {
-    width: 1rem;
-    height: 1rem;
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
   }
   .reportProblemBtn:hover {
     background: var(--color-amber-50);
     color: var(--color-amber-900);
     border-color: var(--color-amber-100);
   }
+  .reportProblemLabel {
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .reportProblemLabel {
+      display: none;
+    }
+  }
   .qualityReportForm {
-    margin-top: 0.9rem;
+    position: relative;
+    z-index: 1;
+    width: min(30rem, 100%);
+    max-height: min(40rem, calc(100dvh - 2rem));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
-    padding: 1rem;
-    background: var(--color-slate-50);
+    padding: 1.15rem;
+    background: var(--color-white);
     border: 1px solid var(--color-slate-200);
-    border-radius: 12px;
+    border-radius: 16px;
+    box-shadow: 0 24px 60px -20px rgb(15 23 42 / 0.45);
+    animation: reportDialogIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .qualityReportForm[hidden] {
     display: none;
+  }
+  .reportModalHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .reportModalHeadText {
+    min-width: 0;
+  }
+  .reportModalTitle {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .reportModalSub {
+    margin-top: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--color-slate-500);
+  }
+  .reportCloseBtn {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 999px;
+    background: var(--color-slate-100);
+    color: var(--color-slate-600);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .reportCloseBtn:hover {
+    background: var(--color-slate-200);
+    color: var(--color-slate-900);
   }
   .reportField {
     display: flex;
@@ -3613,6 +3664,42 @@
   from {
     opacity: 0;
     transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes reportFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes reportDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes buttonFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes stepMediaFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.99);
   }
   to {
     opacity: 1;
@@ -3804,5 +3891,24 @@ html.assemble-ready [data-assemble].is-assembled {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
+  }
+}
+
+/* Every button eases in instead of popping. The animation restarts whenever the
+   element goes from `display:none` (its `hidden` attribute) back to rendered, so
+   controls revealed by a tab change or a completed run fade in too. */
+button {
+  animation: buttonFadeIn 0.18s ease;
+}
+
+/* The Photo view's media fades in when a bulk image hands the editor back. */
+.stepView.stepFadeIn {
+  animation: stepMediaFadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .stepView.stepFadeIn {
+    animation: none;
   }
 }

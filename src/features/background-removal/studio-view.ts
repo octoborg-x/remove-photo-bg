@@ -20,7 +20,13 @@ export function stepTitle(_state: StudioViewState): string {
 }
 
 /** Floating overlays that stay interactive while the studio inerts the page. */
-export const STUDIO_KEEP_INTERACTIVE_IDS: readonly string[] = ['toastHost', 'cmdPalette'];
+export const STUDIO_KEEP_INTERACTIVE_IDS: readonly string[] = [
+  'toastHost',
+  'cmdPalette',
+  // The quality-report dialog lives beside the studio so `position: fixed` is
+  // viewport-based; it must stay clickable while the studio is open.
+  'qualityReportModal',
+];
 
 /** True when a sibling of the studio should be made inert while it is open. */
 export function shouldInertSibling(siblingId: string, isActiveSibling: boolean): boolean {

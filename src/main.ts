@@ -678,9 +678,15 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const cmdDialog = document.getElementById('cmdPalette');
   if (cmdDialog && !cmdDialog.hidden) return;
+  // The quality-report modal closes itself and must not also close the studio.
+  const reportDialog = document.getElementById('qualityReportModal');
+  if (reportDialog && !reportDialog.hidden) return;
   // The download menu owns Escape while it is open; its handler closes only the
   // menu, not the whole studio.
   if (!downloadMenuEl.hidden) return;
+  // Same for the background colour picker: it closes itself on Escape.
+  const colorPickerPopover = document.getElementById('colorPickerPopover');
+  if (colorPickerPopover && !colorPickerPopover.hidden) return;
   // The brush-settings popover owns Escape the same way while it is open.
   if (retouchBrushPopoverEl && !retouchBrushPopoverEl.hidden) {
     setBrushPopoverOpen(false);
@@ -2127,6 +2133,18 @@ function showInputImage(img: HTMLImageElement): void {
   stepInputEl.classList.add('has-preview');
 }
 
+// Restart the Photo view's fade whenever a Bulk card hands its image back.
+function replayStepFade(): void {
+  const view = !stepInputEl.hidden
+    ? stepInputEl
+    : !stepProcessingEl.hidden
+      ? stepProcessingEl
+      : stepResultEl;
+  view.classList.remove('stepFadeIn');
+  void view.offsetWidth;
+  view.classList.add('stepFadeIn');
+}
+
 
 function formatDims(w: number, h: number): string {
   return `${w}×${h}`;
@@ -3139,6 +3157,11 @@ providerToggle.addEventListener('change', () => {
   if (!isProviderChoice(providerToggle.value) || providerToggle.value === selectedProvider) return;
   selectedProvider = providerToggle.value;
   savePref(LS_PROVIDER, selectedProvider);
+  // The previously reported provider describes the run that just ended. Clear
+  // it so the header chip follows the new choice immediately instead of showing
+  // the old CPU/GPU until the fresh worker reports back.
+  actualProvider = 'none';
+  window.smokeProvider = selectedProvider;
   log(`Provider selected: ${PROVIDER_LABELS[selectedProvider]}`);
   if (selectedProvider === 'webgpu') warnOnGpuChoice();
   applyProviderUi();
@@ -3469,6 +3492,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
       renderResultPreview();
       applyFormatUi();
       studioResult();
+      replayStepFade();
       log(`Opened a bulk cut-out in the Photo tab (${canvas.width}x${canvas.height}).`);
       return;
     } catch {
@@ -3479,6 +3503,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
   setStudioTab('step', true);
   const file = new File([blob], item.name, { type: blob.type || 'image/png' });
   await loadImageFromFile(file);
+  replayStepFade();
 }
 
 function renderBulk(): void {
@@ -4125,6 +4150,8 @@ function resetEngineOptions(): void {
   if (selectedProvider !== defaultProvider) {
     selectedProvider = defaultProvider;
     savePref(LS_PROVIDER, selectedProvider);
+    actualProvider = 'none';
+    window.smokeProvider = selectedProvider;
     applyProviderUi();
     void ensureModelLoaded(true);
   }

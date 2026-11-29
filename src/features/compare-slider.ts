@@ -40,6 +40,14 @@ export function initCompareSliders(root: ParentNode = document): void {
       img.draggable = false;
     });
     let dragging = false;
+    // Hover state drives the result editor's divider styling: away from the
+    // photo the bar is fully opaque and the centre grip is faded out.
+    stage.addEventListener('pointerenter', () => {
+      figure.dataset.hover = 'true';
+    });
+    stage.addEventListener('pointerleave', () => {
+      figure.dataset.hover = 'false';
+    });
     const stop = (): void => {
       dragging = false;
     };

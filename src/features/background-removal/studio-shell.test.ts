@@ -450,3 +450,53 @@ describe('floating notifications', () => {
     expect(MAIN).toMatch(/if \(!canDownload\)\s*\{/);
   });
 });
+
+describe('result toolbar, compare, and quality report', () => {
+  it('puts compare and retouch beside choose-another-photo, without a Compare label', () => {
+    expect(HTML).toMatch(
+      /class="resultActions"[\s\S]*?id="newPhotoBtn"[\s\S]*?id="resultCompareToggle"[\s\S]*?id="resultEditToggle"/,
+    );
+    expect(HTML).not.toMatch(/<span>Compare<\/span>/);
+    // The old floating corner buttons are gone.
+    expect(CSS).not.toMatch(/\.resultCompareToggle\s*\{[^}]*position:\s*absolute/s);
+    expect(CSS).not.toMatch(/\.resultEditToggle\s*\{[^}]*position:\s*absolute/s);
+  });
+
+  it('drops the horizontal slider in the result editor', () => {
+    expect(CSS).toMatch(/\.resultCompare \.compareRange\s*\{[^}]*clip-path:\s*inset\(50%\)/s);
+  });
+
+  it('strengthens the divider and fades the grip when the pointer leaves', () => {
+    expect(CSS).toMatch(/\.resultCompare \.compareGrip\s*\{[^}]*opacity:\s*0/s);
+    expect(CSS).toMatch(/\.resultCompare\[data-hover='true'\] \.compareGrip\s*\{[^}]*opacity:\s*1/s);
+    expect(CSS).toMatch(/\.resultCompare\[data-hover='true'\] \.compareDivider\s*\{[^}]*opacity:\s*0\.72/s);
+    expect(readFileSync(resolve(ROOT, 'src/features/compare-slider.ts'), 'utf8')).toMatch(
+      /pointerleave[\s\S]*?dataset\.hover = 'false'/,
+    );
+  });
+
+  it('fades the Photo view when a bulk image is opened', () => {
+    expect(MAIN).toMatch(/function replayStepFade\(/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file\);\s*replayStepFade\(\)/);
+    expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
+  });
+
+  it('fades every appearing button and respects reduced motion', () => {
+    expect(CSS).toMatch(/button\s*\{\s*animation:\s*buttonFadeIn/s);
+    expect(CSS).toMatch(/prefers-reduced-motion[\s\S]*?button,[\s\S]*?animation:\s*none/s);
+  });
+
+  it('shows the runtime chip the provider the user just picked', () => {
+    // Both the manual selector and Reset must clear the old reported provider.
+    expect(MAIN).toMatch(/selectedProvider = providerToggle\.value;[\s\S]*?actualProvider = 'none';/);
+    expect(MAIN).toMatch(/selectedProvider = defaultProvider;[\s\S]*?actualProvider = 'none';/);
+  });
+
+  it('keeps the report trigger in the Console heading and opens it as a modal', () => {
+    expect(HTML).toMatch(/id="privacyToggle"[\s\S]*?id="reportProblemBtn"/);
+    expect(HTML).toMatch(/id="qualityReportModal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+    expect(HTML).not.toMatch(/class="qualityReport"/);
+    expect(CSS).toMatch(/\.reportModal\s*\{[^}]*position:\s*fixed/s);
+    expect(CSS).toMatch(/\.qualityReportForm\s*\{[^}]*overflow-y:\s*auto/s);
+  });
+});

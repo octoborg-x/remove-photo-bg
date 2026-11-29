@@ -1802,6 +1802,35 @@
                             </svg>
                           </button>
                           <button
+                            id="resultCompareToggle"
+                            type="button"
+                            class="resultCompareToggle resultIconBtn"
+                            aria-label="Compare with the original photo"
+                            aria-pressed="false"
+                            title="Compare with the original photo"
+                            hidden
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <rect x="3" y="5" width="18" height="14" rx="2" />
+                              <line x1="12" y1="5" x2="12" y2="19" />
+                              <polyline points="7 10 5 12 7 14" />
+                              <polyline points="17 10 19 12 17 14" />
+                            </svg>
+                          </button>
+                          <button
+                            id="resultEditToggle"
+                            type="button"
+                            class="resultEditToggle resultIconBtn"
+                            aria-label="Retouch the cut-out"
+                            title="Retouch the cut-out"
+                            hidden
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
+                          </button>
+                          <button
                             id="bgColorButton"
                             type="button"
                             class="bgColorButton resultIconBtn"
@@ -1835,94 +1864,10 @@
                           <div id="outputFrame" class="relative rounded-xl overflow-hidden border border-slate-200/80 bg-slate-100 group/output">
                             <div id="outputBox" class="outputBox min-h-[320px] flex items-center justify-center p-6 checkerboard-pattern"></div>
 
-                            <button
-                              id="resultCompareToggle"
-                              type="button"
-                              class="resultCompareToggle"
-                              aria-label="Compare with the original photo"
-                              aria-pressed="false"
-                              title="Compare with the original photo"
-                              hidden
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <rect x="3" y="5" width="18" height="14" rx="2" />
-                                <line x1="12" y1="5" x2="12" y2="19" />
-                                <polyline points="7 10 5 12 7 14" />
-                                <polyline points="17 10 19 12 17 14" />
-                              </svg>
-                              <span>Compare</span>
-                            </button>
-
                             <div id="refineNotice" class="refineNotice" role="status" hidden>
                               <span class="refineSpinner" aria-hidden="true"></span>
                               <span>Refining edges…</span>
                             </div>
-
-                            <button
-                              id="resultEditToggle"
-                              type="button"
-                              class="resultEditToggle"
-                              aria-label="Retouch the cut-out"
-                              title="Retouch the cut-out"
-                              hidden
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 20h9" />
-                                <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                              </svg>
-                            </button>
-                          </div>
-
-                          <div class="qualityReport">
-                            <button
-                              id="reportProblemBtn"
-                              type="button"
-                              class="reportProblemBtn"
-                              aria-expanded="false"
-                              aria-controls="qualityReportForm"
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 9v4" /><path d="M12 17h.01" />
-                                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-                              </svg>
-                              <span class="reportProblemLabel">Report a quality problem</span>
-                            </button>
-
-                            <form id="qualityReportForm" class="qualityReportForm" hidden novalidate>
-                              <div class="reportField">
-                                <label for="reportCategory" class="reportLabel">What went wrong?</label>
-                                <select id="reportCategory" class="reportSelect" required>
-                                  <option value="" selected disabled>Choose a problem…</option>
-                                </select>
-                              </div>
-
-                              <div class="reportField">
-                                <label for="reportDescription" class="reportLabel">Describe it (optional)</label>
-                                <textarea id="reportDescription" class="reportTextarea" rows="3" maxlength="500" placeholder="What did you expect to happen?"></textarea>
-                                <span id="reportDescCount" class="reportHint">0 / 500</span>
-                              </div>
-
-                              <label class="reportCheckbox">
-                                <input id="reportAttachDiagnostics" type="checkbox" />
-                                <span>
-                                  Attach technical diagnostics
-                                  <span class="reportHint">Off by default. Nothing technical is sent unless you tick this box.</span>
-                                </span>
-                              </label>
-
-                              <div id="reportDiagnosticsPreview" class="reportDiagnosticsPreview" hidden>
-                                <span class="reportHint">This exact information will be submitted:</span>
-                                <pre id="reportDiagnosticsJson" class="reportDiagnosticsJson"></pre>
-                              </div>
-
-                              <p id="reportError" class="reportError" role="alert" hidden></p>
-
-                              <div class="reportActions">
-                                <button id="reportSubmit" type="submit" class="reportSubmitBtn">Send report</button>
-                                <button id="reportCancel" type="button" class="reportCancelBtn">Cancel</button>
-                                <span class="reportHint">No name or email is collected.</span>
-                              </div>
-                            </form>
                           </div>
                         </div>
                       </section>
@@ -2105,6 +2050,21 @@
                       </p>
                     </div>
                   </span>
+                  <button
+                    id="reportProblemBtn"
+                    type="button"
+                    class="reportProblemBtn"
+                    aria-expanded="false"
+                    aria-haspopup="dialog"
+                    aria-controls="qualityReportModal"
+                    title="Report a quality problem"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 9v4" /><path d="M12 17h.01" />
+                      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                    </svg>
+                    <span class="reportProblemLabel">Report a quality problem</span>
+                  </button>
                 </div>
                 <div class="flex items-center gap-2">
                   <button id="copyReport" type="button" class="copyReportBtn" title="Copy a diagnostic report for support" aria-label="Copy diagnostic report">
@@ -2173,6 +2133,54 @@
         </button>
       </div>
     </section>
+
+    <!-- Quality report modal (opened from the Console heading) -->
+    <div id="qualityReportModal" class="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle" hidden>
+      <div class="reportModalBackdrop" data-report-close></div>
+      <form id="qualityReportForm" class="qualityReportForm" novalidate>
+        <div class="reportModalHead">
+          <div class="reportModalHeadText">
+            <h4 id="reportModalTitle" class="reportModalTitle">Report a quality problem</h4>
+            <p class="reportModalSub">Tell us what went wrong. No name or email is collected.</p>
+          </div>
+          <button id="reportClose" type="button" class="reportCloseBtn" data-report-close aria-label="Close report form">×</button>
+        </div>
+
+        <div class="reportField">
+          <label for="reportCategory" class="reportLabel">What went wrong?</label>
+          <select id="reportCategory" class="reportSelect" required>
+            <option value="" selected disabled>Choose a problem…</option>
+          </select>
+        </div>
+
+        <div class="reportField">
+          <label for="reportDescription" class="reportLabel">Describe it (optional)</label>
+          <textarea id="reportDescription" class="reportTextarea" rows="3" maxlength="500" placeholder="What did you expect to happen?"></textarea>
+          <span id="reportDescCount" class="reportHint">0 / 500</span>
+        </div>
+
+        <label class="reportCheckbox">
+          <input id="reportAttachDiagnostics" type="checkbox" />
+          <span>
+            Attach technical diagnostics
+            <span class="reportHint">Off by default. Nothing technical is sent unless you tick this box.</span>
+          </span>
+        </label>
+
+        <div id="reportDiagnosticsPreview" class="reportDiagnosticsPreview" hidden>
+          <span class="reportHint">This exact information will be submitted:</span>
+          <pre id="reportDiagnosticsJson" class="reportDiagnosticsJson"></pre>
+        </div>
+
+        <p id="reportError" class="reportError" role="alert" hidden></p>
+
+        <div class="reportActions">
+          <button id="reportSubmit" type="submit" class="reportSubmitBtn">Send report</button>
+          <button id="reportCancel" type="button" class="reportCancelBtn">Cancel</button>
+          <span class="reportHint">No name or email is collected.</span>
+        </div>
+      </form>
+    </div>
 
     <!-- Minimalist Multi-Column Clean Light SaaS Footer -->
     <footer class="border-t border-slate-200/80 bg-slate-50 py-14 px-4 sm:px-6 lg:px-8">

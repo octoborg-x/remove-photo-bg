@@ -545,8 +545,8 @@ try {
       jpegState.download,
     );
 
-    // One step tab, titled after the current step: the result view now carries
-    // the before/after slider instead of a separate Compare tab.
+    // One step tab, always titled Photo: the result view now carries the
+    // before/after slider instead of a separate Compare tab.
     const stepState = await page.evaluate(() => {
       const tab = document.getElementById('tabStep');
       const toggle = document.getElementById('resultCompareToggle');
@@ -571,8 +571,8 @@ try {
       };
     });
     record(
-      'the single step tab is titled Result and builds the before/after slider',
-      stepState.title === 'Result' &&
+      'the single step tab stays titled Photo and builds the before/after slider',
+      stepState.title === 'Photo' &&
         stepState.selected &&
         stepState.resultVisible &&
         stepState.before.length > 0 &&
@@ -589,27 +589,27 @@ try {
       `toggle ${stepState.compareToggle} hidden ${stepState.beforeHidden} → ${stepState.afterClick.beforeDisplay} → hidden ${stepState.beforeHiddenAgain}`,
     );
 
-    // Bulk and Library are available once a result exists, and the old Compare
-    // tab is gone. Wait for refinement to settle so the engine is no longer
-    // owned by the run (the Bulk tab is disabled while it is).
+    // The Bulk tab is available once a result exists, and the old Compare and
+    // Library tabs are gone. Wait for refinement to settle so the engine is no
+    // longer owned by the run (the Bulk tab is disabled while it is).
     await page.waitForFunction(() => !document.getElementById('tabBulk')?.disabled, { timeout: 600000 });
     const tabsState = await page.evaluate(() => ({
       compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
+      libraryGone: !document.getElementById('tabLibrary') && !document.getElementById('panelLibrary'),
       bulkEnabled: !document.getElementById('tabBulk')?.disabled,
-      libraryEnabled: !document.getElementById('tabLibrary')?.disabled,
       exportGone: !document.getElementById('exportBar'),
       actionsInResult: !!document
         .getElementById('stepResult')
         ?.querySelector('.resultActions #downloadMenuBtn'),
     }));
     record(
-      'Bulk and Library tabs replace Compare, with export controls folded into the result actions',
+      'the Bulk tab replaces Compare and Library, with export controls folded into the result actions',
       tabsState.compareGone &&
+        tabsState.libraryGone &&
         tabsState.bulkEnabled &&
-        tabsState.libraryEnabled &&
         tabsState.exportGone &&
         tabsState.actionsInResult,
-      `compareGone ${tabsState.compareGone} bulk ${tabsState.bulkEnabled} library ${tabsState.libraryEnabled} exportGone ${tabsState.exportGone}`,
+      `compareGone ${tabsState.compareGone} libraryGone ${tabsState.libraryGone} bulk ${tabsState.bulkEnabled} exportGone ${tabsState.exportGone}`,
     );
 
     // The download button opens a positioned menu, and Escape closes it.
@@ -792,11 +792,14 @@ try {
       await sleep(40);
       const panel = document.getElementById('retouchPanel');
       const canvas = document.getElementById('retouchCanvas');
+      const openRect = canvas.getBoundingClientRect();
       const openState = {
         panelHidden: panel?.hidden,
         downloadHidden: document.getElementById('downloadMenuBtn')?.hidden,
         colorHidden: document.getElementById('bgColorButton')?.hidden,
         canvas: !!canvas,
+        canvasAspect: openRect.height > 0 ? openRect.width / openRect.height : 0,
+        naturalAspect: canvas.height > 0 ? canvas.width / canvas.height : 0,
       };
 
       // Erase is guaranteed to change an opaque centre pixel.
@@ -850,6 +853,15 @@ try {
         retouchSave.openState.colorHidden === true &&
         retouchSave.openState.canvas === true,
       `panel ${retouchSave.openState.panelHidden} download ${retouchSave.openState.downloadHidden} colour ${retouchSave.openState.colorHidden} canvas ${retouchSave.openState.canvas}`,
+    );
+    record(
+      'the retouch canvas keeps the photo aspect ratio, never stretches it',
+      retouchSave.openState.canvasAspect > 0 &&
+        retouchSave.openState.naturalAspect > 0 &&
+        Math.abs(retouchSave.openState.canvasAspect - retouchSave.openState.naturalAspect) /
+          retouchSave.openState.naturalAspect <
+          0.02,
+      `display ${retouchSave.openState.canvasAspect.toFixed(3)} vs natural ${retouchSave.openState.naturalAspect.toFixed(3)}`,
     );
     record(
       'undo/redo toggles per stroke while retouching',
@@ -1988,7 +2000,7 @@ try {
   // ——— Scenario: studio engine sidebar (settings) ———
   // The gear popover is gone; the engine controls live in a left sidebar on the
   // Step tab. It collapses via a chevron and drag-resizes up to 50% of the
-  // workspace; the Bulk and Library tabs cannot open it or the console.
+  // workspace; the Bulk tab cannot open it or the console.
   {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
@@ -2074,43 +2086,40 @@ try {
       `collapsed ${Math.round(barToggle.collapsedW)} → expanded ${Math.round(barToggle.expandedW)} → collapsed ${Math.round(barToggle.collapsedAgainW)}`,
     );
 
-    // The header runtime pill reports the active provider and opens the same
-    // engine sidebar, so the mobile/desktop header stays the single entry point.
+    // The header runtime chip is read-only: it reports the provider actually in
+    // use (CPU or GPU) and clicking it must never open the engine sidebar.
     const pill = await page.evaluate(async () => {
       const sb = document.getElementById('settingsSidebar');
-      const pillBtn = document.getElementById('enginePill');
+      const pillEl = document.getElementById('enginePill');
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      if (!pillBtn || !sb) return { missing: true };
+      if (!pillEl || !sb) return { missing: true };
       if (sb.dataset.collapsed !== 'true') {
         document.getElementById('sidebarToggle')?.click();
         await wait(320);
       }
       const label = document.getElementById('enginePillLabel')?.textContent?.trim();
       const collapsedW = sb.getBoundingClientRect().width;
-      pillBtn.click();
-      await wait(320);
-      const expandedW = sb.getBoundingClientRect().width;
-      const expanded = pillBtn.getAttribute('aria-expanded');
-      pillBtn.click();
+      const cursor = getComputedStyle(pillEl).cursor;
+      pillEl.click();
       await wait(320);
       return {
         label,
-        runtime: pillBtn.dataset.runtime,
+        runtime: pillEl.dataset.runtime,
+        cursor,
+        expanded: pillEl.getAttribute('aria-expanded'),
         collapsedW,
-        expandedW,
-        expanded,
-        collapsedAgainW: sb.getBoundingClientRect().width,
+        afterClickW: sb.getBoundingClientRect().width,
       };
     });
     record(
-      'the header runtime pill shows the provider and toggles the engine sidebar',
+      'the header runtime chip reports CPU/GPU and never opens the engine sidebar',
       pill.missing !== true &&
-        /^(WebGPU|CPU)$/.test(pill.label || '') &&
+        /^(GPU|CPU)$/.test(pill.label || '') &&
         (pill.runtime === 'webgpu' || pill.runtime === 'wasm') &&
-        pill.expandedW > pill.collapsedW &&
-        pill.expanded === 'true' &&
-        pill.collapsedAgainW < pill.expandedW,
-      `label ${pill.label} runtime ${pill.runtime} ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.expandedW ?? 0)} → ${Math.round(pill.collapsedAgainW ?? 0)}`,
+        pill.cursor === 'default' &&
+        pill.expanded === null &&
+        Math.abs((pill.afterClickW ?? 0) - (pill.collapsedW ?? 0)) < 1,
+      `label ${pill.label} runtime ${pill.runtime} cursor ${pill.cursor} width ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
     );
 
     // Expand + collapse via the in-sidebar chevron.
@@ -2160,8 +2169,8 @@ try {
       `open ${Math.round(resize.openW)} cap ${Math.round(resize.cap)} grown ${Math.round(resize.grownW)} shrunk ${Math.round(resize.shrunkW)}`,
     );
 
-    // The console and engine controls are step-editor tools: the Bulk and
-    // Library tabs close them and disable their top-bar toggles.
+    // The console and engine controls are step-editor tools: the Bulk tab
+    // closes them, disables their top-bar toggles and dims the disabled icons.
     const gating = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const grid = document.querySelector('.studioGrid');
@@ -2169,13 +2178,20 @@ try {
       const sidebarToggle = document.getElementById('sidebarToggle');
       const consoleCol = document.getElementById('studioConsoleCol');
       const sidebar = document.getElementById('settingsSidebar');
+      const styleOf = (el) => {
+        if (!el) return null;
+        const s = getComputedStyle(el);
+        return { cursor: s.cursor, opacity: s.opacity };
+      };
       const snap = () => ({
         consoleShown: grid?.dataset.console === 'shown',
         consoleDisabled: consoleToggle?.disabled,
         consoleDisplay: consoleCol ? getComputedStyle(consoleCol).display : '',
+        consoleStyle: styleOf(consoleToggle),
         sidebarDisabled: sidebarToggle?.disabled,
         sidebarCollapsed: sidebar?.dataset.collapsed === 'true',
         sidebarDisplay: sidebar ? getComputedStyle(sidebar).display : '',
+        sidebarStyle: styleOf(sidebarToggle),
       });
       // On the Step tab both controls can be opened.
       consoleToggle.click();
@@ -2191,17 +2207,13 @@ try {
       sidebarToggle.click();
       await wait(120);
       const bulkAfterClicks = snap();
-      // Library behaves the same way.
-      document.getElementById('tabLibrary').click();
-      await wait(320);
-      const library = snap();
       document.getElementById('tabStep').click();
       await wait(120);
       const backToStep = snap();
-      return { step, bulk, bulkAfterClicks, library, backToStep };
+      return { step, bulk, bulkAfterClicks, backToStep };
     });
     record(
-      'the Bulk and Library tabs cannot enable the console or engine controls',
+      'the Bulk tab cannot enable the console or engine controls and dims their buttons',
       gating.step.consoleShown &&
         gating.step.consoleDisabled === false &&
         gating.step.sidebarDisplay !== 'none' &&
@@ -2212,12 +2224,12 @@ try {
         gating.bulk.sidebarDisabled === true &&
         gating.bulk.sidebarCollapsed === true &&
         gating.bulk.sidebarDisplay === 'none' &&
+        gating.bulk.consoleStyle?.cursor === 'not-allowed' &&
+        Number(gating.bulk.consoleStyle?.opacity) < 0.5 &&
+        gating.bulk.sidebarStyle?.cursor === 'not-allowed' &&
+        Number(gating.bulk.sidebarStyle?.opacity) < 0.5 &&
         gating.bulkAfterClicks.consoleShown === false &&
         gating.bulkAfterClicks.sidebarCollapsed === true &&
-        gating.library.consoleDisabled === true &&
-        gating.library.consoleDisplay === 'none' &&
-        gating.library.sidebarDisabled === true &&
-        gating.library.sidebarDisplay === 'none' &&
         gating.backToStep.consoleDisabled === false &&
         gating.backToStep.sidebarDisabled === false,
       JSON.stringify(gating),

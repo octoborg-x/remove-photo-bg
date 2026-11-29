@@ -63,15 +63,6 @@ import {
   TILING_MIN_LONG_SIDE,
   type TileGrid,
 } from './features/background-removal/tiling';
-import {
-  initialSession,
-  reduceSession,
-  activeEntry,
-  summarizeLibrary,
-  formatBytes,
-  type SessionEntry,
-  type SessionState,
-} from './features/background-removal/session-library';
 import { RefinementRunner } from './features/background-removal/refinement-client';
 import {
   refinementConfigFromParams,
@@ -238,12 +229,10 @@ const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
-  library: document.getElementById('tabLibrary')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
   bulk: document.getElementById('panelBulk')!,
-  library: document.getElementById('panelLibrary')!,
 };
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
@@ -269,8 +258,8 @@ const settingsSidebarEl = document.getElementById('settingsSidebar') as HTMLElem
 const sidebarToggleBtn = document.getElementById('sidebarToggle') as HTMLButtonElement | null;
 const sidebarCollapseBtn = document.getElementById('sidebarCollapse') as HTMLButtonElement | null;
 const sidebarResizeEl = document.getElementById('sidebarResize');
-// Header pill: shows the active execution runtime and opens the same sidebar.
-const enginePillBtn = document.getElementById('enginePill') as HTMLButtonElement | null;
+// Header chip: read-only status of the active execution runtime.
+const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
 // Manual retouch layer (Result tab only): an overlay edit button on the image
 // and a compact panel below the result.
@@ -325,22 +314,6 @@ const bulkSelectAllEl = document.getElementById('bulkSelectAll') as HTMLInputEle
 const bulkDeleteSelectedBtn = document.getElementById('bulkDeleteSelected') as HTMLButtonElement | null;
 const bulkBgButton = document.getElementById('bulkBgButton') as HTMLButtonElement | null;
 const bulkBgSwatch = document.getElementById('bulkBgSwatch');
-// Session library controls.
-const libraryGridEl = document.getElementById('libraryGrid');
-const libraryEmptyEl = document.getElementById('libraryEmpty');
-const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
-const libraryClearBtn = document.getElementById('libraryClear') as HTMLButtonElement | null;
-const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
-const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
-const libraryMenuEl = document.getElementById('libraryMenu');
-const librarySaveToggleEl = document.getElementById('librarySaveToggle') as HTMLButtonElement | null;
-const librarySaveStateEl = document.getElementById('librarySaveState');
-const libraryStatUsedEl = document.getElementById('libraryStatUsed');
-const libraryStatLeftEl = document.getElementById('libraryStatLeft');
-const libraryStatTotalEl = document.getElementById('libraryStatTotal');
-const libraryFilterInput = document.getElementById('libraryFilter') as HTMLInputElement | null;
-const librarySelectAllEl = document.getElementById('librarySelectAll') as HTMLInputElement | null;
-const libraryExportSelectedBtn = document.getElementById('libraryExportSelected') as HTMLButtonElement | null;
 // The workspace whose width bounds the sidebar drag (it is shared by all tabs).
 const resultWorkspaceEl = document.getElementById('studioWorkspace');
 // Tiled-inference + edge-refinement engine controls (shared sidebar).
@@ -388,32 +361,13 @@ let bulkBatchRunning = false;
 // releases this pin so the user is never yanked back.
 let bulkTabPinned = false;
 
-// ——— Session library ———
-// The images processed during this browser session. Pure state lives in
-// session-library.ts; the blobs (for re-opening an entry) and the display name
-// are kept here, on the main thread. Nothing is persisted.
-let session: SessionState = initialSession();
-const libraryBlobs = new Map<number, Blob>();
-// The full-resolution PNG cut-out for every completed library version, kept so
-// a version can be re-opened, re-composited on another background and
-// downloaded without running inference again.
-const libraryResultBlobs = new Map<number, Blob>();
-// The library entry the current run's result belongs to. A preview and its
-// refined final update the same entry; a fresh re-process adds a new version.
-let currentRunStoredEntryId: number | null = null;
-// Guards against a slow PNG encode from an older run landing after a newer run
-// has started (the queue is serial, the token is the run identity).
-let libraryRunToken = 0;
-// When off, new cut-outs are neither added to the library nor written into it.
-// The preference is kept so a user who turned saving off is not re-enrolled by a
-// reload (the library itself is still session-only and cleared on reload).
-const LS_LIBRARY_SAVE = 'remove-bg:library-save';
-let librarySavingEnabled =
-  loadPref<boolean>(LS_LIBRARY_SAVE, (v): v is boolean => typeof v === 'boolean') ?? true;
 let currentImageName = 'Photo';
-// Library view state: the name filter and the entries ticked for export.
-let libraryFilterQuery = '';
-const libraryChecked = new Set<number>();
+
+// The provider that ACTUALLY executed the last inference ('none' before any run),
+// which can differ from `selectedProvider` after a GPU→WASM fallback. Declared
+// before renderStudioView() so the runtime chip can read it at first paint.
+let actualProvider: 'webgpu' | 'wasm' | 'none' = 'none';
+let selectedProvider: 'webgpu' | 'wasm' = 'wasm';
 
 // Disclose the real limits in the UI (MVP §6) rather than hardcoding them in the
 // markup, so a changed limit never leaves stale copy on the page.
@@ -422,8 +376,7 @@ limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
 
 // ——— Studio layer + editor tabs ———
 // The studio opens as a full-page layer (its own top bar + workspace) launched
-// from the header. The editor has one step tab whose label follows the current
-// step (Photo → Processing → Result), plus the Bulk queue and the Library.
+// from the header. The editor has one Photo tab, plus the Bulk queue.
 function renderStudioView(): void {
   for (const tab of STUDIO_TABS) {
     const selected = studioView.tab === tab;
@@ -433,10 +386,6 @@ function renderStudioView(): void {
   }
   const phase = stepPhase(studioView);
   tabButtons.step.textContent = stepTitle(studioView);
-  // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open.
-  if (libraryMenuWrapEl) libraryMenuWrapEl.hidden = studioView.tab !== 'library';
-  if (studioView.tab !== 'library') closeLibraryMenu();
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -462,7 +411,7 @@ function renderStudioView(): void {
   }
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
-  if (enginePillBtn) enginePillBtn.disabled = !engineTab;
+  updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
   updateBulkStatus();
@@ -941,9 +890,6 @@ let downloadMs: number | null = null;
 let sessionInitMs: number | null = null;
 let webgpuSessionInitialized = false;
 let inferenceRan = false;
-// The provider that ACTUALLY executed the last inference ('none' before any run),
-// which can differ from `selectedProvider` after a GPU→WASM fallback.
-let actualProvider: 'webgpu' | 'wasm' | 'none' = 'none';
 let fallbackReason: string | null = null;
 // Post-processing measurements + outcomes for the report.
 let postprocessingMs: number | null = null;
@@ -955,7 +901,6 @@ const diagnosticErrors: string[] = [];
 // ——— Model + provider selection ———
 let models: ModelManifestEntry[] = [];
 let selectedModel: ModelManifestEntry | null = null;
-let selectedProvider: 'webgpu' | 'wasm' = 'wasm';
 // GPU availability is the app's actual decision; recorded so the device report
 // can say why. webGpuRuntimeHosted distinguishes "browser has WebGPU" from
 // "this host can actually serve the WebGPU-capable ORT bundle".
@@ -1028,8 +973,6 @@ function clearOutput(): void {
   // A new photo or a re-process discards any in-progress retouch session. The
   // edit was never committed, so dropping it is exactly a Cancel.
   if (retouchSession || retouchModeOpen) discardRetouchSession();
-  // Cancel any queued library write from the result being replaced.
-  libraryRunToken += 1;
   outputBox.innerHTML = '';
   outputBox.classList.remove('hasResultCompare');
   resultCompareFigure = null;
@@ -1750,7 +1693,6 @@ async function saveRetouch(): Promise<void> {
     applyFormatUi();
     updateDownloadUi();
     updateReprocessButton();
-    storeLibraryResult(canvas);
     log(
       `Manual retouch saved: ${s.history.strokes.length} stroke${s.history.strokes.length === 1 ? '' : 's'}, ` +
         `cleanup ${s.cleanupApplied ? 'applied' : 'not applied'}.`,
@@ -2178,202 +2120,12 @@ function showInputImage(img: HTMLImageElement): void {
   stepInputEl.classList.add('has-preview');
 }
 
-// ——— Session library (render + entry points) ———
-// `applySession` runs a reducer event, revokes the URLs it reports as dropped,
-// and repaints the grid. A blob is kept per entry so an entry can be re-opened
-// (the current photo's object URL is revoked when the next one is chosen).
-function applySession(ev: Parameters<typeof reduceSession>[1]): void {
-  const { state, revoked } = reduceSession(session, ev);
-  session = state;
-  for (const url of revoked) URL.revokeObjectURL(url);
-  if (ev.type === 'remove') {
-    libraryBlobs.delete(ev.id);
-    libraryResultBlobs.delete(ev.id);
-  }
-  // Eviction drops entries without naming them; reconcile the blob maps.
-  const live = new Set(session.entries.map((e) => e.id));
-  for (const id of [...libraryBlobs.keys()]) if (!live.has(id)) libraryBlobs.delete(id);
-  for (const id of [...libraryResultBlobs.keys()]) if (!live.has(id)) libraryResultBlobs.delete(id);
-  for (const id of [...libraryChecked]) if (!live.has(id)) libraryChecked.delete(id);
-  renderLibrary();
-}
 
 function formatDims(w: number, h: number): string {
   return `${w}×${h}`;
 }
 
-function libraryUsageItems(): { bytes: number; type: string }[] {
-  return session.entries.map((entry) => {
-    const original = libraryBlobs.get(entry.id);
-    const result = libraryResultBlobs.get(entry.id);
-    return {
-      bytes: (original?.size ?? 0) + (result?.size ?? 0),
-      type: original?.type || result?.type || '',
-    };
-  });
-}
 
-function updateLibraryStats(): void {
-  const usage = summarizeLibrary(libraryUsageItems());
-  if (libraryStatUsedEl) libraryStatUsedEl.textContent = formatBytes(usage.usedBytes);
-  if (libraryStatLeftEl) libraryStatLeftEl.textContent = formatBytes(usage.leftBytes);
-  if (libraryStatTotalEl) libraryStatTotalEl.textContent = formatBytes(usage.budgetBytes);
-}
-
-function visibleLibraryEntries(): SessionEntry[] {
-  const query = libraryFilterQuery.trim().toLowerCase();
-  return query
-    ? session.entries.filter((entry) => entry.name.toLowerCase().includes(query))
-    : session.entries;
-}
-
-function updateLibrarySelectionUi(visible: SessionEntry[]): void {
-  const checkedVisible = visible.filter((entry) => libraryChecked.has(entry.id)).length;
-  if (librarySelectAllEl) {
-    librarySelectAllEl.disabled = visible.length === 0;
-    librarySelectAllEl.checked = visible.length > 0 && checkedVisible === visible.length;
-    librarySelectAllEl.indeterminate = checkedVisible > 0 && checkedVisible < visible.length;
-  }
-  const exportable = session.entries.filter(
-    (entry) => libraryChecked.has(entry.id) && entry.resultUrl && libraryResultBlobs.has(entry.id),
-  ).length;
-  if (libraryExportSelectedBtn) {
-    libraryExportSelectedBtn.disabled = exportable === 0;
-    const label = exportable > 0 ? `Export ${exportable} selected as ZIP` : 'Export selected as ZIP';
-    libraryExportSelectedBtn.setAttribute('aria-label', label);
-    libraryExportSelectedBtn.title = label;
-  }
-  const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
-  if (libraryClearBtn) {
-    libraryClearBtn.disabled = checkedCount === 0;
-    const label = checkedCount > 0 ? `Delete ${checkedCount} selected` : 'Delete selected';
-    libraryClearBtn.setAttribute('aria-label', label);
-    libraryClearBtn.title = label;
-  }
-}
-
-function renderLibrary(): void {
-  if (!libraryGridEl) return;
-  const visible = visibleLibraryEntries();
-  libraryGridEl.innerHTML = '';
-  if (libraryEmptyEl) {
-    libraryEmptyEl.hidden = visible.length > 0;
-    if (libraryEmptyTextEl) {
-      const noMatches = session.entries.length > 0 && visible.length === 0;
-      libraryEmptyTextEl.hidden = !noMatches;
-      libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
-    }
-  }
-  for (const entry of visible) {
-    const checked = libraryChecked.has(entry.id);
-    const card = document.createElement('div');
-    card.className = 'libraryCard';
-    card.dataset.active = String(entry.id === session.activeId);
-    card.dataset.checked = String(checked);
-    card.tabIndex = 0;
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `Open ${entry.name}`);
-
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.className = 'libraryCheck';
-    check.checked = checked;
-    check.setAttribute('aria-label', `Select ${entry.name} for export`);
-    check.addEventListener('click', (e) => e.stopPropagation());
-    check.addEventListener('change', () => {
-      if (check.checked) libraryChecked.add(entry.id);
-      else libraryChecked.delete(entry.id);
-      renderLibrary();
-    });
-    card.appendChild(check);
-
-    const thumb = document.createElement('img');
-    thumb.className = 'libraryThumb';
-    thumb.alt = '';
-    thumb.src = entry.resultUrl ?? entry.originalUrl;
-    card.appendChild(thumb);
-
-    const meta = document.createElement('div');
-    meta.className = 'libraryMeta';
-    const name = document.createElement('span');
-    name.className = 'libraryName';
-    name.textContent = entry.name;
-    const dims = document.createElement('span');
-    dims.className = 'libraryDims';
-    dims.textContent = formatDims(entry.width, entry.height);
-    meta.appendChild(name);
-    meta.appendChild(dims);
-    card.appendChild(meta);
-
-    // A completed cut-out is a re-openable, downloadable version. Mark it so
-    // several versions of the same photo are distinguishable.
-    if (entry.resultUrl) {
-      const badge = document.createElement('span');
-      badge.className = 'libraryBadge';
-      badge.textContent = 'Cut-out';
-      card.appendChild(badge);
-    }
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'libraryRemove';
-    remove.setAttribute('aria-label', `Remove ${entry.name}`);
-    remove.textContent = '×';
-    remove.addEventListener('click', (e) => {
-      e.stopPropagation();
-      applySession({ type: 'remove', id: entry.id });
-    });
-    card.appendChild(remove);
-
-    const open = (): void => void reopenEntry(entry.id);
-    card.addEventListener('click', open);
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        open();
-      }
-    });
-    libraryGridEl.appendChild(card);
-  }
-  updateLibraryStats();
-  updateLibrarySelectionUi(visible);
-}
-
-function libraryDownloadName(entry: SessionEntry, extension: string): string {
-  const base = entry.name.replace(/\.[^.]+$/, '') || `photo-${entry.id}`;
-  return `${base}-background-removed-${entry.width}x${entry.height}.${extension}`;
-}
-
-async function exportSelectedLibrary(): Promise<void> {
-  const selected = session.entries.filter((entry) => libraryChecked.has(entry.id));
-  const exportable = selected.filter((entry) => entry.resultUrl && libraryResultBlobs.has(entry.id));
-  if (!exportable.length) {
-    showToast('Select at least one finished cut-out to export.', { kind: 'warn' });
-    return;
-  }
-  const used = new Set<string>();
-  const entries: { name: string; data: Uint8Array }[] = [];
-  for (const entry of exportable) {
-    if (!entry.resultUrl) continue;
-    const img = await loadImageElement(entry.resultUrl);
-    const canvas = canvasFromImage(img);
-    const dataUrl = canvasToDataUrl(canvas, exportFormat, background);
-    const extension = dataUrlExtension(dataUrl, exportFormatInfo(exportFormat).extension);
-    entries.push({
-      name: uniqueZipName(libraryDownloadName(entry, extension), used),
-      data: dataUrlToBytes(dataUrl),
-    });
-  }
-  if (!entries.length) return;
-  log(`Downloading ${entries.length} library cut-out(s) as a ZIP archive.`);
-  const url = URL.createObjectURL(createZipBlob(entries));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `library-${entries.length}-photos.zip`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  trackDownloadInitiated();
-}
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -2409,213 +2161,8 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
-// Re-open a stored cut-out exactly as it was produced: the full-resolution PNG
-// becomes the editable/exportable result, and the original photo is restored so
-// the background can be changed and a re-process can still run. No inference is
-// performed, so a version is always the pixels the user saw.
-async function openLibraryResult(entry: SessionEntry): Promise<void> {
-  const resultBlob = libraryResultBlobs.get(entry.id);
-  if (!resultBlob || !entry.resultUrl) return;
 
-  // Restore the source photo (needed by the before/after slider and re-process).
-  const originalBlob = libraryBlobs.get(entry.id);
-  if (originalBlob) {
-    const url = URL.createObjectURL(originalBlob);
-    try {
-      const img = await loadImageElement(url);
-      currentImage = img;
-      currentImageData = canvasFromImage(img).getContext('2d', { willReadFrequently: true })!
-        .getImageData(0, 0, img.naturalWidth, img.naturalHeight);
-      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
-      currentObjectUrl = url;
-      showInputImage(img);
-    } catch {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  const resultImg = await loadImageElement(entry.resultUrl);
-  const canvas = canvasFromImage(resultImg);
-  const preview = previewFromCanvas(canvas);
-
-  invalidateActiveJob();
-  hideRecovery();
-  clearOutput();
-  currentImageName = entry.name;
-  lastResultCanvas = canvas;
-  lastPreviewCanvas = preview;
-  lastResultAlpha = canvasAlphaBytes(canvas);
-  resultRevision += 1;
-  resultSettingsKey = engineSettingsKey();
-  applySession({ type: 'activate', id: entry.id });
-  outputSection.hidden = false;
-  renderResultPreview();
-  applyFormatUi();
-  studioResult();
-  log(`Reopened library cut-out (${entry.width}x${entry.height}).`);
-}
-
-// Re-open an earlier entry. A completed cut-out opens its stored result; an
-// unprocessed photo is re-run from its original blob.
-async function reopenEntry(id: number): Promise<void> {
-  const entry = session.entries.find((e) => e.id === id);
-  if (!entry) return;
-  if (entry.resultUrl && libraryResultBlobs.has(id)) {
-    await openLibraryResult(entry);
-    return;
-  }
-  const blob = libraryBlobs.get(id);
-  if (!blob) return;
-  applySession({ type: 'activate', id });
-  const file = new File([blob], entry.name, { type: blob.type });
-  await loadImageFromFile(file, false);
-}
-
-// Mark the start of a new run: its preview and refined final update one entry,
-// while a later re-process adds a new library version.
-function beginLibraryRun(): void {
-  currentRunStoredEntryId = null;
-  libraryRunToken += 1;
-}
-
-// PNG encodes are serialised so the preview's result cannot land after the
-// refined final's and overwrite it.
-let libraryWriteQueue: Promise<void> = Promise.resolve();
-
-function storeLibraryResult(canvas: HTMLCanvasElement): void {
-  const token = libraryRunToken;
-  libraryWriteQueue = libraryWriteQueue
-    .then(() => storeLibraryResultNow(canvas, token))
-    .catch((e) =>
-      log(`WARNING: could not add the cut-out to the library (${e instanceof Error ? e.message : String(e)}).`),
-    );
-}
-
-async function storeLibraryResultNow(canvas: HTMLCanvasElement, token: number): Promise<void> {
-  if (!librarySavingEnabled || token !== libraryRunToken) return;
-  const blob = await canvasToPngBlob(canvas);
-  if (!blob || !librarySavingEnabled || token !== libraryRunToken) return;
-  const url = URL.createObjectURL(blob);
-
-  // The refined final replaces this run's interim preview in the same entry.
-  if (currentRunStoredEntryId != null) {
-    libraryResultBlobs.set(currentRunStoredEntryId, blob);
-    applySession({ type: 'set-result', id: currentRunStoredEntryId, resultUrl: url });
-    return;
-  }
-
-  const active = activeEntry(session);
-  if (!active) {
-    URL.revokeObjectURL(url);
-    return;
-  }
-
-  // First result for this photo: fill in its placeholder entry.
-  if (!active.resultUrl) {
-    currentRunStoredEntryId = active.id;
-    libraryResultBlobs.set(active.id, blob);
-    applySession({ type: 'set-result', id: active.id, resultUrl: url });
-    return;
-  }
-
-  // A re-process: keep the previous cut-out and add this one as a new version.
-  const originalBlob = libraryBlobs.get(active.id);
-  if (!originalBlob) {
-    currentRunStoredEntryId = active.id;
-    libraryResultBlobs.set(active.id, blob);
-    applySession({ type: 'set-result', id: active.id, resultUrl: url });
-    return;
-  }
-  const newOriginalUrl = URL.createObjectURL(originalBlob);
-  const newId = session.nextId;
-  libraryBlobs.set(newId, originalBlob);
-  libraryResultBlobs.set(newId, blob);
-  currentRunStoredEntryId = newId;
-  applySession({
-    type: 'add-version',
-    name: active.name,
-    width: active.width,
-    height: active.height,
-    originalUrl: newOriginalUrl,
-    resultUrl: url,
-    createdAt: Date.now(),
-  });
-}
-
-function applyLibrarySaveUi(): void {
-  tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
-  if (librarySaveStateEl) librarySaveStateEl.textContent = librarySavingEnabled ? 'On' : 'Off';
-  if (librarySaveToggleEl) {
-    librarySaveToggleEl.setAttribute('aria-checked', String(librarySavingEnabled));
-    librarySaveToggleEl.dataset.off = String(!librarySavingEnabled);
-    librarySaveToggleEl.setAttribute(
-      'aria-label',
-      `Save new cut-outs to the Library — ${librarySavingEnabled ? 'on' : 'off'}`,
-    );
-  }
-}
-
-function closeLibraryMenu(): void {
-  if (!libraryMenuEl || !libraryMenuBtn) return;
-  libraryMenuEl.hidden = true;
-  libraryMenuBtn.setAttribute('aria-expanded', 'false');
-}
-
-function deleteSelectedLibrary(): void {
-  const ids = [...libraryChecked];
-  if (!ids.length) return;
-  if (currentRunStoredEntryId !== null && ids.includes(currentRunStoredEntryId)) {
-    // The run in flight must not write back into an entry the user just deleted.
-    libraryRunToken += 1;
-    currentRunStoredEntryId = null;
-  }
-  for (const id of ids) applySession({ type: 'remove', id });
-  libraryChecked.clear();
-  renderLibrary();
-  log(`Deleted ${ids.length} library image(s).`);
-}
-
-libraryClearBtn?.addEventListener('click', deleteSelectedLibrary);
-libraryMenuBtn?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!libraryMenuEl || !libraryMenuBtn) return;
-  const open = libraryMenuEl.hidden;
-  libraryMenuEl.hidden = !open;
-  libraryMenuBtn.setAttribute('aria-expanded', String(open));
-});
-libraryMenuEl?.addEventListener('click', (e) => e.stopPropagation());
-document.addEventListener('click', () => closeLibraryMenu());
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && libraryMenuEl && !libraryMenuEl.hidden) {
-    closeLibraryMenu();
-    libraryMenuBtn?.focus();
-  }
-});
-
-librarySaveToggleEl?.addEventListener('click', () => {
-  librarySavingEnabled = !librarySavingEnabled;
-  savePref(LS_LIBRARY_SAVE, librarySavingEnabled);
-  applyLibrarySaveUi();
-  log(librarySavingEnabled ? 'Library saving enabled.' : 'Library saving disabled.');
-});
-libraryFilterInput?.addEventListener('input', () => {
-  libraryFilterQuery = libraryFilterInput.value;
-  renderLibrary();
-});
-librarySelectAllEl?.addEventListener('change', () => {
-  const visible = visibleLibraryEntries();
-  if (librarySelectAllEl.checked) {
-    for (const entry of visible) libraryChecked.add(entry.id);
-  } else {
-    for (const entry of visible) libraryChecked.delete(entry.id);
-  }
-  renderLibrary();
-});
-libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLibrary());
-applyLibrarySaveUi();
-renderLibrary();
-
-async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled): Promise<void> {
+async function loadImageFromFile(file: File): Promise<void> {
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
   const typeCheck = validateFileTypeAndSize(file);
@@ -2661,12 +2208,10 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
   // before/after slider must use. Re-encode the reduced canvas once and drop the
   // full-resolution decode instead of keeping both.
   let displayUrl = url;
-  let librarySource: Blob = file;
   if (sourceScale.downscaled) {
     const scaledBlob = await canvasToPngBlob(canvas);
     if (scaledBlob) {
       displayUrl = URL.createObjectURL(scaledBlob);
-      librarySource = scaledBlob;
       URL.revokeObjectURL(url);
       currentImage = await loadImageElement(displayUrl);
     } else {
@@ -2690,21 +2235,6 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
   studioSelectImage();
   hideRecovery();
   currentImageName = file.name || 'Photo';
-  // Add the photo to the session library (a re-open of an existing entry passes
-  // addToLibrary=false so it is not duplicated). The library owns its own blob
-  // URL — separate from the preview URL, which is revoked on the next load.
-  if (addToLibrary) {
-    const libUrl = URL.createObjectURL(librarySource);
-    libraryBlobs.set(session.nextId, librarySource);
-    applySession({
-      type: 'add',
-      name: currentImageName,
-      width: canvas.width,
-      height: canvas.height,
-      originalUrl: libUrl,
-      createdAt: Date.now(),
-    });
-  }
   // Clear any previous error text so a successful load after a rejected one does
   // not leave a stale error on the stage line.
   setStage(modelReady ? 'Removing the background…' : 'Photo ready — waiting for the model…');
@@ -2879,6 +2409,7 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     window.smokeProvider = msg.provider;
     window.smokeModelId = loadedModelId;
     announcedLog.push(msg.provider);
+    updateEnginePill();
     // Model loading is done.
     hideRecovery();
     setConsoleStatus(
@@ -2902,6 +2433,7 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     if (actualProvider === 'none') {
       actualProvider = window.smokeProvider === 'webgpu' ? 'webgpu' : 'wasm';
     }
+    updateEnginePill();
     if (!pending) return;
     timings.push(msg.ms);
     log(`Inference ${timings.length}: ${msg.ms.toFixed(1)} ms`);
@@ -3345,8 +2877,6 @@ function finishResult(
   // reveals the re-process button.
   resultSettingsKey = engineSettingsKey();
   updateReprocessButton();
-  // Show the transparent cut-out as the entry's library thumbnail.
-  storeLibraryResult(canvas);
 
   const pct = (alpha.opaqueFraction * 100).toFixed(1);
   // A valid, displayable result exists now. The client de-duplicates, so the
@@ -3503,6 +3033,25 @@ function webGpuSelectable(): boolean {
   return gpuState?.adapterPresent === true && runtimeHasWebGpuBundle;
 }
 
+// The header chip reports the runtime that is actually executing (falling back to
+// the selected one before the worker has reported), in plain CPU/GPU terms.
+function updateEnginePill(): void {
+  if (!enginePillEl) return;
+  const reported = window.smokeProvider;
+  const runtime =
+    actualProvider === 'webgpu' || actualProvider === 'wasm'
+      ? actualProvider
+      : reported === 'webgpu' || reported === 'wasm'
+        ? reported
+        : selectedProvider;
+  const label = runtime === 'webgpu' ? 'GPU' : 'CPU';
+  enginePillEl.dataset.runtime = runtime;
+  enginePillEl.dataset.busy = String(studioView.running);
+  if (enginePillLabelEl) enginePillLabelEl.textContent = label;
+  enginePillEl.setAttribute('aria-label', `Execution runtime: ${label}`);
+  enginePillEl.title = studioView.running ? `Running on ${label}` : `Active execution runtime: ${label}`;
+}
+
 function announceModel(): void {
   if (!selectedModel) return;
   const sizeMb = (selectedModel.size / 1048576).toFixed(0);
@@ -3520,10 +3069,7 @@ function applyProviderUi(): void {
   providerToggle.append(wasm);
   providerToggle.value = selectedProvider;
   providerToggle.disabled = !offerWebGpu && !forcedProvider;
-  if (enginePillLabelEl) {
-    enginePillLabelEl.textContent = selectedProvider === 'webgpu' ? 'WebGPU' : 'CPU';
-  }
-  if (enginePillBtn) enginePillBtn.dataset.runtime = selectedProvider;
+  updateEnginePill();
   // Keep this line a neutral status. The reason a GPU was not chosen by default
   // (software renderer, known-slow adapter, missing capability) is shown as a
   // popup when the user actually switches to the GPU (see warnOnGpuChoice), not
@@ -3658,12 +3204,6 @@ let sidebarWidthPx: number | null = null;
 // Keep the top-bar show/hide button in sync with the sidebar's collapsed state.
 function renderSidebarToggle(): void {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';
-  if (enginePillBtn) {
-    enginePillBtn.setAttribute('aria-expanded', String(!collapsed));
-    enginePillBtn.title = collapsed
-      ? 'Model, runtime & mask controls'
-      : 'Hide model, runtime & mask controls';
-  }
   if (!sidebarToggleBtn) return;
   sidebarToggleBtn.setAttribute('aria-pressed', String(!collapsed));
   const label = collapsed ? 'Show settings sidebar' : 'Hide settings sidebar';
@@ -3743,10 +3283,6 @@ window.addEventListener('resize', () => {
 // The top-bar button shows/hides the sidebar; the in-sidebar button collapses
 // it too. Both drive the same state, so they stay in sync.
 sidebarToggleBtn?.addEventListener('click', () => {
-  const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';
-  setSidebarCollapsed(!collapsed);
-});
-enginePillBtn?.addEventListener('click', () => {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';
   setSidebarCollapsed(!collapsed);
 });
@@ -3857,7 +3393,7 @@ function updateBulkToolbar(): void {
   const total = bulkState.items.length;
   const checked = bulkCheckedCount(bulkState);
   if (bulkSelectionCountEl) {
-    bulkSelectionCountEl.textContent = `${checked} selected / ${total} total`;
+    bulkSelectionCountEl.textContent = `${checked} / ${total}`;
   }
   if (bulkSelectAllEl) {
     bulkSelectAllEl.disabled = total === 0;
@@ -3879,6 +3415,63 @@ function updateBulkToolbar(): void {
     bulkBgButton.setAttribute('aria-label', label);
     bulkBgButton.title = label;
   }
+}
+
+// Opening a bulk image hands it back to the single-photo editor: a finished
+// cut-out is restored as-is (no re-run), otherwise its source is loaded and the
+// normal pipeline starts. Either way the editor switches to the Photo tab.
+async function openBulkItemInStep(id: number): Promise<void> {
+  const item = bulkState.items.find((candidate) => candidate.id === id);
+  if (!item) return;
+  if (bulkBatchRunning) {
+    showToast('Wait for the bulk batch to finish before opening an image.', { kind: 'warn' });
+    return;
+  }
+  bulkState = selectBulkItem(bulkState, id);
+  const blob = bulkBlobs.get(id);
+  const canvas = bulkResults.get(id);
+  if ((!blob && !canvas) || (item.status === 'queued' && !blob)) {
+    showToast('This image is no longer available.', { kind: 'warn' });
+    return;
+  }
+  if (canvas && blob) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = await loadImageElement(url);
+      currentImage = img;
+      currentImageData = canvasFromImage(img)
+        .getContext('2d', { willReadFrequently: true })!
+        .getImageData(0, 0, img.naturalWidth, img.naturalHeight);
+      if (currentObjectUrl && currentObjectUrl !== protectedObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+      }
+      currentObjectUrl = url;
+      showInputImage(img);
+      const preview = previewFromCanvas(canvas);
+      invalidateActiveJob();
+      hideRecovery();
+      clearOutput();
+      currentImageName = item.name;
+      lastResultCanvas = canvas;
+      lastPreviewCanvas = preview;
+      lastResultAlpha = canvasAlphaBytes(canvas);
+      resultRevision += 1;
+      resultSettingsKey = engineSettingsKey();
+      outputSection.hidden = false;
+      setStudioTab('step', true);
+      renderResultPreview();
+      applyFormatUi();
+      studioResult();
+      log(`Opened a bulk cut-out in the Photo tab (${canvas.width}x${canvas.height}).`);
+      return;
+    } catch {
+      URL.revokeObjectURL(url);
+    }
+  }
+  if (!blob) return;
+  setStudioTab('step', true);
+  const file = new File([blob], item.name, { type: blob.type || 'image/png' });
+  await loadImageFromFile(file);
 }
 
 function renderBulk(): void {
@@ -3903,16 +3496,13 @@ function renderBulk(): void {
     card.dataset.status = item.status;
     card.tabIndex = 0;
     card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `Select ${item.name}`);
-    const select = (): void => {
-      bulkState = selectBulkItem(bulkState, item.id);
-      renderBulk();
-    };
-    card.addEventListener('click', select);
+    card.setAttribute('aria-label', `Open ${item.name} in the Photo tab`);
+    const open = (): void => void openBulkItemInStep(item.id);
+    card.addEventListener('click', open);
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        select();
+        open();
       }
     });
 
@@ -4270,7 +3860,7 @@ async function processBulkBatch(): Promise<void> {
       log(`Bulk ${index}/${total}: processing a ${item.width}x${item.height} photo.`);
       const file = new File([blob], item.name, { type: blob.type || 'image/png' });
       const revisionBefore = resultRevision;
-      await loadImageFromFile(file, librarySavingEnabled);
+      await loadImageFromFile(file);
       const run = activeRunPromise;
       if (run) await run;
       if (downloadConsentDeclined) {
@@ -4282,9 +3872,6 @@ async function processBulkBatch(): Promise<void> {
         break;
       }
       await waitForJobSettled();
-      // The library write is queued behind a PNG encode; let it finish before the
-      // next run bumps the run token, or the write would be dropped.
-      await libraryWriteQueue;
       // A run that never painted a result must not reuse the previous item's
       // canvas; resultRevision only moves when a fresh result lands.
       const canvas = resultRevision !== revisionBefore ? lastResultCanvas : null;
@@ -4634,6 +4221,7 @@ async function restartOnFreshWorker(msg: {
   window.smokeProvider = msg.to;
   fallbackReason = msg.reason;
   if (msg.to === 'wasm' || msg.to === 'webgpu') actualProvider = msg.to;
+  updateEnginePill();
   // The run may have settled (superseded or failed) while the worker was
   // loading; only re-run it if it is still pending, or its caller would hang.
   if (!pendingRuns.has(msg.runId) || !currentImageData) return;
@@ -4758,7 +4346,6 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   }
   hideRecovery();
   clearOutput();
-  beginLibraryRun();
   // The panel's progress spans the whole run. A model that still has to be
   // fetched starts in the download band; one already on the device starts at
   // the session-build band, so the bar never sits at a bare 0%.

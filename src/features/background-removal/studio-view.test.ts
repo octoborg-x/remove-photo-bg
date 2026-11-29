@@ -21,7 +21,6 @@ describe('reduceStudio step transitions', () => {
     expect(stepPhase(s)).toBe('input');
     expect(stepTitle(s)).toBe('Photo');
     expect(tabEnabled(s, 'step')).toBe(true);
-    expect(tabEnabled(s, 'library')).toBe(true);
   });
 
   it('run-start keeps the single tab and shows the processing view', () => {
@@ -29,7 +28,7 @@ describe('reduceStudio step transitions', () => {
     expect(s.tab).toBe('step');
     expect(s.running).toBe(true);
     expect(stepPhase(s)).toBe('processing');
-    expect(stepTitle(s)).toBe('Processing');
+    expect(stepTitle(s)).toBe('Photo');
   });
 
   it('progress keeps the processing view and clamps the percentage', () => {
@@ -52,12 +51,12 @@ describe('reduceStudio step transitions', () => {
     expect(s.percent).toBeNull();
   });
 
-  it('the result event shows the cut-out and titles the tab Result', () => {
+  it('the result event shows the cut-out while the tab stays Photo', () => {
     const s = run([{ type: 'select-image' }, { type: 'run-start' }, { type: 'result' }]);
     expect(s.tab).toBe('step');
     expect(s.hasResult).toBe(true);
     expect(stepPhase(s)).toBe('result');
-    expect(stepTitle(s)).toBe('Result');
+    expect(stepTitle(s)).toBe('Photo');
   });
 
   it('the preview event shows a usable result while refinement continues', () => {
@@ -94,17 +93,9 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
-  it('the library tab is always available, even before a photo is chosen', () => {
-    const empty = initialStudioView();
-    expect(tabEnabled(empty, 'library')).toBe(true);
-    const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
-    expect(tabEnabled(running, 'library')).toBe(true);
-  });
-
   it('the console and engine controls belong to the step tab only', () => {
     expect(tabHasEngineControls('step')).toBe(true);
     expect(tabHasEngineControls('bulk')).toBe(false);
-    expect(tabHasEngineControls('library')).toBe(false);
   });
 
   it('show-background keeps the current tab and result', () => {

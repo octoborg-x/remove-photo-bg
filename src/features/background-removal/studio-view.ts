@@ -1,9 +1,9 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'bulk' | 'library';
+export type StudioTab = 'step' | 'bulk';
 
-export const STUDIO_TABS: readonly StudioTab[] = ['step', 'bulk', 'library'];
+export const STUDIO_TABS: readonly StudioTab[] = ['step', 'bulk'];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -14,16 +14,9 @@ export function stepPhase(state: StudioViewState): StepPhase {
   return state.running ? 'processing' : 'input';
 }
 
-/** The step tab's label follows the current step. */
-export function stepTitle(state: StudioViewState): string {
-  switch (stepPhase(state)) {
-    case 'processing':
-      return 'Processing';
-    case 'result':
-      return 'Result';
-    default:
-      return 'Photo';
-  }
+/** The step tab keeps one stable label: the photo editor. */
+export function stepTitle(_state: StudioViewState): string {
+  return 'Photo';
 }
 
 /** Floating overlays that stay interactive while the studio inerts the page. */
@@ -103,9 +96,7 @@ export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
   if (tab === 'step') return true;
   // The bulk queue can be prepared while idle; a run in flight owns the engine,
   // so switching away then would only hide the progress the user needs.
-  if (tab === 'bulk') return !state.running || state.tab === 'bulk';
-  // The session library is always available — it is the user's own history.
-  return true;
+  return !state.running || state.tab === 'bulk';
 }
 
 /** The console and engine controls belong to the step editor, not the queues. */

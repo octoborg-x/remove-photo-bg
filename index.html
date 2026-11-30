@@ -1509,7 +1509,6 @@
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
-                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene" disabled>Scenes</button>
                   <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
                 </div>
               </div>
@@ -1666,11 +1665,12 @@
                       </div>
                     </div>
 
+                    <div class="sidebarFooter">
                     <button
                       id="reprocessBtn"
                       type="button"
                       hidden
-                      class="btn-obsidian mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      class="btn-obsidian w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                     >
                       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
@@ -1689,6 +1689,7 @@
                       </svg>
                       Reset engine options
                     </button>
+                    </div>
                   </div>
 
                   <div
@@ -1843,6 +1844,71 @@
                             <span id="bgColorSwatch" class="colorButtonSwatch" aria-hidden="true"></span>
                           </button>
                           <button
+                            id="sceneButton"
+                            type="button"
+                            class="resultIconBtn sceneButton"
+                            aria-pressed="false"
+                            aria-haspopup="dialog"
+                            aria-expanded="false"
+                            aria-controls="sceneDrawer"
+                            aria-label="Product scenes"
+                            title="Put the cut-out in a scene"
+                            hidden
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <rect x="3" y="3" width="18" height="18" rx="2.5" />
+                              <circle cx="8.5" cy="8.5" r="1.6" />
+                              <path d="m21 15.5-4.5-4.5L7 20.5" />
+                            </svg>
+                          </button>
+                          <div id="sceneTools" class="sceneTools" role="group" aria-label="Scene adjustments" hidden>
+                            <button
+                              id="sceneAdjustBtn"
+                              type="button"
+                              class="resultIconBtn"
+                              aria-haspopup="dialog"
+                              aria-expanded="false"
+                              aria-controls="sceneMenuAdjust"
+                              aria-label="Adjust the product"
+                              title="Adjust the product"
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 3v18M3 12h18" />
+                                <path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+                              </svg>
+                            </button>
+                            <button
+                              id="sceneShadowBtn"
+                              type="button"
+                              class="resultIconBtn"
+                              aria-haspopup="dialog"
+                              aria-expanded="false"
+                              aria-controls="sceneMenuShadow"
+                              aria-label="Scene shadow"
+                              title="Scene shadow"
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="7.5" />
+                                <path d="M4.5 19.5h15" opacity=".45" />
+                              </svg>
+                            </button>
+                            <button
+                              id="sceneBgBtn"
+                              type="button"
+                              class="resultIconBtn"
+                              aria-haspopup="dialog"
+                              aria-expanded="false"
+                              aria-controls="sceneMenuBg"
+                              aria-label="Scene background"
+                              title="Scene background"
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="m12 3 9 5-9 5-9-5 9-5Z" />
+                                <path d="m3 13 9 5 9-5" />
+                              </svg>
+                            </button>
+                          </div>
+                          <button
                             id="downloadMenuBtn"
                             type="button"
                             class="resultIconBtn"
@@ -1869,15 +1935,31 @@
                               <span class="refineSpinner" aria-hidden="true"></span>
                               <span>Refining edges…</span>
                             </div>
+
+                            <!-- Smart Scenes paints the composite over the cut-out
+                                 inside the same frame; drag the product to move it. -->
+                            <div id="sceneStage" class="sceneStage" data-loading="false" hidden>
+                              <canvas id="sceneCanvas" class="sceneCanvas" width="800" height="600" aria-label="Scene preview"></canvas>
+                              <div class="sceneLoading" aria-hidden="true"><span class="sceneSpinner"></span><span>Applying scene…</span></div>
+                              <div id="sceneEmpty" class="sceneEmpty" hidden><p>Process a photo first — your cut-out appears here.</p></div>
+                            </div>
                           </div>
                         </div>
-                      </section>
-                    </div>
-                  </div>
 
-                  <!-- Smart Scenes Tab -->
-                  <div id="panelScene" class="editorPanel scenePanel" role="tabpanel" aria-labelledby="tabScene" hidden>
-                    <div id="sceneEditor"></div>
+                        <!-- Smart Scenes library: slides over the stage; the
+                             photo frame stays visible behind it. -->
+                        <aside id="sceneDrawer" class="sceneDrawer" aria-label="Scene library" hidden>
+                          <div id="sceneEditor"></div>
+                          <div id="sceneExport"></div>
+                        </aside>
+                      </section>
+
+                      <div id="sceneMenus" class="sceneMenus">
+                        <div id="sceneMenuAdjust" class="sceneMenu" role="dialog" aria-label="Adjust the product" hidden></div>
+                        <div id="sceneMenuShadow" class="sceneMenu" role="dialog" aria-label="Scene shadow" hidden></div>
+                        <div id="sceneMenuBg" class="sceneMenu" role="dialog" aria-label="Scene background" hidden></div>
+                      </div>
+                    </div>
                   </div>
 
                   <!-- Bulk Tab -->

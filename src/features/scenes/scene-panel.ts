@@ -1,4 +1,6 @@
-// The Smart Scenes editor panel: scene gallery, live preview and export.
+// The Smart Scenes editor, embedded in the Photo view: the library is a drawer
+// over the stage, the composite paints into the photo frame, and the product,
+// shadow and background controls are dropdowns in the result actions.
 //
 // It owns only scene UI state and rendering. The transparent cut-out is read
 // through `getProduct()` (the existing result canvas), so switching scenes never
@@ -40,17 +42,29 @@ import {
 import { encodeSceneCanvas, sceneFormatSupported, triggerDownload } from './scene-export';
 
 export interface ScenePanelOptions {
+  /** The scrolling part of the library: title, categories, gallery, packs. */
   root: HTMLElement;
+  /** The drawer footer that holds the export controls, pinned below the list. */
+  foot: HTMLElement;
+  /** The preview stage that sits over the photo frame. */
+  stage: HTMLElement;
+  /** Dropdown containers for the product, shadow and background controls. */
+  menus: { adjust: HTMLElement; shadow: HTMLElement; background: HTMLElement };
   /** The current transparent cut-out, or null before the first result. */
   getProduct: () => HTMLCanvasElement | null;
+  /** The drawer's close button: keep the scene, hide the library. */
+  onCloseDrawer?: () => void;
+  /** "Remove scene": leave scene mode and show the plain cut-out. */
+  onExit?: () => void;
   log?: (message: string) => void;
 }
 
 export interface ScenePanel {
-  /** The tab became visible. */
+  /** Scene mode turned on: the preview paints over the photo. */
   open(): void;
-  /** The tab was left; rendering stops until the next open. */
+  /** Scene mode turned off. */
   close(): void;
+  isOpen(): boolean;
   /** The cut-out changed (new run, retouch, restored bulk result). */
   refreshProduct(): void;
   dispose(): void;
@@ -72,152 +86,156 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
 
 function template(): string {
   return `
-    <div class="sceneWorkspace">
-      <section class="sceneMain" aria-label="Scene preview and controls">
-        <div class="sceneStageCard">
-          <div class="sceneStageHead">
-            <span class="sceneStageTitle">Scene preview</span>
-            <span id="sceneStageMeta" class="sceneStageMeta"></span>
-          </div>
-          <div id="sceneStage" class="sceneStage" data-loading="false">
-            <canvas id="sceneCanvas" class="sceneCanvas" width="800" height="600" aria-label="Scene preview"></canvas>
-            <div class="sceneLoading" aria-hidden="true"><span class="sceneSpinner"></span><span>Applying scene…</span></div>
-            <div id="sceneEmpty" class="sceneEmpty" hidden><p>Process a photo first — your cut-out appears here.</p></div>
-          </div>
-          <p id="sceneStatus" class="sceneStatus" role="status" aria-live="polite"></p>
-          <div class="sceneExportBar">
-            <label class="sceneField" for="sceneFormat">
-              <span>Format</span>
-              <select id="sceneFormat" class="sceneSelect"></select>
-            </label>
-            <label class="sceneField" for="sceneSize">
-              <span>Size</span>
-              <select id="sceneSize" class="sceneSelect"></select>
-            </label>
-            <button id="sceneDownload" type="button" class="sceneDownload btn-obsidian">Download scene</button>
-          </div>
-        </div>
+    <div class="sceneDrawerHead">
+      <div class="sceneDrawerTitle">
+        <h4>Scenes</h4>
+        <span class="sceneCatalogBadge">Free pack · 12</span>
+      </div>
+      <button id="sceneDrawerClose" type="button" class="sceneDrawerClose" aria-label="Close the scene library" title="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+        </svg>
+      </button>
+    </div>
+    <div id="sceneCategories" class="sceneCategories" role="group" aria-label="Filter scenes by category"></div>
+    <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
 
-        <div class="sceneControlsCard">
-          <div class="sceneControlsHead">
-            <h4>Adjust product</h4>
-            <button id="sceneReset" type="button" class="sceneResetBtn">Reset positioning</button>
-          </div>
-          <div class="sceneControlGrid">
-            <div class="sceneControl">
-              <div class="sceneControlLabel"><label for="scenePosX">Horizontal position</label><span id="scenePosXValue" class="sceneControlValue">0</span></div>
-              <input id="scenePosX" type="range" min="-45" max="45" step="1" value="0" />
-            </div>
-            <div class="sceneControl">
-              <div class="sceneControlLabel"><label for="scenePosY">Vertical position</label><span id="scenePosYValue" class="sceneControlValue">0</span></div>
-              <input id="scenePosY" type="range" min="-45" max="45" step="1" value="0" />
-            </div>
-            <div class="sceneControl">
-              <div class="sceneControlLabel"><label for="sceneScale">Product scale</label><span id="sceneScaleValue" class="sceneControlValue">100%</span></div>
-              <input id="sceneScale" type="range" min="40" max="160" step="1" value="100" />
-            </div>
-          </div>
+    <div class="scenePremiumHead">
+      <h4>Premium collections</h4>
+      <span class="scenePremiumBadge">Locked</span>
+    </div>
+    <p class="scenePremiumNote">Planned collections. Shown for preview only — nothing here can be used yet.</p>
+    <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
 
-          <div class="sceneControlDivider" role="presentation"></div>
+  `;
+}
 
-          <div class="sceneControlsHead">
-            <h4>Shadow</h4>
-            <label class="sceneSwitch">
-              <input id="sceneShadowToggle" type="checkbox" checked />
-              <span class="sceneSwitchTrack" aria-hidden="true"></span>
-              <span class="sceneSwitchText">Shadows on</span>
-            </label>
-          </div>
-          <div class="sceneControlGrid">
-            <div class="sceneControl">
-              <div class="sceneControlLabel"><label for="sceneShadowOpacity">Shadow opacity</label><span id="sceneShadowOpacityValue" class="sceneControlValue">100%</span></div>
-              <input id="sceneShadowOpacity" type="range" min="0" max="200" step="5" value="100" />
-            </div>
-            <div class="sceneControl">
-              <div class="sceneControlLabel"><label for="sceneShadowBlur">Shadow blur</label><span id="sceneShadowBlurValue" class="sceneControlValue">100%</span></div>
-              <input id="sceneShadowBlur" type="range" min="0" max="200" step="5" value="100" />
-            </div>
-            <div class="sceneControl">
-              <div class="sceneControlLabel"><label for="sceneShadowOffset">Shadow offset</label><span id="sceneShadowOffsetValue" class="sceneControlValue">100%</span></div>
-              <input id="sceneShadowOffset" type="range" min="0" max="200" step="5" value="100" />
-            </div>
-          </div>
+function exportTemplate(): string {
+  return `
+    <div class="sceneExportBar">
+      <label class="sceneField" for="sceneFormat">
+        <span>Format</span>
+        <select id="sceneFormat" class="sceneSelect"></select>
+      </label>
+      <label class="sceneField" for="sceneSize">
+        <span>Size</span>
+        <select id="sceneSize" class="sceneSelect"></select>
+      </label>
+      <button id="sceneDownload" type="button" class="sceneDownload btn-obsidian">Download scene</button>
+    </div>
+    <p id="sceneStatus" class="sceneStatus" role="status" aria-live="polite"></p>
+  `;
+}
 
-          <div class="sceneControlDivider" role="presentation"></div>
+function adjustMenuTemplate(): string {
+  return `
+    <div class="sceneMenuHead">
+      <h5>Adjust product</h5>
+      <button id="sceneReset" type="button" class="sceneResetBtn">Reset</button>
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="scenePosX">Horizontal</label><span id="scenePosXValue" class="sceneControlValue">0</span></div>
+      <input id="scenePosX" type="range" min="-45" max="45" step="1" value="0" />
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="scenePosY">Vertical</label><span id="scenePosYValue" class="sceneControlValue">0</span></div>
+      <input id="scenePosY" type="range" min="-45" max="45" step="1" value="0" />
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneScale">Scale</label><span id="sceneScaleValue" class="sceneControlValue">100%</span></div>
+      <input id="sceneScale" type="range" min="40" max="160" step="1" value="100" />
+    </div>
+    <p class="sceneMenuHint">Tip: drag the product in the photo to place it.</p>
+  `;
+}
 
-          <div class="sceneControlGrid">
-            <label class="sceneField" for="sceneFit">
-              <span>Background fit</span>
-              <select id="sceneFit" class="sceneSelect">
-                <option value="cover">Cover — fill the frame</option>
-                <option value="contain">Contain — show the whole scene</option>
-              </select>
-            </label>
-            <label class="sceneField sceneField--color" for="sceneBackdrop">
-              <span>Backdrop colour</span>
-              <input id="sceneBackdrop" type="color" value="#f4f4f5" />
-            </label>
-          </div>
-        </div>
-      </section>
-
-      <aside class="sceneCatalog" aria-label="Scene catalog">
-        <div class="sceneCatalogHead">
-          <h4>Scene library</h4>
-          <span class="sceneCatalogBadge">Free pack · 12</span>
-        </div>
-        <div id="sceneCategories" class="sceneCategories" role="group" aria-label="Filter scenes by category"></div>
-        <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
-
-        <div class="scenePremiumHead">
-          <h4>Premium collections</h4>
-          <span class="scenePremiumBadge">Locked</span>
-        </div>
-        <p class="scenePremiumNote">Planned collections. Shown for preview only — nothing here can be used yet.</p>
-        <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
-      </aside>
+function shadowMenuTemplate(): string {
+  return `
+    <div class="sceneMenuHead">
+      <h5>Shadow</h5>
+      <label class="sceneSwitch">
+        <input id="sceneShadowToggle" type="checkbox" checked />
+        <span class="sceneSwitchTrack" aria-hidden="true"></span>
+        <span class="sceneSwitchText">On</span>
+      </label>
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowOpacity">Opacity</label><span id="sceneShadowOpacityValue" class="sceneControlValue">100%</span></div>
+      <input id="sceneShadowOpacity" type="range" min="0" max="200" step="5" value="100" />
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowBlur">Blur</label><span id="sceneShadowBlurValue" class="sceneControlValue">100%</span></div>
+      <input id="sceneShadowBlur" type="range" min="0" max="200" step="5" value="100" />
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowOffset">Offset</label><span id="sceneShadowOffsetValue" class="sceneControlValue">100%</span></div>
+      <input id="sceneShadowOffset" type="range" min="0" max="200" step="5" value="100" />
     </div>
   `;
 }
 
+function backgroundMenuTemplate(): string {
+  return `
+    <div class="sceneMenuHead"><h5>Background</h5></div>
+    <label class="sceneField" for="sceneFit">
+      <span>Fit</span>
+      <select id="sceneFit" class="sceneSelect">
+        <option value="cover">Cover — fill the frame</option>
+        <option value="contain">Contain — show the whole scene</option>
+      </select>
+    </label>
+    <label class="sceneField sceneField--color" for="sceneBackdrop">
+      <span>Backdrop colour</span>
+      <input id="sceneBackdrop" type="color" value="#f4f4f5" />
+    </label>
+    <button id="sceneClear" type="button" class="sceneClearBtn">Remove scene</button>
+  `;
+}
+
 export function createScenePanel(options: ScenePanelOptions): ScenePanel {
-  const { root } = options;
+  const { root, foot, stage, menus } = options;
   root.classList.add('sceneEditor');
   root.innerHTML = template();
+  foot.classList.add('sceneDrawerFoot');
+  foot.innerHTML = exportTemplate();
+  menus.adjust.innerHTML = adjustMenuTemplate();
+  menus.shadow.innerHTML = shadowMenuTemplate();
+  menus.background.innerHTML = backgroundMenuTemplate();
 
-  const query = <T extends HTMLElement>(selector: string): T => {
-    const el = root.querySelector<T>(selector);
-    if (!el) throw new Error(`Scene panel element missing: ${selector}`);
-    return el;
+  const must = <T extends HTMLElement>(id: string): T => {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`Scene panel element missing: #${id}`);
+    return el as T;
   };
 
-  const stageEl = query<HTMLElement>('#sceneStage');
-  const canvas = query<HTMLCanvasElement>('#sceneCanvas');
-  const emptyEl = query<HTMLElement>('#sceneEmpty');
-  const statusEl = query<HTMLElement>('#sceneStatus');
-  const stageMetaEl = query<HTMLElement>('#sceneStageMeta');
-  const categoriesEl = query<HTMLElement>('#sceneCategories');
-  const galleryEl = query<HTMLElement>('#sceneGallery');
-  const premiumEl = query<HTMLElement>('#scenePremium');
-  const formatSelect = query<HTMLSelectElement>('#sceneFormat');
-  const sizeSelect = query<HTMLSelectElement>('#sceneSize');
-  const downloadBtn = query<HTMLButtonElement>('#sceneDownload');
-  const resetBtn = query<HTMLButtonElement>('#sceneReset');
-  const posXInput = query<HTMLInputElement>('#scenePosX');
-  const posYInput = query<HTMLInputElement>('#scenePosY');
-  const scaleInput = query<HTMLInputElement>('#sceneScale');
-  const shadowToggle = query<HTMLInputElement>('#sceneShadowToggle');
-  const shadowOpacityInput = query<HTMLInputElement>('#sceneShadowOpacity');
-  const shadowBlurInput = query<HTMLInputElement>('#sceneShadowBlur');
-  const shadowOffsetInput = query<HTMLInputElement>('#sceneShadowOffset');
-  const fitSelect = query<HTMLSelectElement>('#sceneFit');
-  const backdropInput = query<HTMLInputElement>('#sceneBackdrop');
-  const posXValue = query<HTMLElement>('#scenePosXValue');
-  const posYValue = query<HTMLElement>('#scenePosYValue');
-  const scaleValue = query<HTMLElement>('#sceneScaleValue');
-  const shadowOpacityValue = query<HTMLElement>('#sceneShadowOpacityValue');
-  const shadowBlurValue = query<HTMLElement>('#sceneShadowBlurValue');
-  const shadowOffsetValue = query<HTMLElement>('#sceneShadowOffsetValue');
+  const stageEl = stage;
+  const canvas = must<HTMLCanvasElement>('sceneCanvas');
+  const emptyEl = must<HTMLElement>('sceneEmpty');
+  const statusEl = must<HTMLElement>('sceneStatus');
+  const categoriesEl = must<HTMLElement>('sceneCategories');
+  const galleryEl = must<HTMLElement>('sceneGallery');
+  const premiumEl = must<HTMLElement>('scenePremium');
+  const formatSelect = must<HTMLSelectElement>('sceneFormat');
+  const sizeSelect = must<HTMLSelectElement>('sceneSize');
+  const downloadBtn = must<HTMLButtonElement>('sceneDownload');
+  const drawerCloseBtn = must<HTMLButtonElement>('sceneDrawerClose');
+  const resetBtn = must<HTMLButtonElement>('sceneReset');
+  const clearBtn = must<HTMLButtonElement>('sceneClear');
+  const posXInput = must<HTMLInputElement>('scenePosX');
+  const posYInput = must<HTMLInputElement>('scenePosY');
+  const scaleInput = must<HTMLInputElement>('sceneScale');
+  const shadowToggle = must<HTMLInputElement>('sceneShadowToggle');
+  const shadowOpacityInput = must<HTMLInputElement>('sceneShadowOpacity');
+  const shadowBlurInput = must<HTMLInputElement>('sceneShadowBlur');
+  const shadowOffsetInput = must<HTMLInputElement>('sceneShadowOffset');
+  const fitSelect = must<HTMLSelectElement>('sceneFit');
+  const backdropInput = must<HTMLInputElement>('sceneBackdrop');
+  const posXValue = must<HTMLElement>('scenePosXValue');
+  const posYValue = must<HTMLElement>('scenePosYValue');
+  const scaleValue = must<HTMLElement>('sceneScaleValue');
+  const shadowOpacityValue = must<HTMLElement>('sceneShadowOpacityValue');
+  const shadowBlurValue = must<HTMLElement>('sceneShadowBlurValue');
+  const shadowOffsetValue = must<HTMLElement>('sceneShadowOffsetValue');
 
   let state = initialSceneState();
   let open = false;
@@ -259,7 +277,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
 
   function updateStageMeta(): void {
     const size = resolveOutputSize(state.sizePresetId);
-    stageMetaEl.textContent = `${size.width} × ${size.height} px`;
     canvas.style.aspectRatio = `${size.width} / ${size.height}`;
   }
 
@@ -442,6 +459,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     updateGallerySelection();
     const scene = sceneById(sceneId);
     setStatus(scene ? `${scene.name} applied.` : '');
+    // On a phone the library covers most of the stage, so picking a scene gets
+    // out of the way and shows the result.
+    if (window.matchMedia('(max-width: 639px)').matches) options.onCloseDrawer?.();
     if (scene) log(`Scene: ${scene.name} (${SCENE_CATEGORY_LABELS[scene.category]})`);
   }
 
@@ -567,6 +587,47 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     });
   }
 
+  // ——— Drag to place ———
+  // Dragging the product on the stage writes the same offsets as the sliders,
+  // so the two controls stay in sync and the preview re-renders through the
+  // normal (rAF-throttled) path.
+  let dragPointer: number | null = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragBaseX = 0;
+  let dragBaseY = 0;
+
+  function endDrag(event: PointerEvent): void {
+    if (dragPointer === null || event.pointerId !== dragPointer) return;
+    dragPointer = null;
+    delete canvas.dataset.dragging;
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!open || !productSource || event.button !== 0) return;
+    dragPointer = event.pointerId;
+    dragStartX = event.clientX;
+    dragStartY = event.clientY;
+    dragBaseX = state.adjustments.offsetX;
+    dragBaseY = state.adjustments.offsetY;
+    canvas.setPointerCapture(event.pointerId);
+    canvas.dataset.dragging = 'true';
+    event.preventDefault();
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (dragPointer === null || event.pointerId !== dragPointer) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const dx = (event.clientX - dragStartX) / rect.width;
+    const dy = (event.clientY - dragStartY) / rect.height;
+    applyState(updateAdjustments(state, { offsetX: dragBaseX + dx, offsetY: dragBaseY + dy }), {
+      sync: true,
+    });
+  });
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
   // ——— Export ———
 
   async function exportScene(): Promise<void> {
@@ -679,6 +740,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     setStatus(sceneFormatInfo(state.format).description);
   });
   downloadBtn.addEventListener('click', () => void exportScene());
+  drawerCloseBtn.addEventListener('click', () => options.onCloseDrawer?.());
+  clearBtn.addEventListener('click', () => options.onExit?.());
 
   function refreshProduct(): void {
     if (disposed) return;
@@ -722,6 +785,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       rafId = 0;
       updateRootData();
     },
+    isOpen: () => open,
     refreshProduct,
     dispose(): void {
       disposed = true;

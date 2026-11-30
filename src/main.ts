@@ -229,21 +229,43 @@ const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
-  scene: document.getElementById('tabScene')! as HTMLButtonElement,
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
-  scene: document.getElementById('panelScene')!,
   bulk: document.getElementById('panelBulk')!,
 };
 
-// Smart Scenes composites the existing cut-out onto static environments. The
-// panel reads `lastResultCanvas` lazily (declared below), so it is created here
-// with the other studio refs but never touches the cut-out before a result.
+// Smart Scenes lives inside the Photo view: the library is a drawer over the
+// stage, the preview canvas sits in the photo frame, and the adjust/shadow/
+// background controls are dropdown menus in the result actions. The panel reads
+// `lastResultCanvas` lazily (declared below), so it is created here with the
+// other studio refs but never touches the cut-out before a result.
+const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
+const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
+const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
+const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
+const sceneMenuEls = {
+  adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
+  shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
+  background: document.getElementById('sceneMenuBg')! as HTMLElement,
+};
+const sceneMenuButtons = {
+  adjust: document.getElementById('sceneAdjustBtn') as HTMLButtonElement | null,
+  shadow: document.getElementById('sceneShadowBtn') as HTMLButtonElement | null,
+  background: document.getElementById('sceneBgBtn') as HTMLButtonElement | null,
+};
+
+let sceneMode = false;
+
 const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
+  foot: document.getElementById('sceneExport')!,
+  stage: sceneStageEl,
+  menus: sceneMenuEls,
   getProduct: () => lastResultCanvas,
+  onCloseDrawer: () => setSceneDrawerOpen(false),
+  onExit: () => setSceneMode(false),
   log: (message) => log(message),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
@@ -437,8 +459,10 @@ function renderStudioView(): void {
   }
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
-  if (studioView.tab === 'scene') scenePanel.open();
-  else scenePanel.close();
+  // Scenes composite inside the Photo view, so leaving that view exits the mode
+  // and a new result refreshes the product the composite is built from.
+  if (sceneMode && studioView.tab !== 'step') setSceneMode(false);
+  else if (sceneMode) scenePanel.refreshProduct();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
@@ -456,6 +480,85 @@ function setStudioTab(tab: StudioTab, force = false): void {
   renderStudioView();
   if (tab === 'bulk') renderBulk();
 }
+
+// ——— Smart Scenes mode ———
+// Scene mode composites the existing cut-out inside the Photo view: the library
+// is a drawer over the stage, the preview paints into the photo frame, and the
+// adjust/shadow/background dropdowns sit where the photo actions are. It never
+// starts inference and never changes the cut-out's alpha.
+function setSceneDrawerOpen(next: boolean): void {
+  sceneDrawerEl.hidden = !next;
+  sceneButton?.setAttribute('aria-expanded', String(next));
+}
+
+function closeSceneMenus(): void {
+  for (const name of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
+    const el = sceneMenuEls[name];
+    if (el.hidden) continue;
+    el.hidden = true;
+    sceneMenuButtons[name]?.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function positionSceneMenu(el: HTMLElement, trigger: HTMLElement): void {
+  el.hidden = false;
+  const rect = trigger.getBoundingClientRect();
+  const menu = el.getBoundingClientRect();
+  const top = Math.max(8, Math.min(window.innerHeight - menu.height - 8, rect.bottom + 8));
+  const left = Math.max(8, Math.min(window.innerWidth - menu.width - 8, rect.right - menu.width));
+  el.style.top = `${top}px`;
+  el.style.left = `${left}px`;
+}
+
+function toggleSceneMenu(name: keyof typeof sceneMenuEls): void {
+  const el = sceneMenuEls[name];
+  const trigger = sceneMenuButtons[name];
+  const wasOpen = !el.hidden;
+  closeSceneMenus();
+  if (wasOpen || !trigger) return;
+  positionSceneMenu(el, trigger);
+  trigger.setAttribute('aria-expanded', 'true');
+}
+
+function setSceneMode(on: boolean): void {
+  const next = on && studioView.tab === 'step' && Boolean(lastResultCanvas);
+  if (next === sceneMode) {
+    if (next) setSceneDrawerOpen(true);
+    return;
+  }
+  sceneMode = next;
+  sceneButton?.setAttribute('aria-pressed', String(next));
+  sceneStageEl.hidden = !next;
+  outputFrameEl?.classList.toggle('sceneOn', next);
+  setSceneDrawerOpen(next);
+  closeSceneMenus();
+  closeDownloadMenu();
+  if (next) scenePanel.open();
+  else scenePanel.close();
+  updateDownloadUi();
+  updateRetouchUi();
+  log(next ? 'Scenes: choose an environment for the cut-out' : 'Scenes: showing the plain cut-out');
+}
+
+sceneButton?.addEventListener('click', () => {
+  // First click applies a scene and opens the library; later clicks toggle the
+  // library while the scene stays on the photo.
+  if (!sceneMode) setSceneMode(true);
+  else setSceneDrawerOpen(sceneDrawerEl.hidden);
+});
+for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
+  sceneMenuButtons[name]?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleSceneMenu(name);
+  });
+}
+document.addEventListener('pointerdown', (event) => {
+  const target = event.target as Node;
+  if (Object.values(sceneMenuEls).some((el) => !el.hidden && el.contains(target))) return;
+  if (Object.values(sceneMenuButtons).some((btn) => btn?.contains(target))) return;
+  closeSceneMenus();
+});
+window.addEventListener('resize', closeSceneMenus);
 
 // The re-process button's visibility depends on the studio's running/result
 // state, so it is refreshed alongside every view transition (the helper itself
@@ -551,6 +654,7 @@ function openStudio(): void {
   studioEl.classList.add('is-open');
   studioEl.setAttribute('aria-hidden', 'false');
   document.body.classList.add('studio-open');
+  document.documentElement.classList.add('studio-open');
   setBackgroundInert(true);
   studioEl.scrollTop = 0;
   renderStudioView();
@@ -567,6 +671,7 @@ function closeStudio(): void {
   studioEl.classList.remove('is-open');
   studioEl.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('studio-open');
+  document.documentElement.classList.remove('studio-open');
   setBackgroundInert(false);
   hideStudioSplash();
   studioLaunchBtn.focus();
@@ -718,6 +823,11 @@ document.addEventListener('keydown', (e) => {
   // The brush-settings popover owns Escape the same way while it is open.
   if (retouchBrushPopoverEl && !retouchBrushPopoverEl.hidden) {
     setBrushPopoverOpen(false);
+    return;
+  }
+  // A scene dropdown closes itself before Escape can close the studio.
+  if (Object.values(sceneMenuEls).some((el) => !el.hidden)) {
+    closeSceneMenus();
     return;
   }
   if (menuPanelEl.classList.contains('is-open')) closeMenu();
@@ -1198,12 +1308,17 @@ function refreshExportActions(): void {
 // step result, or a Bulk batch with at least one cut-out.
 function updateDownloadUi(): void {
   const hasPhoto = studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen;
+  // While a scene is applied the photo shows the composite, so the plain
+  // cut-out export and colour controls step aside for the scene tools.
+  const plainPhoto = hasPhoto && !sceneMode;
   const hasBulk = studioView.tab === 'bulk' && bulkDoneCount(bulkState) > 0;
-  if (downloadMenuBtn) downloadMenuBtn.hidden = !hasPhoto;
-  if (bgColorButton) bgColorButton.hidden = !hasPhoto;
+  if (downloadMenuBtn) downloadMenuBtn.hidden = !plainPhoto;
+  if (bgColorButton) bgColorButton.hidden = !plainPhoto;
+  if (sceneButton) sceneButton.hidden = !hasPhoto;
+  if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
-  if (!hasPhoto && !hasBulk) closeDownloadMenu();
-  if (hasPhoto || hasBulk) refreshExportActions();
+  if (!plainPhoto && !hasBulk) closeDownloadMenu();
+  if (plainPhoto || hasBulk) refreshExportActions();
 }
 
 function positionDownloadMenu(trigger: HTMLButtonElement): void {
@@ -1575,7 +1690,7 @@ function updateRetouchUi(): void {
   // editing it would leave the session on a stale base, so wait for the settle.
   const canEdit =
     studioView.tab === 'step' && studioView.hasResult && !studioView.refining && !!lastResultAlpha;
-  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen;
+  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen || sceneMode;
   if (retouchPanelEl) retouchPanelEl.hidden = !retouchModeOpen;
   // The before/after slider cannot be used while the brush canvas covers the
   // stage, so its toggle is hidden for the duration of the session.
@@ -3376,12 +3491,16 @@ function engineSettingsKey(): string {
 
 function updateReprocessButton(): void {
   if (!reprocessBtn) return;
-  const stale =
-    resultSettingsKey !== null &&
-    studioView.hasResult &&
-    !studioView.running &&
-    engineSettingsKey() !== resultSettingsKey;
-  reprocessBtn.hidden = !stale;
+  const available = resultSettingsKey !== null && studioView.hasResult && !studioView.running;
+  // The action stays on screen once there is a result (its footer is sticky);
+  // it is disabled until an engine setting actually differs from the one the
+  // visible cut-out was produced with.
+  const stale = available && engineSettingsKey() !== resultSettingsKey;
+  reprocessBtn.hidden = !available;
+  reprocessBtn.disabled = !stale;
+  reprocessBtn.title = stale
+    ? 'Run the model again with the current engine settings'
+    : 'Change an engine setting to enable re-processing';
 }
 
 function setMaskAdjust(adjust: MaskAdjust): void {
@@ -4322,7 +4441,10 @@ applyRefineUi();
 // Re-run inference with the current engine settings, then jump to the Processing
 // tab so the user sees the run they asked for.
 reprocessBtn?.addEventListener('click', () => {
-  if (!currentImageData) return;
+  if (!currentImageData || reprocessBtn.disabled) return;
+  // Re-processing hides the settings panel so the photo gets the full width
+  // while the new run paints.
+  setSidebarCollapsed(true);
   setStudioTab('step', true);
   void runSmoke();
 });

@@ -150,6 +150,11 @@ async function chooseFile(page, filePath) {
 
 // Smart Scenes paints asynchronously (background decode + worker). A render is
 // complete when the counter advanced and the stage left its loading state.
+/** Current compositor render count (each change bumps it once). */
+async function sceneRenders(page) {
+  return page.evaluate(() => Number(document.getElementById('sceneEditor')?.dataset.renders || 0));
+}
+
 async function waitForSceneRender(page, minRenders = 1) {
   await page.waitForFunction(
     (min) => {
@@ -896,9 +901,11 @@ try {
     });
     record(
       'double-clicking the grip restores the default position over the photo',
-      Math.abs(resetTo.x - retouchFloat.start.x) <= 1 &&
-        Math.abs(resetTo.y - retouchFloat.start.y) <= 1,
-      `${resetTo.x},${resetTo.y}`,
+      // The default is recomputed from the live photo frame, so allow the 2px
+      // the layout can drift after the drags and export switches above.
+      Math.abs(resetTo.x - retouchFloat.start.x) <= 2 &&
+        Math.abs(resetTo.y - retouchFloat.start.y) <= 2,
+      `${resetTo.x},${resetTo.y} (was ${retouchFloat.start.x},${retouchFloat.start.y})`,
     );
 
     // Phone width: one compact, horizontally scrollable row, narrower than the
@@ -1208,6 +1215,19 @@ try {
       `${themeAfter.attr} (${themeBefore.bg} → ${themeAfter.bg})`,
     );
 
+    // The landing header sits behind the studio overlay and the studio locks the
+    // page scroll, so close it before exercising the header on the page itself.
+    await page.evaluate(() => {
+      const studio = document.getElementById('studio');
+      if (studio?.classList.contains('is-open')) document.getElementById('studioClose')?.click();
+    });
+    await page.waitForFunction(
+      () => document.getElementById('studio')?.classList.contains('is-open') === false,
+      { timeout: 20000 },
+    );
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await sleep(300);
+
     // The header brand swaps to the light-ink lockup in dark mode (and back),
     // then collapses to the figure-only mark on scroll in either theme. The
     // crossfade is transitioned, so read each state after it settles.
@@ -1298,6 +1318,9 @@ try {
       hAfterResize.collapsed === 'false' && hAfterResize.innerH === hTop.innerH,
       `collapsed:${hAfterResize.collapsed} height:${hAfterResize.innerH}px`,
     );
+    // Back into the studio for the rest of the flow.
+    await openStudio(page);
+    await sleep(400);
     record(
       'the collapsed mark is ~25% narrower than the lockup figure',
       markWidth.markW > 0 && markWidth.markW < markWidth.h * 0.6,
@@ -1619,14 +1642,14 @@ try {
     await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
-    const sceneTabBefore = await page.evaluate(() => {
-      const tab = document.getElementById('tabScene');
-      return { exists: !!tab, disabled: tab ? tab.disabled : true };
+    const sceneButtonBefore = await page.evaluate(() => {
+      const btn = document.getElementById('sceneButton');
+      return { exists: !!btn, hidden: btn ? btn.hidden : true };
     });
     record(
-      'the Scenes tab exists and stays disabled until a cut-out exists',
-      sceneTabBefore.exists && sceneTabBefore.disabled,
-      `exists ${sceneTabBefore.exists} disabled ${sceneTabBefore.disabled}`,
+      'the scene control is part of the photo actions and waits for a cut-out',
+      sceneButtonBefore.exists && sceneButtonBefore.hidden,
+      `exists ${sceneButtonBefore.exists} hidden ${sceneButtonBefore.hidden}`,
     );
 
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
@@ -1642,11 +1665,41 @@ try {
       .catch(() => {});
     const runsAfterResult = await page.evaluate(() => window.__inferenceRuns);
 
-    await page.click('#tabScene');
-    await page.waitForFunction(() => document.getElementById('panelScene')?.hidden === false, {
+    await page.click('#sceneButton');
+    await page.waitForFunction(() => document.getElementById('sceneDrawer')?.hidden === false, {
       timeout: 20000,
     });
     await waitForSceneRender(page, 1);
+
+    const placement = await page.evaluate(() => {
+      const frame = document.getElementById('outputFrame').getBoundingClientRect();
+      const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
+      const stage = document.getElementById('sceneStage');
+      return {
+        insideFrame:
+          canvas.left >= frame.left - 1 &&
+          canvas.right <= frame.right + 1 &&
+          canvas.top >= frame.top - 1 &&
+          canvas.bottom <= frame.bottom + 1,
+        stageVisible: !stage.hidden,
+        // The cut-out is hidden, not removed, so the frame keeps its height.
+        cutoutHidden:
+          getComputedStyle(document.getElementById('outputBox')).visibility === 'hidden',
+        downloadHidden: document.getElementById('downloadMenuBtn').hidden,
+        toolsVisible: document.getElementById('sceneTools').hidden === false,
+        pressed: document.getElementById('sceneButton').getAttribute('aria-pressed'),
+      };
+    });
+    record(
+      'the scene composite is painted inside the photo frame',
+      placement.insideFrame && placement.stageVisible && placement.cutoutHidden,
+      `inside ${placement.insideFrame} stage ${placement.stageVisible}`,
+    );
+    record(
+      'scene mode swaps the cut-out export and colour controls for the scene tools',
+      placement.downloadHidden && placement.toolsVisible && placement.pressed === 'true',
+      `download hidden ${placement.downloadHidden} tools ${placement.toolsVisible}`,
+    );
 
     const catalog = await page.evaluate(() => {
       const cards = Array.from(document.querySelectorAll('#sceneGallery .sceneCard'));
@@ -1735,12 +1788,13 @@ try {
       });
 
     const first = await hashPreview();
+    const beforeSceneRenders = await sceneRenders(page);
     await page.click('#sceneGallery .sceneCard[data-scene-id="free-cosmetics-marble"]');
     await page.waitForFunction(
       () => document.getElementById('sceneEditor')?.dataset.sceneId === 'free-cosmetics-marble',
       { timeout: 10000 },
     );
-    await waitForSceneRender(page, catalog.renders + 1);
+    await waitForSceneRender(page, beforeSceneRenders + 1);
     const second = await hashPreview();
     const afterScene = await page.evaluate(() => ({
       selected: document.querySelector('#sceneGallery .sceneCard[aria-pressed="true"]')?.dataset
@@ -1758,13 +1812,14 @@ try {
       `${runsAfterResult} → ${afterScene.runs} inference runs`,
     );
 
+    const beforePosRenders = await sceneRenders(page);
     const controlState = await page.evaluate(() => {
       const posX = document.getElementById('scenePosX');
       posX.value = '30';
       posX.dispatchEvent(new Event('input', { bubbles: true }));
       return { label: document.getElementById('scenePosXValue')?.textContent };
     });
-    await waitForSceneRender(page, catalog.renders + 2);
+    await waitForSceneRender(page, beforePosRenders + 1);
     const moved = await hashPreview();
     record(
       'the horizontal position control moves the product in the preview',
@@ -1772,6 +1827,92 @@ try {
       `hash ${second.hash} → ${moved.hash}`,
     );
 
+    // Drag-to-place: the same offsets as the slider, written by pointer drags.
+    // The library covers the right of the stage at this width, so close it first
+    // (the scene stays applied) and reopen it afterwards.
+    await page.click('#sceneDrawerClose');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const dragBox = await page.evaluate(() => {
+      const rect = document.getElementById('sceneCanvas').getBoundingClientRect();
+      return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+    });
+    const posBeforeDrag = await page.evaluate(() =>
+      document.getElementById('scenePosXValue').textContent,
+    );
+    await page.mouse.move(dragBox.x + dragBox.w / 2, dragBox.y + dragBox.h / 2);
+    await page.mouse.down();
+    await page.mouse.move(dragBox.x + dragBox.w / 2 - 50, dragBox.y + dragBox.h / 2, { steps: 6 });
+    await page.mouse.up();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const dragged = await page.evaluate(() => ({
+      label: document.getElementById('scenePosXValue').textContent,
+      slider: document.getElementById('scenePosX').value,
+    }));
+    record(
+      'dragging the product in the photo moves it and updates the sliders',
+      dragged.label === dragged.slider && dragged.label !== posBeforeDrag,
+      `${posBeforeDrag} → ${dragged.label}`,
+    );
+
+    await page.click('#sceneButton');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    // The adjust / shadow / background controls live in dropdowns now.
+    await page.click('#sceneAdjustBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const adjustMenu = await page.evaluate(() => {
+      const menu = document.getElementById('sceneMenuAdjust');
+      const rect = menu.getBoundingClientRect();
+      return {
+        open: menu.hidden === false,
+        inViewport:
+          rect.left >= 0 &&
+          rect.top >= 0 &&
+          rect.right <= window.innerWidth + 1 &&
+          rect.bottom <= window.innerHeight + 1,
+        hasScale: !!document.getElementById('sceneScale'),
+      };
+    });
+    await page.click('#sceneShadowBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const shadowMenu = await page.evaluate(() => ({
+      shadow: document.getElementById('sceneMenuShadow').hidden === false,
+      adjustClosed: document.getElementById('sceneMenuAdjust').hidden === true,
+    }));
+    await page.click('#sceneBgBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const bgMenu = await page.evaluate(() => ({
+      bg: document.getElementById('sceneMenuBg').hidden === false,
+      hasFit: !!document.getElementById('sceneFit'),
+      hasColor: !!document.getElementById('sceneBackdrop'),
+    }));
+    record(
+      'adjust, shadow and background open as dropdowns, one at a time',
+      adjustMenu.open &&
+        adjustMenu.inViewport &&
+        adjustMenu.hasScale &&
+        shadowMenu.shadow &&
+        shadowMenu.adjustClosed &&
+        bgMenu.bg &&
+        bgMenu.hasFit &&
+        bgMenu.hasColor,
+      `adjust ${adjustMenu.open} shadow ${shadowMenu.shadow} bg ${bgMenu.bg}`,
+    );
+    await page.keyboard.press('Escape');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const escaped = await page.evaluate(() => ({
+      menusClosed: ['sceneMenuAdjust', 'sceneMenuShadow', 'sceneMenuBg'].every(
+        (id) => document.getElementById(id).hidden,
+      ),
+      studioOpen: document.getElementById('studio')?.classList.contains('is-open'),
+    }));
+    record(
+      'Escape closes a scene dropdown without closing the studio',
+      escaped.menusClosed && escaped.studioOpen,
+      `menus ${escaped.menusClosed} studio ${escaped.studioOpen}`,
+    );
+
+    const beforeShadowRenders = await sceneRenders(page);
     const shadowOff = await page.evaluate(() => {
       const toggle = document.getElementById('sceneShadowToggle');
       toggle.checked = false;
@@ -1781,7 +1922,7 @@ try {
         disabled: document.getElementById('sceneShadowOpacity')?.disabled,
       };
     });
-    await waitForSceneRender(page, catalog.renders + 3);
+    await waitForSceneRender(page, beforeShadowRenders + 1);
     const withoutShadow = await hashPreview();
     record(
       'the shadow toggle removes the shadow layer and disables its sliders',
@@ -1789,6 +1930,7 @@ try {
       `shadows ${shadowOff.shadows}`,
     );
 
+    const beforeOpacityRenders = await sceneRenders(page);
     await page.evaluate(() => {
       const toggle = document.getElementById('sceneShadowToggle');
       toggle.checked = true;
@@ -1797,7 +1939,7 @@ try {
       opacity.value = '200';
       opacity.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await waitForSceneRender(page, catalog.renders + 4);
+    await waitForSceneRender(page, beforeOpacityRenders + 1);
     const strongShadow = await hashPreview();
     record(
       'the shadow opacity control changes the rendered shadow',
@@ -1930,52 +2072,68 @@ try {
       `${missing.state} / ${missing.status}`,
     );
 
-    // Mobile: one column, library under the stage, no horizontal overflow.
+    // Mobile: the library becomes a bottom sheet over the stage, and neither it
+    // nor the studio may widen the page.
+    // No `isMobile` here: Puppeteer reloads the page to switch touch emulation,
+    // which would throw away the run under test. The sheet is width-driven.
     await page.setViewport({ width: 390, height: 844 });
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 350));
     const mobile = await page.evaluate(() => {
-      const stage = document.querySelector('.sceneStageCard')?.getBoundingClientRect();
-      const catalogEl = document.querySelector('.sceneCatalog')?.getBoundingClientRect();
-      const panel = document.getElementById('panelScene');
-      const clipped = Array.from(document.querySelectorAll('#panelScene *')).filter((el) => {
+      const sheet = document.getElementById('sceneDrawer').getBoundingClientRect();
+      const stage = document.getElementById('sceneStage').getBoundingClientRect();
+      const clipped = Array.from(document.querySelectorAll('#sceneDrawer *')).filter((el) => {
         const rect = el.getBoundingClientRect();
-        return rect.right > window.innerWidth + 1;
+        return rect.width > 0 && rect.right > window.innerWidth + 1;
       }).length;
       return {
-        stacked: !!stage && !!catalogEl && catalogEl.top >= stage.bottom - 1,
-        // The page itself can overflow on a phone for reasons outside this tab,
-        // so measure the scene panel and its own descendants.
-        panelOverflow: panel.scrollWidth - panel.clientWidth,
+        sheetBottom: Math.round(sheet.bottom),
+        viewportHeight: window.innerHeight,
+        sheetBelowStage: sheet.top >= stage.top,
         clipped,
+        docWidth: document.documentElement.scrollWidth,
+        viewportWidth: document.documentElement.clientWidth,
       };
     });
     record(
-      'the scene editor stacks on a phone width without horizontal overflow',
-      mobile.stacked && mobile.panelOverflow <= 1 && mobile.clipped === 0,
-      `stacked ${mobile.stacked}, panel overflow ${mobile.panelOverflow}px, clipped ${mobile.clipped}`,
+      'the scene library docks to the bottom of a phone without horizontal overflow',
+      Math.abs(mobile.sheetBottom - mobile.viewportHeight) <= 2 &&
+        mobile.sheetBelowStage &&
+        mobile.clipped === 0 &&
+        mobile.docWidth === mobile.viewportWidth,
+      `sheet bottom ${mobile.sheetBottom}/${mobile.viewportHeight}, doc ${mobile.docWidth}/${mobile.viewportWidth}, clipped ${mobile.clipped}`,
     );
     await page.setViewport({ width: 1280, height: 900 });
+    await new Promise((resolve) => setTimeout(resolve, 350));
 
-    // Regression: the Photo tab still owns the cut-out and its export.
-    await page.click('#tabStep');
-    await page.waitForFunction(() => document.getElementById('panelScene')?.hidden === true, {
+    // Regression: leaving scene mode restores the cut-out and its export.
+    await page.click('#sceneButton');
+    await page.click('#sceneBgBtn');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await page.click('#sceneClear');
+    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === true, {
       timeout: 10000,
     });
     const regression = await page.evaluate(() => ({
       hasResult: !!document.querySelector('#outputBox img'),
-      sceneHidden: document.getElementById('panelScene')?.hidden === true,
-      sceneTabEnabled: document.getElementById('tabScene')?.disabled === false,
+      cutoutVisible: getComputedStyle(document.getElementById('outputBox')).visibility === 'visible',
+      sceneHidden: document.getElementById('sceneStage')?.hidden === true,
+      drawerHidden: document.getElementById('sceneDrawer')?.hidden === true,
+      toolsHidden: document.getElementById('sceneTools')?.hidden === true,
+      downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
       downloadHref: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
       runs: window.__inferenceRuns,
     }));
     record(
-      'the Photo result and its export survive a round-trip through Scenes',
+      'leaving scene mode restores the cut-out, its colour control and its export',
       regression.hasResult &&
+        regression.cutoutVisible &&
         regression.sceneHidden &&
-        regression.sceneTabEnabled &&
+        regression.drawerHidden &&
+        regression.toolsHidden &&
+        regression.downloadVisible &&
         regression.downloadHref.startsWith('data:image/') &&
         regression.runs === runsAfterResult,
-      `runs ${regression.runs}`,
+      `runs ${regression.runs} download ${regression.downloadVisible}`,
     );
     await page.close();
   }

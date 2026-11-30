@@ -94,31 +94,19 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
-  it('the Scenes tab needs a cut-out and never runs inference itself', () => {
-    const idle = initialStudioView();
-    expect(tabEnabled(idle, 'scene')).toBe(false);
-    const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
-    expect(tabEnabled(running, 'scene')).toBe(false);
-    const ready = run([{ type: 'select-image' }, { type: 'run-start' }, { type: 'result' }]);
-    expect(tabEnabled(ready, 'scene')).toBe(true);
-    // A new photo clears the result, so the Scenes tab closes with it.
-    expect(tabEnabled(run([{ type: 'select-image' }]), 'scene')).toBe(false);
-  });
-
-  it('lists the tabs in step, scene, bulk order', () => {
-    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk']);
+  it('lists the tabs in step, bulk order', () => {
+    expect(STUDIO_TABS).toEqual(['step', 'bulk']);
   });
 
   it('the console and engine controls belong to the step tab only', () => {
     expect(tabHasEngineControls('step')).toBe(true);
-    expect(tabHasEngineControls('scene')).toBe(false);
     expect(tabHasEngineControls('bulk')).toBe(false);
   });
 
-  it('a late result does not yank the user off the Scenes tab', () => {
-    const onScenes = { ...run([{ type: 'preview' }]), tab: 'scene' as const };
-    const settled = reduceStudio(onScenes, { type: 'result' });
-    expect(settled.tab).toBe('scene');
+  it('a late result does not yank the user off the Bulk tab', () => {
+    const onBulk = { ...run([{ type: 'preview' }]), tab: 'bulk' as const };
+    const settled = reduceStudio(onBulk, { type: 'result' });
+    expect(settled.tab).toBe('bulk');
     expect(settled.hasResult).toBe(true);
     expect(settled.refining).toBe(false);
   });

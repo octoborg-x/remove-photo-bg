@@ -1,9 +1,9 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'scene' | 'bulk';
+export type StudioTab = 'step' | 'bulk';
 
-export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk'];
+export const STUDIO_TABS: readonly StudioTab[] = ['step', 'bulk'];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -83,7 +83,7 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
       // state; `running` stays true so the console still shows the job as in
       // flight and a later `result` (or `error`) can settle it.
       // The tab is left alone: a late refinement must not yank a user who moved
-      // to the Scenes tab back to the photo editor.
+      // to the Bulk tab back to the photo editor.
       return { ...state, hasResult: true, refining: true, percent: null };
     case 'result':
       return { ...state, running: false, hasResult: true, refining: false, percent: 100 };
@@ -102,9 +102,6 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 
 export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
   if (tab === 'step') return true;
-  // Smart Scenes composites the existing cut-out, so it needs a result and
-  // never starts inference of its own.
-  if (tab === 'scene') return state.hasResult;
   // The bulk queue can be prepared while idle; a run in flight owns the engine,
   // so switching away then would only hide the progress the user needs.
   return !state.running || state.tab === 'bulk';

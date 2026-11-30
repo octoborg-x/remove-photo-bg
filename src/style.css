@@ -4189,12 +4189,7 @@ button {
     padding: 0.12rem 0.5rem;
     white-space: nowrap;
   }
-  /* The cut-out is hidden (not removed) so the frame keeps its height and the
-     composite never jumps when a scene is applied. */
-  #outputFrame.sceneOn #outputBox {
-    visibility: hidden;
-  }
-  /* The composite sits exactly over the cut-out inside the photo frame. */
+  /* The composite fills the Scene tab's stage. */
   .sceneStage {
     position: absolute;
     inset: 0;
@@ -4760,5 +4755,321 @@ button {
     .sceneStage {
       padding: 0.75rem;
     }
+  }
+}
+
+/* ——— Scene tab ———
+   The Smart Scenes editor is its own tab: the composite owns a stage on the
+   left and the scene library sits beside it. The stage is never covered by the
+   library on desktop, so dragging the product never fights an overlay. */
+.scenePanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sceneWorkspace {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 0.85rem;
+}
+.scenePreviewCol {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.sceneActionsBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+.sceneFrame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 18rem;
+  overflow: hidden;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.9rem;
+  background: var(--color-slate-100);
+}
+.sceneFrame .sceneStage {
+  padding: 1rem;
+}
+/* The loading hint and the empty message are labels, never hit targets: the
+   product canvas underneath must stay draggable while a scene is compositing. */
+.sceneLoading,
+.sceneEmpty {
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  .scenePanel .sceneDrawer {
+    position: relative;
+    inset: auto;
+    width: min(22rem, 42%);
+    height: auto;
+    max-height: none;
+    align-self: stretch;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.9rem;
+    box-shadow: none;
+    animation: none;
+  }
+}
+
+/* ——— Crop / resize dialog ——— */
+.imageEditOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 0.6);
+  backdrop-filter: blur(4px);
+}
+.imageEditOverlay[hidden] {
+  display: none;
+}
+.imageEditDialog {
+  width: min(56rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 1rem;
+  background: var(--color-white);
+  box-shadow: 0 32px 72px -28px rgb(15 23 42 / 0.6);
+}
+.imageEditHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-slate-200);
+}
+.imageEditHead h4 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--color-slate-900);
+}
+.imageEditClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 9999px;
+  border: 1px solid var(--color-slate-200);
+  background: var(--color-white);
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.imageEditClose:hover {
+  color: var(--color-slate-900);
+  background: var(--color-slate-100);
+}
+.imageEditClose svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.imageEditBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  gap: 1rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+.imageEditStage {
+  position: relative;
+  min-height: 18rem;
+  max-height: 55dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  touch-action: none;
+  user-select: none;
+}
+.imageEditCanvasWrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: 100%;
+  line-height: 0;
+}
+.imageEditImage {
+  display: block;
+  max-width: 100%;
+  max-height: 55dvh;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+.imageEditCropBox {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--color-blue-600);
+  box-shadow: 0 0 0 9999px rgb(15 23 42 / 0.45);
+  cursor: move;
+  touch-action: none;
+}
+.imageEditCropBox[data-active='false'] {
+  display: none;
+}
+.imageEditGrid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.55) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.55) 1px, transparent 1px);
+  background-size: 33.333% 33.333%;
+}
+.imageEditHandle {
+  position: absolute;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  border: 1.5px solid var(--color-blue-600);
+  background: var(--color-white);
+}
+.imageEditHandle[data-handle='nw'] { left: -0.3rem; top: -0.3rem; cursor: nwse-resize; }
+.imageEditHandle[data-handle='n'] { left: 50%; top: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='ne'] { right: -0.3rem; top: -0.3rem; cursor: nesw-resize; }
+.imageEditHandle[data-handle='e'] { right: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditHandle[data-handle='se'] { right: -0.3rem; bottom: -0.3rem; cursor: nwse-resize; }
+.imageEditHandle[data-handle='s'] { left: 50%; bottom: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='sw'] { left: -0.3rem; bottom: -0.3rem; cursor: nesw-resize; }
+.imageEditHandle[data-handle='w'] { left: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditResizeHandle {
+  position: absolute;
+  width: 1rem;
+  height: 1rem;
+  margin: -0.5rem 0 0 -0.5rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-white);
+  background: var(--color-blue-600);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.35);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.imageEditResizeHandle[hidden] {
+  display: none;
+}
+.imageEditFields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.imageEditFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.imageEditField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.imageEditField input {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.imageEditField input:focus-visible {
+  outline: 2px solid var(--color-blue-600);
+  outline-offset: 1px;
+}
+.imageEditLock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  color: var(--color-slate-700);
+}
+.imageEditScale {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--color-slate-600);
+}
+.imageEditScaleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.imageEditScale input[type='range'] {
+  width: 100%;
+  accent-color: var(--color-blue-600);
+}
+.imageEditHint {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--color-slate-500);
+}
+.imageEditActions {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--color-slate-200);
+}
+.imageEditCancel {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.55rem;
+  background: var(--color-white);
+  color: var(--color-slate-700);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.imageEditApply {
+  padding: 0.5rem 0.95rem;
+  border-radius: 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+@media (max-width: 639px) {
+  .imageEditBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .imageEditStage {
+    min-height: 12rem;
+    max-height: 42dvh;
+  }
+  .imageEditImage {
+    max-height: 42dvh;
   }
 }

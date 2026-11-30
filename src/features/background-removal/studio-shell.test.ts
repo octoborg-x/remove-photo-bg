@@ -14,10 +14,10 @@ const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
     // The maps must cover the full tab set, or a tab click would throw.
-    for (const id of ['tabStep', 'tabBulk']) {
+    for (const id of ['tabStep', 'tabBulk', 'tabScene']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    for (const id of ['panelStep', 'panelBulk']) {
+    for (const id of ['panelStep', 'panelBulk', 'panelScene']) {
       expect(HTML).toContain(`id="${id}"`);
     }
     expect(HTML).not.toContain('id="tabLibrary"');
@@ -25,6 +25,8 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/step:\s*document\.getElementById\('tabStep'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('tabBulk'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('panelBulk'\)/);
+    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('tabScene'\)/);
+    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('panelScene'\)/);
   });
 
   it('keeps one step tab whose title is always Photo', () => {
@@ -51,6 +53,48 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
     expect(MAIN).not.toMatch(/sidebarToggleBtn\.hidden = false/);
+  });
+
+  it('keeps Smart Scenes in its own tab beside the Photo result', () => {
+    // The scene stage, library, tools and dropdowns live in #panelScene, not
+    // overlaid on the Photo frame. The Photo action is only a launcher.
+    const scenePanel = HTML.slice(
+      HTML.indexOf('id="panelScene"'),
+      HTML.indexOf('id="retouchPanel"'),
+    );
+    for (const id of ['sceneFrame', 'sceneStage', 'sceneDrawer', 'sceneTools', 'sceneLibraryBtn']) {
+      expect(scenePanel).toContain(`id="${id}"`);
+    }
+    expect(scenePanel).toMatch(/id="sceneAdjustBtn"[\s\S]*id="sceneShadowBtn"[\s\S]*id="sceneBgBtn"/);
+    // The stage was moved out of the Photo frame.
+    const outputFrame = HTML.slice(HTML.indexOf('id="outputFrame"'), HTML.indexOf('id="panelBulk"'));
+    expect(outputFrame).not.toContain('id="sceneStage"');
+    // Leaving the tab returns to Photo, and the tab waits for a result.
+    expect(MAIN).toMatch(/const sceneActive = studioView\.tab === 'scene' && studioView\.hasResult/);
+    expect(MAIN).toMatch(/sceneStageEl\.hidden = !sceneActive/);
+    expect(MAIN).toMatch(/else if \(studioView\.tab === 'scene'\) \{\s*setStudioTab\('step', true\)/);
+    // The loading hint is a label, never a hit target, so dragging survives a
+    // compositing round-trip.
+    expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
+  });
+
+  it('offers manual and numeric crop and resize on the Photo result', () => {
+    const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelBulk"'));
+    expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
+    expect(HTML).toContain('id="imageEditOverlay"');
+    for (const id of ['imageEditCropBox', 'imageEditResizeHandle', 'imageEditX', 'imageEditY',
+      'imageEditW', 'imageEditH', 'imageEditWidth', 'imageEditHeight', 'imageEditScale',
+      'imageEditLockAspect', 'imageEditApply']) {
+      expect(HTML).not.toContain(`id="${id}"`); // built by the dialog component
+    }
+    expect(MAIN).toMatch(/createImageEditorDialog\(/);
+    expect(MAIN).toMatch(/function applyCropEdit\(/);
+    expect(MAIN).toMatch(/function applyResizeEdit\(/);
+    expect(MAIN).toMatch(/cropCanvas\(source, rect\)/);
+    expect(MAIN).toMatch(/resizeCanvas\(source, size\.width, size\.height\)/);
+    expect(MAIN).toMatch(/lastResultAlpha = alphaBytesFromCanvas\(canvas\)/);
+    expect(CSS).toMatch(/\.imageEditCropBox\s*\{/);
+    expect(CSS).toMatch(/\.imageEditHandle\[data-handle='se'\]\s*\{/);
   });
 
   it('hides the sidebar entirely when it is collapsed', () => {

@@ -43,8 +43,27 @@ is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
 `docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
 `#tabScene`/`#panelScene`, enabled only when a result exists; `reduceStudio` no
 longer forces `tab: 'step'` on `preview`/`result` so a late refinement cannot
-yank the user out of Scenes. Browser coverage lives in Scenario 1b of
-`scripts/run-browser-tests.mjs` (134 checks).
+yank the user out of Scenes. The Scene tab owns a two-column workspace: the
+composite stage on the left and the scene library beside it (a bottom sheet on
+phones), so the library never covers the product. `#sceneButton` in the Photo
+actions only opens the tab; `#sceneClear` returns to Photo. The `.sceneLoading`
+and `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
+compositing round-trip. Browser coverage lives in Scenario 1b of
+`scripts/run-browser-tests.mjs` (157 checks).
+
+## Crop & resize (Photo result)
+
+`#cropButton` / `#resizeButton` in the Photo result actions open
+`#imageEditOverlay`, a dialog built by
+`src/features/background-removal/image-editor-dialog.ts`. Crop is manual (drag a
+rect on the photo, drag the box to move, eight handles to resize) and numeric
+(X/Y/width/height inputs); resize offers width/height inputs, an aspect lock, a
+scale slider and a corner drag. Geometry lives in `image-edit.ts` (clamped to
+`MIN_CROP_SIDE`, max side 8192) and is unit-tested. Applying an edit replaces
+`lastResultCanvas`/`lastPreviewCanvas`, recomputes `lastResultAlpha` from the
+canvas (`alphaBytesFromCanvas`), crops/resizes `lastResultImageData` for the
+compare "before", and bumps `resultRevision`; `currentImageData` is never
+mutated, so re-processing stays non-destructive.
 
 ## Retouch toolbar placement
 

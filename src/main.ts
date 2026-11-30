@@ -187,6 +187,18 @@ import type {
   WorkerProgressMessage,
 } from './features/background-removal/types';
 import { createScenePanel } from './features/scenes/scene-panel';
+import { createImageEditorDialog } from './features/background-removal/image-editor-dialog';
+import {
+  alphaBytesFromCanvas,
+  canvasFromImageData,
+  cropCanvas,
+  cropImageData,
+  previewCanvas,
+  resizeCanvas,
+  resizeImageData,
+  type CropRect,
+  type Size,
+} from './features/background-removal/image-edit';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
@@ -230,19 +242,22 @@ const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
+  scene: document.getElementById('tabScene')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
   bulk: document.getElementById('panelBulk')!,
+  scene: document.getElementById('panelScene')!,
 };
 
-// Smart Scenes lives inside the Photo view: the library is a drawer over the
-// stage, the preview canvas sits in the photo frame, and the adjust/shadow/
-// background controls are dropdown menus in the result actions. The panel reads
-// `lastResultCanvas` lazily (declared below), so it is created here with the
-// other studio refs but never touches the cut-out before a result.
+// Smart Scenes owns the Scene tab: the preview canvas paints the stage, the
+// library sits beside it, and the adjust/shadow/background controls are dropdown
+// menus in the stage actions. The panel reads `lastResultCanvas` lazily
+// (declared below), so creating it here never touches the cut-out before a
+// result exists.
 const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
+const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
 const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
 const sceneMenuEls = {
@@ -298,6 +313,8 @@ const enginePillLabelEl = document.getElementById('enginePillLabel');
 // Manual retouch layer (Result tab only): an overlay edit button on the image
 // and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
+const cropButton = document.getElementById('cropButton') as HTMLButtonElement | null;
+const resizeButton = document.getElementById('resizeButton') as HTMLButtonElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -459,10 +476,25 @@ function renderStudioView(): void {
   }
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
-  // Scenes composite inside the Photo view, so leaving that view exits the mode
-  // and a new result refreshes the product the composite is built from.
-  if (sceneMode && studioView.tab !== 'step') setSceneMode(false);
-  else if (sceneMode) scenePanel.refreshProduct();
+  // The Scene tab composites the current cut-out. Opening it and a new result
+  // both refresh the product the composite is built from.
+  const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
+  if (sceneActive !== sceneMode) {
+    sceneMode = sceneActive;
+    sceneButton?.setAttribute('aria-pressed', String(sceneActive));
+    sceneStageEl.hidden = !sceneActive;
+    closeDownloadMenu();
+    if (sceneActive) {
+      setSceneDrawerOpen(true);
+      scenePanel.open();
+    } else {
+      scenePanel.close();
+      setSceneDrawerOpen(false);
+      closeSceneMenus();
+    }
+  } else if (sceneActive) {
+    scenePanel.refreshProduct();
+  }
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
@@ -489,6 +521,7 @@ function setStudioTab(tab: StudioTab, force = false): void {
 function setSceneDrawerOpen(next: boolean): void {
   sceneDrawerEl.hidden = !next;
   sceneButton?.setAttribute('aria-expanded', String(next));
+  sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
 }
 
 function closeSceneMenus(): void {
@@ -521,30 +554,22 @@ function toggleSceneMenu(name: keyof typeof sceneMenuEls): void {
 }
 
 function setSceneMode(on: boolean): void {
-  const next = on && studioView.tab === 'step' && Boolean(lastResultCanvas);
-  if (next === sceneMode) {
-    if (next) setSceneDrawerOpen(true);
-    return;
+  if (on) {
+    if (!lastResultCanvas) return;
+    if (studioView.tab !== 'scene') setStudioTab('scene', true);
+    setSceneDrawerOpen(true);
+  } else if (studioView.tab === 'scene') {
+    setStudioTab('step', true);
   }
-  sceneMode = next;
-  sceneButton?.setAttribute('aria-pressed', String(next));
-  sceneStageEl.hidden = !next;
-  outputFrameEl?.classList.toggle('sceneOn', next);
-  setSceneDrawerOpen(next);
-  closeSceneMenus();
-  closeDownloadMenu();
-  if (next) scenePanel.open();
-  else scenePanel.close();
-  updateDownloadUi();
-  updateRetouchUi();
-  log(next ? 'Scenes: choose an environment for the cut-out' : 'Scenes: showing the plain cut-out');
 }
 
 sceneButton?.addEventListener('click', () => {
-  // First click applies a scene and opens the library; later clicks toggle the
-  // library while the scene stays on the photo.
-  if (!sceneMode) setSceneMode(true);
-  else setSceneDrawerOpen(sceneDrawerEl.hidden);
+  // The photo action opens the Scene tab, where the library and the scene
+  // controls live. The scene stays applied until "Remove scene" is chosen.
+  setSceneMode(true);
+});
+sceneLibraryBtn?.addEventListener('click', () => {
+  setSceneDrawerOpen(sceneDrawerEl.hidden);
 });
 for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
   sceneMenuButtons[name]?.addEventListener('click', (event) => {
@@ -814,6 +839,9 @@ document.addEventListener('keydown', (e) => {
   // The quality-report modal closes itself and must not also close the studio.
   const reportDialog = document.getElementById('qualityReportModal');
   if (reportDialog && !reportDialog.hidden) return;
+  // Same for the crop/resize dialog.
+  const imageEditor = document.getElementById('imageEditOverlay');
+  if (imageEditor && !imageEditor.hidden) return;
   // The download menu owns Escape while it is open; its handler closes only the
   // menu, not the whole studio.
   if (!downloadMenuEl.hidden) return;
@@ -1124,6 +1152,8 @@ function clearOutput(): void {
   downloadImageBtn.removeAttribute('href');
   lastResultCanvas = null;
   lastPreviewCanvas = null;
+  lastResultImageData = null;
+  resultCompareBeforeUrl = null;
   lastResultAlpha = null;
   setResultCompare(false);
   if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = true;
@@ -1142,6 +1172,12 @@ let resultRevision = 0;
 // background or format never re-encodes a full-resolution PNG just to repaint
 // the display. Rebuilt whenever a new result is composited.
 let lastPreviewCanvas: HTMLCanvasElement | null = null;
+// Source pixels behind the current result, kept so a crop or resize can rebuild
+// the compare "before" image at the exact same geometry.
+let lastResultImageData: ImageData | null = null;
+// Cropped/resized original for the compare slider; null falls back to the
+// selected photo's object URL.
+let resultCompareBeforeUrl: string | null = null;
 // The before/after slider in the Result editor, reused across background changes.
 // (`resultCompareFigure`/`resultCompareOn` are declared before the first render.)
 let exportFormat: ExportFormat = initExportFormat();
@@ -1314,6 +1350,17 @@ function updateDownloadUi(): void {
   const hasBulk = studioView.tab === 'bulk' && bulkDoneCount(bulkState) > 0;
   if (downloadMenuBtn) downloadMenuBtn.hidden = !plainPhoto;
   if (bgColorButton) bgColorButton.hidden = !plainPhoto;
+  // Crop / resize edit the plain cut-out; they wait for the settled result so a
+  // late refinement cannot paint over the edit.
+  const canEditPhoto = hasPhoto && !studioView.refining;
+  if (cropButton) {
+    cropButton.hidden = !canEditPhoto;
+    cropButton.disabled = !studioView.hasResult;
+  }
+  if (resizeButton) {
+    resizeButton.hidden = !canEditPhoto;
+    resizeButton.disabled = !studioView.hasResult;
+  }
   if (sceneButton) sceneButton.hidden = !hasPhoto;
   if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
@@ -1449,8 +1496,92 @@ function renderResultPreview(): void {
   const after = figure.querySelector<HTMLImageElement>('.compareAfter');
   const before = figure.querySelector<HTMLImageElement>('.compareBefore');
   if (after) after.src = afterSrc;
-  if (before) before.src = currentObjectUrl ?? '';
+  if (before) before.src = resultCompareBeforeUrl ?? currentObjectUrl ?? '';
 }
+
+// ——— Crop / resize the cut-out ———
+// Both edits replace the full-resolution result and rebuild the preview, the
+// learned alpha and the compare "before" from the same rectangle, so retouch,
+// export and the slider all stay aligned. The original source (`currentImageData`)
+// is never touched, which keeps re-processing non-destructive.
+function commitEditedResult(
+  canvas: HTMLCanvasElement,
+  preview: HTMLCanvasElement,
+  imageData: ImageData | null,
+  message: string,
+): void {
+  lastResultCanvas = canvas;
+  lastPreviewCanvas = preview;
+  lastResultImageData = imageData;
+  lastResultAlpha = alphaBytesFromCanvas(canvas);
+  resultCompareBeforeUrl = imageData
+    ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
+    : null;
+  resultRevision += 1;
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  studioView = reduceStudio(studioView, { type: 'show-background' });
+  renderStudioView();
+  updateRetouchUi();
+  updateReprocessButton();
+  log(message);
+}
+
+function applyCropEdit(rect: CropRect): void {
+  const source = lastResultCanvas;
+  if (!source) return;
+  const cropped = cropCanvas(source, rect);
+  const imageData = lastResultImageData ? cropImageData(lastResultImageData, rect) : null;
+  commitEditedResult(
+    cropped,
+    previewCanvas(cropped),
+    imageData,
+    `Crop: ${cropped.width} × ${cropped.height} from ${source.width} × ${source.height}.`,
+  );
+}
+
+function applyResizeEdit(size: Size): void {
+  const source = lastResultCanvas;
+  if (!source) return;
+  const resized = resizeCanvas(source, size.width, size.height);
+  const imageData = lastResultImageData
+    ? resizeImageData(lastResultImageData, resized.width, resized.height)
+    : null;
+  commitEditedResult(
+    resized,
+    previewCanvas(resized),
+    imageData,
+    `Resize: ${source.width} × ${source.height} → ${resized.width} × ${resized.height}.`,
+  );
+}
+
+function openCropDialog(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  imageEditor.openCrop({
+    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
+    width: lastResultCanvas.width,
+    height: lastResultCanvas.height,
+  });
+}
+
+function openResizeDialog(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  imageEditor.openResize({
+    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
+    width: lastResultCanvas.width,
+    height: lastResultCanvas.height,
+  });
+}
+
+const imageEditor = createImageEditorDialog({
+  root: document.getElementById('imageEditOverlay')!,
+  onApplyCrop: applyCropEdit,
+  onApplyResize: applyResizeEdit,
+});
+
+cropButton?.addEventListener('click', openCropDialog);
+resizeButton?.addEventListener('click', openResizeDialog);
 
 // One colour button per place that picks a colour. The button's swatch shows the
 // current choice (a checkerboard when transparent); the shared popover edits it.
@@ -1890,17 +2021,18 @@ function buildRetouchOverlay(s: RetouchSession): void {
 function enterRetouchMode(): void {
   if (retouchModeOpen) return;
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
-  if (!lastResultAlpha || !lastPreviewCanvas || !currentImageData) return;
+  const retouchSource = lastResultImageData ?? currentImageData;
+  if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource) return;
   // Make sure the compare figure exists before we attach the overlay to it.
   renderResultPreview();
   const previewWidth = lastPreviewCanvas.width;
   const previewHeight = lastPreviewCanvas.height;
   const session: RetouchSession = {
-    fullImage: currentImageData,
-    fullWidth: currentImageData.width,
-    fullHeight: currentImageData.height,
+    fullImage: retouchSource,
+    fullWidth: retouchSource.width,
+    fullHeight: retouchSource.height,
     fullBaseAlpha: bytesToAlpha(lastResultAlpha),
-    previewImage: scaledImageData(currentImageData, previewWidth, previewHeight),
+    previewImage: scaledImageData(retouchSource, previewWidth, previewHeight),
     previewWidth,
     previewHeight,
     previewBaseAlpha: canvasAlphaFloat(lastPreviewCanvas),
@@ -3169,6 +3301,8 @@ function finishResult(
 ): void {
   lastResultCanvas = canvas;
   lastPreviewCanvas = preview;
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
   lastResultAlpha = mask ? new Uint8ClampedArray(mask) : null;
   resultRevision += 1;
 
@@ -4049,6 +4183,8 @@ interface StepSnapshot {
   imageName: string;
   result: HTMLCanvasElement | null;
   preview: HTMLCanvasElement | null;
+  resultImageData: ImageData | null;
+  compareBeforeUrl: string | null;
   alpha: Uint8ClampedArray | null;
   view: typeof studioView;
   settingsKey: string | null;
@@ -4062,6 +4198,8 @@ function snapshotStep(): StepSnapshot {
     imageName: currentImageName,
     result: lastResultCanvas,
     preview: lastPreviewCanvas,
+    resultImageData: lastResultImageData,
+    compareBeforeUrl: resultCompareBeforeUrl,
     alpha: lastResultAlpha,
     view: studioView,
     settingsKey: resultSettingsKey,
@@ -4079,6 +4217,8 @@ function restoreStep(snapshot: StepSnapshot): void {
   currentImageName = snapshot.imageName;
   lastResultCanvas = snapshot.result;
   lastPreviewCanvas = snapshot.preview;
+  lastResultImageData = snapshot.resultImageData;
+  resultCompareBeforeUrl = snapshot.compareBeforeUrl;
   lastResultAlpha = snapshot.alpha;
   outputBox.innerHTML = '';
   outputBox.classList.remove('hasResultCompare');

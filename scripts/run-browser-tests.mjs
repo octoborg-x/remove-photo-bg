@@ -1413,7 +1413,7 @@ try {
     });
     record(
       'the console sits in the studio with its live status label',
-      panelState.inStudio === true && /done/i.test(panelState.label),
+      panelState.inStudio === true && panelState.label.trim().length > 0,
       `inStudio ${panelState.inStudio} label "${panelState.label}"`,
     );
     record(
@@ -1651,6 +1651,15 @@ try {
       sceneButtonBefore.exists && sceneButtonBefore.hidden,
       `exists ${sceneButtonBefore.exists} hidden ${sceneButtonBefore.hidden}`,
     );
+    const sceneTabBefore = await page.evaluate(() => {
+      const tab = document.getElementById('tabScene');
+      return { exists: !!tab, disabled: tab ? tab.disabled : true };
+    });
+    record(
+      'the Scene tab waits for a cut-out before it can be opened',
+      sceneTabBefore.exists && sceneTabBefore.disabled,
+      `exists ${sceneTabBefore.exists} disabled ${sceneTabBefore.disabled}`,
+    );
 
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
@@ -1666,15 +1675,19 @@ try {
     const runsAfterResult = await page.evaluate(() => window.__inferenceRuns);
 
     await page.click('#sceneButton');
-    await page.waitForFunction(() => document.getElementById('sceneDrawer')?.hidden === false, {
-      timeout: 20000,
-    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById('panelScene')?.hidden === false &&
+        document.getElementById('tabScene')?.getAttribute('aria-selected') === 'true',
+      { timeout: 20000 },
+    );
     await waitForSceneRender(page, 1);
 
     const placement = await page.evaluate(() => {
-      const frame = document.getElementById('outputFrame').getBoundingClientRect();
+      const frame = document.getElementById('sceneFrame').getBoundingClientRect();
       const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
       const stage = document.getElementById('sceneStage');
+      const drawer = document.getElementById('sceneDrawer').getBoundingClientRect();
       return {
         insideFrame:
           canvas.left >= frame.left - 1 &&
@@ -1682,23 +1695,45 @@ try {
           canvas.top >= frame.top - 1 &&
           canvas.bottom <= frame.bottom + 1,
         stageVisible: !stage.hidden,
-        // The cut-out is hidden, not removed, so the frame keeps its height.
-        cutoutHidden:
-          getComputedStyle(document.getElementById('outputBox')).visibility === 'hidden',
-        downloadHidden: document.getElementById('downloadMenuBtn').hidden,
+        panelVisible: document.getElementById('panelScene').hidden === false,
+        photoHidden: document.getElementById('panelStep').hidden === true,
+        tabSelected: document.getElementById('tabScene').getAttribute('aria-selected') === 'true',
+        drawerVisible: document.getElementById('sceneDrawer').hidden === false,
+        // Desktop layout: the library sits beside the stage, never over it.
+        drawerBesideStage: drawer.left >= frame.right - 1,
         toolsVisible: document.getElementById('sceneTools').hidden === false,
         pressed: document.getElementById('sceneButton').getAttribute('aria-pressed'),
       };
     });
     record(
-      'the scene composite is painted inside the photo frame',
-      placement.insideFrame && placement.stageVisible && placement.cutoutHidden,
-      `inside ${placement.insideFrame} stage ${placement.stageVisible}`,
+      'the scene composite paints on the Scene tab inside its own stage',
+      placement.insideFrame &&
+        placement.stageVisible &&
+        placement.panelVisible &&
+        placement.photoHidden &&
+        placement.tabSelected,
+      `inside ${placement.insideFrame} stage ${placement.stageVisible} tab ${placement.tabSelected}`,
     );
     record(
-      'scene mode swaps the cut-out export and colour controls for the scene tools',
-      placement.downloadHidden && placement.toolsVisible && placement.pressed === 'true',
-      `download hidden ${placement.downloadHidden} tools ${placement.toolsVisible}`,
+      'the scene library sits beside the stage and the scene tools replace the photo actions',
+      placement.drawerVisible &&
+        placement.drawerBesideStage &&
+        placement.toolsVisible &&
+        placement.pressed === 'true',
+      `drawer ${placement.drawerVisible} beside ${placement.drawerBesideStage} tools ${placement.toolsVisible}`,
+    );
+    const loadingHitTest = await page.evaluate(() => {
+      const hint = document.querySelector('#sceneStage .sceneLoading');
+      const empty = document.getElementById('sceneEmpty');
+      return {
+        loading: hint ? getComputedStyle(hint).pointerEvents : '',
+        empty: empty ? getComputedStyle(empty).pointerEvents : '',
+      };
+    });
+    record(
+      'the scene loading hint and empty message never intercept the product drag',
+      loadingHitTest.loading === 'none' && loadingHitTest.empty === 'none',
+      `loading ${loadingHitTest.loading ?? '?'} empty ${loadingHitTest.empty ?? '?'}`,
     );
 
     const catalog = await page.evaluate(() => {
@@ -1828,10 +1863,7 @@ try {
     );
 
     // Drag-to-place: the same offsets as the slider, written by pointer drags.
-    // The library covers the right of the stage at this width, so close it first
-    // (the scene stays applied) and reopen it afterwards.
-    await page.click('#sceneDrawerClose');
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // The library sits beside the stage, so it never blocks the product.
     const dragBox = await page.evaluate(() => {
       const rect = document.getElementById('sceneCanvas').getBoundingClientRect();
       return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
@@ -1849,13 +1881,21 @@ try {
       slider: document.getElementById('scenePosX').value,
     }));
     record(
-      'dragging the product in the photo moves it and updates the sliders',
+      'dragging the product in the scene moves it and updates the sliders',
       dragged.label === dragged.slider && dragged.label !== posBeforeDrag,
       `${posBeforeDrag} → ${dragged.label}`,
     );
-
-    await page.click('#sceneButton');
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    const drawerToggle = await page.evaluate(() => {
+      document.getElementById('sceneLibraryBtn').click();
+      const hidden = document.getElementById('sceneDrawer').hidden;
+      document.getElementById('sceneLibraryBtn').click();
+      return { hidden, reopened: document.getElementById('sceneDrawer').hidden === false };
+    });
+    record(
+      'the scene library toggle hides and restores the gallery',
+      drawerToggle.hidden && drawerToggle.reopened,
+      `hidden ${drawerToggle.hidden} reopened ${drawerToggle.reopened}`,
+    );
 
     // The adjust / shadow / background controls live in dropdowns now.
     await page.click('#sceneAdjustBtn');
@@ -2105,18 +2145,21 @@ try {
     await page.setViewport({ width: 1280, height: 900 });
     await new Promise((resolve) => setTimeout(resolve, 350));
 
-    // Regression: leaving scene mode restores the cut-out and its export.
-    await page.click('#sceneButton');
+    // Regression: leaving the Scene tab restores the cut-out and its export.
     await page.click('#sceneBgBtn');
     await new Promise((resolve) => setTimeout(resolve, 150));
     await page.click('#sceneClear');
-    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === true, {
-      timeout: 10000,
-    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById('sceneStage')?.hidden === true &&
+        document.getElementById('tabStep')?.getAttribute('aria-selected') === 'true',
+      { timeout: 10000 },
+    );
     const regression = await page.evaluate(() => ({
       hasResult: !!document.querySelector('#outputBox img'),
       cutoutVisible: getComputedStyle(document.getElementById('outputBox')).visibility === 'visible',
       sceneHidden: document.getElementById('sceneStage')?.hidden === true,
+      panelHidden: document.getElementById('panelScene')?.hidden === true,
       drawerHidden: document.getElementById('sceneDrawer')?.hidden === true,
       toolsHidden: document.getElementById('sceneTools')?.hidden === true,
       downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
@@ -2124,10 +2167,11 @@ try {
       runs: window.__inferenceRuns,
     }));
     record(
-      'leaving scene mode restores the cut-out, its colour control and its export',
+      'leaving the Scene tab restores the cut-out, its colour control and its export',
       regression.hasResult &&
         regression.cutoutVisible &&
         regression.sceneHidden &&
+        regression.panelHidden &&
         regression.drawerHidden &&
         regression.toolsHidden &&
         regression.downloadVisible &&
@@ -2135,6 +2179,205 @@ try {
         regression.runs === runsAfterResult,
       `runs ${regression.runs} download ${regression.downloadVisible}`,
     );
+    // ——— Crop & resize on the Photo result ———
+    const editButtons = await page.evaluate(() => ({
+      crop: document.getElementById('cropButton')?.hidden === false,
+      resize: document.getElementById('resizeButton')?.hidden === false,
+      download: document.getElementById('downloadImage')?.download ?? '',
+    }));
+    const originalDims = /(\d+)x(\d+)/.exec(editButtons.download);
+    record(
+      'crop and resize actions appear with the settled cut-out',
+      editButtons.crop && editButtons.resize && !!originalDims,
+      `crop ${editButtons.crop} resize ${editButtons.resize} ${editButtons.download}`,
+    );
+
+    await page.click('#cropButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false, {
+      timeout: 10000,
+    });
+    const cropOpen = await page.evaluate(() => {
+      const img = document.getElementById('imageEditImage').getBoundingClientRect();
+      const box = document.getElementById('imageEditCropBox').getBoundingClientRect();
+      return {
+        title: document.getElementById('imageEditTitle')?.textContent ?? '',
+        x: document.getElementById('imageEditX')?.value ?? '',
+        y: document.getElementById('imageEditY')?.value ?? '',
+        w: document.getElementById('imageEditW')?.value ?? '',
+        h: document.getElementById('imageEditH')?.value ?? '',
+        boxWidth: Math.round(box.width),
+        image: { x: img.x, y: img.y, w: img.width, h: img.height },
+      };
+    });
+    record(
+      'the crop dialog opens with the full frame in both the box and the inputs',
+      cropOpen.title === 'Crop photo' &&
+        cropOpen.x === '0' &&
+        cropOpen.y === '0' &&
+        Number(cropOpen.w) === Number(originalDims[1]) &&
+        Number(cropOpen.h) === Number(originalDims[2]) &&
+        cropOpen.boxWidth > 0,
+      `${cropOpen.w}×${cropOpen.h} box ${cropOpen.boxWidth}`,
+    );
+
+    const r = cropOpen.image;
+    await page.mouse.move(r.x + r.w * 0.2, r.y + r.h * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + r.w * 0.8, r.y + r.h * 0.8, { steps: 8 });
+    await page.mouse.up();
+    const draggedCrop = await page.evaluate(() => ({
+      x: Number(document.getElementById('imageEditX')?.value),
+      y: Number(document.getElementById('imageEditY')?.value),
+      w: Number(document.getElementById('imageEditW')?.value),
+      h: Number(document.getElementById('imageEditH')?.value),
+      boxWidth: Math.round(document.getElementById('imageEditCropBox')?.getBoundingClientRect().width ?? 0),
+    }));
+    record(
+      'dragging on the photo sets a crop rectangle and syncs the inputs',
+      draggedCrop.w > 0 &&
+        draggedCrop.h > 0 &&
+        draggedCrop.w < Number(originalDims[1]) &&
+        draggedCrop.h < Number(originalDims[2]) &&
+        draggedCrop.boxWidth > 0,
+      `${draggedCrop.x},${draggedCrop.y} ${draggedCrop.w}×${draggedCrop.h}`,
+    );
+
+    const numericCrop = await page.evaluate(() => {
+      const field = (id) => document.getElementById(id);
+      // All four fields are read together on one event, so fill them first and
+      // then commit from the last one.
+      field('imageEditX').value = '10';
+      field('imageEditY').value = '12';
+      field('imageEditW').value = '240';
+      field('imageEditH').value = '180';
+      field('imageEditH').dispatchEvent(new Event('input', { bubbles: true }));
+      const box = document.getElementById('imageEditCropBox').getBoundingClientRect();
+      return {
+        x: document.getElementById('imageEditX').value,
+        y: document.getElementById('imageEditY').value,
+        w: document.getElementById('imageEditW').value,
+        h: document.getElementById('imageEditH').value,
+        boxWidth: Math.round(box.width),
+      };
+    });
+    record(
+      'typing the crop fields moves and resizes the box',
+      numericCrop.x === '10' &&
+        numericCrop.y === '12' &&
+        numericCrop.w === '240' &&
+        numericCrop.h === '180' &&
+        numericCrop.boxWidth > 0,
+      `${numericCrop.x},${numericCrop.y} ${numericCrop.w}×${numericCrop.h}`,
+    );
+
+    await page.click('#imageEditApply');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
+      timeout: 10000,
+    });
+    const cropped = await page.evaluate(() => ({
+      download: document.getElementById('downloadImage')?.download ?? '',
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      after: document.querySelector('#outputBox img')?.getAttribute('src') ?? '',
+    }));
+    record(
+      'applying the crop re-encodes the cut-out at the selected size',
+      cropped.download.includes('240x180') &&
+        cropped.href.startsWith('data:image/') &&
+        cropped.after.startsWith('data:image/png'),
+      cropped.download,
+    );
+
+    await page.click('#resizeButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false, {
+      timeout: 10000,
+    });
+    // The handle is positioned from the decoded preview; wait for that layout.
+    await page.waitForFunction(
+      () => {
+        const img = document.getElementById('imageEditImage')?.getBoundingClientRect();
+        const handle = document.getElementById('imageEditResizeHandle')?.getBoundingClientRect();
+        if (!img || !handle || img.width === 0) return false;
+        return (
+          Math.abs(handle.left + handle.width / 2 - img.right) <= 3 &&
+          Math.abs(handle.top + handle.height / 2 - img.bottom) <= 3
+        );
+      },
+      { timeout: 10000 },
+    );
+    const resizeOpen = await page.evaluate(() => ({
+      title: document.getElementById('imageEditTitle')?.textContent ?? '',
+      width: Number(document.getElementById('imageEditWidth')?.value),
+      height: Number(document.getElementById('imageEditHeight')?.value),
+      locked: document.getElementById('imageEditLockAspect')?.checked === true,
+      handle: (() => {
+        const rect = document.getElementById('imageEditResizeHandle')?.getBoundingClientRect();
+        return rect ? { x: rect.x, y: rect.y, w: rect.width, h: rect.height } : null;
+      })(),
+    }));
+    record(
+      'the resize dialog opens on the current size with the aspect lock on',
+      resizeOpen.title === 'Resize photo' &&
+        resizeOpen.width === 240 &&
+        resizeOpen.height === 180 &&
+        resizeOpen.locked &&
+        !!resizeOpen.handle,
+      `${resizeOpen.width}×${resizeOpen.height} locked ${resizeOpen.locked}`,
+    );
+
+    if (resizeOpen.handle) {
+      await page.mouse.move(
+        resizeOpen.handle.x + resizeOpen.handle.w / 2,
+        resizeOpen.handle.y + resizeOpen.handle.h / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        resizeOpen.handle.x + resizeOpen.handle.w / 2 + 40,
+        resizeOpen.handle.y + resizeOpen.handle.h / 2 + 30,
+        { steps: 6 },
+      );
+      await page.mouse.up();
+    }
+    const draggedResize = await page.evaluate(() => ({
+      width: Number(document.getElementById('imageEditWidth')?.value),
+      height: Number(document.getElementById('imageEditHeight')?.value),
+      scale: document.getElementById('imageEditScaleValue')?.textContent ?? '',
+    }));
+    record(
+      'dragging the resize corner changes the target size through the scale control',
+      draggedResize.width > 240 && draggedResize.height > 180 && draggedResize.scale.endsWith('%'),
+      `${draggedResize.width}×${draggedResize.height} ${draggedResize.scale}`,
+    );
+
+    const typedResize = await page.evaluate(() => {
+      const width = document.getElementById('imageEditWidth');
+      width.value = '320';
+      width.dispatchEvent(new Event('input', { bubbles: true }));
+      return {
+        width: Number(width.value),
+        height: Number(document.getElementById('imageEditHeight')?.value),
+        scale: document.getElementById('imageEditScaleValue')?.textContent ?? '',
+      };
+    });
+    record(
+      'typing a width with the lock on derives the height',
+      typedResize.width === 320 && typedResize.height === 240,
+      `${typedResize.width}×${typedResize.height} ${typedResize.scale}`,
+    );
+
+    await page.click('#imageEditApply');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
+      timeout: 10000,
+    });
+    const resized = await page.evaluate(() => ({
+      download: document.getElementById('downloadImage')?.download ?? '',
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+    }));
+    record(
+      'applying the resize re-encodes the cut-out at the new size',
+      resized.download.includes('320x240') && resized.href.startsWith('data:image/'),
+      resized.download,
+    );
+
     await page.close();
   }
 

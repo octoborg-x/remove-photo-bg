@@ -1,9 +1,9 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'bulk';
+export type StudioTab = 'step' | 'bulk' | 'scene';
 
-export const STUDIO_TABS: readonly StudioTab[] = ['step', 'bulk'];
+export const STUDIO_TABS: readonly StudioTab[] = ['step', 'bulk', 'scene'];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -102,6 +102,12 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 
 export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
   if (tab === 'step') return true;
+  if (tab === 'scene') {
+    // Scenes composite an existing cut-out, so there is nothing to show before
+    // the first result. A run in flight that already painted a preview keeps the
+    // tab usable; the selected tab itself never becomes unclickable.
+    return state.hasResult || state.tab === 'scene';
+  }
   // The bulk queue can be prepared while idle; a run in flight owns the engine,
   // so switching away then would only hide the progress the user needs.
   return !state.running || state.tab === 'bulk';

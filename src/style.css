@@ -1646,7 +1646,8 @@
     height: 1.15rem;
   }
   .studioBarBtn[aria-pressed='false'] {
-    color: var(--color-slate-400);
+    /* Readable in the light studio: slate-400 on a light bar looked disabled. */
+    color: var(--color-slate-500);
   }
   .studioBody {
     flex: 1;
@@ -2002,6 +2003,11 @@
     flex-direction: column;
     min-height: 12rem;
     max-height: 58vh;
+    /* The same contained stage the crop/resize dialog uses. */
+    border: 1px solid var(--studio-hairline);
+    border-radius: 0.75rem;
+    background: var(--studio-surface-raised);
+    overflow: hidden;
   }
   #outputFrame #outputBox {
     min-height: 0 !important;
@@ -2028,6 +2034,8 @@
     flex: 1;
     min-height: 0;
     width: 100%;
+    border-radius: 0.6rem;
+    overflow: hidden;
     background-color: var(--checker-b);
     background-image:
       linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
@@ -2043,6 +2051,40 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
+    /* Drag-to-position: both layers move together so the compare split stays
+       aligned. The checkerboard behind them never moves. */
+    transform: translate(var(--product-x, 0%), var(--product-y, 0%));
+  }
+  .resultCompare .compareStage {
+    cursor: grab;
+    touch-action: none;
+  }
+  .resultCompare[data-dragging='true'] .compareStage {
+    cursor: grabbing;
+  }
+  .resultCompare[data-moved='true'] .compareDivider {
+    opacity: 0.55;
+  }
+  .resultCompare .productDragHint {
+    position: absolute;
+    top: 0.55rem;
+    left: 0.55rem;
+    z-index: 3;
+    pointer-events: none;
+    padding: 0.2rem 0.5rem;
+    border-radius: 9999px;
+    border: 1px solid var(--studio-hairline);
+    background: light-dark(rgb(255 255 255 / 0.82), rgb(9 9 11 / 0.72));
+    color: var(--color-slate-600);
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    backdrop-filter: blur(6px);
+    transition: opacity 0.2s ease;
+  }
+  .resultCompare[data-compare-on='true'] .productDragHint,
+  .resultCompare.retouchOn .productDragHint {
+    opacity: 0;
   }
   .resultCompare .compareAfter {
     clip-path: none;
@@ -3095,17 +3137,6 @@
     background: radial-gradient(circle at 50% 38%, #211b4e 0%, #0b1120 70%);
     isolation: isolate;
   }
-  /* Faint blueprint grid, gently panning — reads as "compute". */
-  .procGrid {
-    position: absolute;
-    inset: -60% -20%;
-    background-image:
-      linear-gradient(rgb(99 102 241 / 0.14) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(99 102 241 / 0.14) 1px, transparent 1px);
-    background-size: 34px 34px;
-    animation: procGridPan 18s linear infinite;
-    opacity: 0.55;
-  }
   /* Soft breathing glow behind the spinner. */
   .procGlow {
     position: absolute;
@@ -3118,23 +3149,6 @@
     background: radial-gradient(circle, rgb(129 140 248 / 0.42), rgb(56 189 248 / 0.12) 45%, transparent 70%);
     filter: blur(14px);
     animation: procGlowPulse 3.4s ease-in-out infinite;
-  }
-  /* A scanner line sweeping top-to-bottom, like a mask being computed. */
-  .procScan {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 34%;
-    background: linear-gradient(
-      to bottom,
-      transparent,
-      rgb(56 189 248 / 0.16) 45%,
-      rgb(165 180 252 / 0.42) 50%,
-      rgb(56 189 248 / 0.16) 55%,
-      transparent
-    );
-    animation: procScanSweep 2.8s ease-in-out infinite;
   }
   .procStage {
     position: absolute;
@@ -3886,10 +3900,6 @@
     transform: translateX(-50%);
   }
 }
-@keyframes procGridPan {
-  from { background-position: 0 0, 0 0; }
-  to { background-position: 34px 34px, 34px 34px; }
-}
   /* ——— Narrow screens: the engine sidebar stacks above the editor panel ———
      Side-by-side leaves the panel too narrow to show a cut-out (the result
      image shrank to a thumbnail while the format and download controls stayed
@@ -3925,12 +3935,6 @@
   0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(1); }
   50% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
 }
-@keyframes procScanSweep {
-  0% { transform: translateY(-40%); opacity: 0; }
-  18% { opacity: 1; }
-  82% { opacity: 1; }
-  100% { transform: translateY(210%); opacity: 0; }
-}
 @keyframes procGlyphPulse {
   0%, 100% { opacity: 0.7; transform: scale(0.96); }
   50% { opacity: 1; transform: scale(1.04); }
@@ -3952,9 +3956,7 @@
     transition: opacity 0.01s linear;
     transform: none;
   }
-  .procGrid,
   .procGlow,
-  .procScan,
   .procSpinnerArc,
   .procSpinnerIcon,
   .procStatusDot,
@@ -4106,9 +4108,18 @@ button {
       transform: none;
     }
   }
-  /* Only the list scrolls; the export footer stays pinned and never covers a
-     card, so every scene stays clickable. */
+  /* The title, filters and the device upload stay pinned; only the scene items
+     scroll. The export footer is separate and never covers a card. */
   .sceneEditor {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.7rem;
+  }
+  .sceneScroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
@@ -4116,7 +4127,6 @@ button {
     display: flex;
     flex-direction: column;
     gap: 0.55rem;
-    padding: 0.7rem;
   }
   .sceneDrawerHead {
     display: flex;
@@ -4874,7 +4884,7 @@ button {
       right: 0;
       bottom: 0;
       width: auto;
-      max-height: 64%;
+      max-height: 78%;
       border-left: 0;
       border-top: 1px solid var(--color-slate-200);
       border-radius: 1rem 1rem 0 0;
@@ -4902,8 +4912,24 @@ button {
     .sceneDownload {
       width: 100%;
     }
+    /* Phones show the scenes as a two-row horizontal strip, so the library
+       never grows taller than the sheet. */
     .sceneGallery {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      /* A flex child of the scrolling column, so it must not shrink: two rows
+         are the strip's height, not whatever space is left over. */
+      flex: none;
+      grid-template-columns: none;
+      grid-template-rows: repeat(2, max-content);
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(9rem, 42vw);
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding-bottom: 0.3rem;
+      scroll-snap-type: x proximity;
+      -webkit-overflow-scrolling: touch;
+    }
+    .sceneGallery .sceneCard {
+      scroll-snap-align: start;
     }
     .sceneStage {
       padding: 0.75rem;
@@ -5069,7 +5095,9 @@ button {
 .imageEditImage {
   display: block;
   max-width: 100%;
-  max-height: 55dvh;
+  /* The stage's max-height includes its 0.75rem padding, so the photo must
+     leave room for it or the bottom crop handles get clipped. */
+  max-height: calc(55dvh - 1.5rem);
   width: auto;
   height: auto;
   pointer-events: none;
@@ -5110,21 +5138,30 @@ button {
 .imageEditHandle[data-handle='s'] { left: 50%; bottom: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
 .imageEditHandle[data-handle='sw'] { left: -0.3rem; bottom: -0.3rem; cursor: nesw-resize; }
 .imageEditHandle[data-handle='w'] { left: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
-.imageEditResizeHandle {
+.imageEditResizeFrame {
   position: absolute;
-  width: 1rem;
-  height: 1rem;
-  margin: -0.5rem 0 0 -0.5rem;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--color-blue-600);
+  pointer-events: none;
+}
+.imageEditResizeFrame[hidden] {
+  display: none;
+}
+.imageEditResizeCorner {
+  position: absolute;
+  width: 0.8rem;
+  height: 0.8rem;
   border-radius: 9999px;
   border: 2px solid var(--color-white);
   background: var(--color-blue-600);
   box-shadow: 0 2px 8px rgb(15 23 42 / 0.35);
-  cursor: nwse-resize;
+  pointer-events: auto;
   touch-action: none;
 }
-.imageEditResizeHandle[hidden] {
-  display: none;
-}
+.imageEditResizeCorner[data-corner='nw'] { left: -0.4rem; top: -0.4rem; cursor: nwse-resize; }
+.imageEditResizeCorner[data-corner='ne'] { right: -0.4rem; top: -0.4rem; cursor: nesw-resize; }
+.imageEditResizeCorner[data-corner='sw'] { left: -0.4rem; bottom: -0.4rem; cursor: nesw-resize; }
+.imageEditResizeCorner[data-corner='se'] { right: -0.4rem; bottom: -0.4rem; cursor: nwse-resize; }
 .imageEditFields {
   display: flex;
   flex-direction: column;
@@ -5220,10 +5257,10 @@ button {
   }
   .imageEditStage {
     min-height: 12rem;
-    max-height: 42dvh;
+    max-height: 56dvh;
   }
   .imageEditImage {
-    max-height: 42dvh;
+    max-height: calc(56dvh - 1.5rem);
   }
 }
 
@@ -5687,6 +5724,20 @@ button {
   }
   .scenePanel[data-locked='true'] .sceneWorkspace {
     display: none;
+  }
+  /* Preview-only Scene keeps its workspace on screen (dimmed and inert) so the
+     upcoming layout can be inspected; the lock note stays above it. */
+  .scenePanel[data-locked='true'][data-soon='true'] {
+    justify-content: flex-start;
+    align-items: stretch;
+  }
+  .scenePanel[data-locked='true'][data-soon='true'] .panelLockNote {
+    width: 100%;
+    margin: 0 0 0.6rem;
+  }
+  .scenePanel[data-locked='true'][data-soon='true'] .sceneWorkspace {
+    display: flex;
+    opacity: 0.55;
   }
   .editorPanel[data-locked='true'] :is(button, select, input, textarea, label) {
     cursor: not-allowed;

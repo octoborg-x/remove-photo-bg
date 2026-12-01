@@ -41,15 +41,20 @@ is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
 `single-inference-worker` guard forbids a second `*.worker.ts`). Backgrounds are
 `public/scenes/free/<id>.webp` (1600 × 1200) with 480 × 360 thumbnails; see
 `docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
-`#tabScene`/`#panelScene`, enabled only when a result exists; `reduceStudio` no
+`#tabScene`/`#panelScene`, now a **preview-only** tab: it is navigable so the
+layout can be inspected, but `PREVIEW_ONLY_TABS` includes `scene`, so the panel is
+`inert`/`data-locked`, its title carries the "Soon" badge, and the lock note
+says scenes are coming soon. There is no Scene action in the Photo result bar.
+Remove `scene` from `PREVIEW_ONLY_TABS` to turn the feature back on. The Scene
+tab owns a two-column workspace: the composite stage on the left and the scene
+library beside it. On phones the library is a bottom sheet pinned to the
+viewport bottom; only its items scroll (gallery + premium), while the title,
+close button, category filters, device-upload button and export footer stay
+fixed. The gallery is a horizontal strip of exactly two rows. `reduceStudio` no
 longer forces `tab: 'step'` on `preview`/`result` so a late refinement cannot
-yank the user out of Scenes. The Scene tab owns a two-column workspace: the
-composite stage on the left and the scene library beside it (a bottom sheet on
-phones), so the library never covers the product. `#sceneButton` in the Photo
-actions only opens the tab; `#sceneClear` returns to Photo. The `.sceneLoading`
-and `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
-compositing round-trip. Browser coverage lives in Scenario 1b of
-`scripts/run-browser-tests.mjs` (160 checks).
+yank the user out of Scenes. The `.sceneLoading` and `.sceneEmpty` labels are
+`pointer-events: none`, so a drag survives a compositing round-trip. Browser
+coverage lives in Scenario 1b of `scripts/run-browser-tests.mjs`.
 
 Photography effects extend that same pipeline, never a second editor:
 `src/features/scenes/effects/` holds the typed state/presets/reducers
@@ -73,8 +78,11 @@ physically accurate relighting / depth-aware blur.
 `src/features/background-removal/image-editor-dialog.ts`. Crop is manual (drag a
 rect on the photo, drag the box to move, eight handles to resize) and numeric
 (X/Y/width/height inputs); resize offers width/height inputs, an aspect lock, a
-scale slider and a corner drag. Geometry lives in `image-edit.ts` (clamped to
-`MIN_CROP_SIDE`, max side 8192) and is unit-tested. Resize shows the downscaled
+scale slider and any of the four corner handles. Geometry lives in `image-edit.ts` (clamped to
+`MIN_CROP_SIDE`, max side 8192) and is unit-tested. The Photo result stage is a
+rounded container like the crop/resize stage, and the product inside it can be
+dragged (`productOffset`, `clampProductOffset`, `offsetCanvas`) with a "Drag to
+move" hint; double-click/click resets it. Resize shows the downscaled
 result live in the dialog (`transform: scale()` about the image centre; upscale is
 capped at 100%) and a second corner drag continues from the current percentage,
 not from 100%. Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`,

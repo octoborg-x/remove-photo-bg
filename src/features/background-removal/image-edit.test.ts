@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
+  MAX_PRODUCT_OFFSET,
   MIN_CROP_SIDE,
   MIN_EDIT_SIDE,
   clampCropRect,
   clampEditSize,
+  clampProductOffset,
   cropImageData,
   cropRectFromUnit,
   resizeSize,
@@ -106,6 +108,17 @@ describe('resize geometry', () => {
 
   it('clamps explicit dimensions', () => {
     expect(clampEditSize(5, 99999)).toEqual({ width: MIN_EDIT_SIDE, height: 8192 });
+  });
+});
+
+describe('clampProductOffset', () => {
+  it('clamps the drag to the allowed fraction', () => {
+    expect(clampProductOffset(0.1, -0.2)).toEqual({ x: 0.1, y: -0.2 });
+    expect(clampProductOffset(5, -5)).toEqual({ x: MAX_PRODUCT_OFFSET, y: -MAX_PRODUCT_OFFSET });
+  });
+
+  it('rejects non-finite offsets', () => {
+    expect(clampProductOffset(Number.NaN, Number.POSITIVE_INFINITY)).toEqual({ x: 0, y: 0 });
   });
 });
 

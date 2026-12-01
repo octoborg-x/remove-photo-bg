@@ -203,8 +203,10 @@ import { createImageEditorDialog } from './features/background-removal/image-edi
 import {
   alphaBytesFromCanvas,
   canvasFromImageData,
+  clampProductOffset,
   cropCanvas,
   cropImageData,
+  offsetCanvas,
   previewCanvas,
   resizeCanvas,
   resizeImageData,
@@ -293,8 +295,8 @@ const libraryExportSelectedBtn = document.getElementById('libraryExportSelected'
 const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
 const sceneLockedEl = document.getElementById('sceneLocked');
+const sceneLockedTextEl = document.getElementById('sceneLockedText');
 const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
-const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
 const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
@@ -358,6 +360,8 @@ const sidebarResizeEl = document.getElementById('sidebarResize');
 // Header chip: read-only status of the active execution runtime.
 const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
+const enginePopoverEl = document.getElementById('enginePopover') as HTMLElement | null;
+let enginePopoverOpen = false;
 // Manual retouch layer (Result tab only): an overlay edit button on the image
 // and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
@@ -545,9 +549,16 @@ function renderStudioView(): void {
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
-  // Scene is navigable before a cut-out, but the workspace stays locked and the
-  // title keeps its disabled colour until a result exists.
-  if (sceneLockedEl) sceneLockedEl.hidden = studioView.hasResult;
+  // Scene is preview-only: its layout stays visible but every control inside is
+  // inert and the tab carries the "Soon" badge.
+  const sceneSoon = tabPreviewOnly('scene');
+  if (sceneLockedEl) sceneLockedEl.hidden = sceneSoon ? false : studioView.hasResult;
+  if (sceneLockedTextEl) {
+    sceneLockedTextEl.textContent = sceneSoon
+      ? 'Scenes are coming soon — this is a preview. Every control is disabled for now.'
+      : 'Process a photo first — the scene tools unlock with your cut-out.';
+  }
+  tabPanels.scene.dataset.soon = String(sceneSoon);
   if (libraryPanelEl) libraryPanelEl.dataset.soon = String(tabPreviewOnly('library'));
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
@@ -579,7 +590,6 @@ function renderStudioView(): void {
   const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
   if (sceneActive !== sceneMode) {
     sceneMode = sceneActive;
-    sceneButton?.setAttribute('aria-pressed', String(sceneActive));
     sceneStageEl.hidden = !sceneActive;
     closeDownloadMenu();
     if (sceneActive) {
@@ -620,7 +630,6 @@ function setStudioTab(tab: StudioTab, force = false): void {
 // starts inference and never changes the cut-out's alpha.
 function setSceneDrawerOpen(next: boolean): void {
   sceneDrawerEl.hidden = !next;
-  sceneButton?.setAttribute('aria-expanded', String(next));
   sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
 }
 
@@ -663,11 +672,6 @@ function setSceneMode(on: boolean): void {
   }
 }
 
-sceneButton?.addEventListener('click', () => {
-  // The photo action opens the Scene tab, where the library and the scene
-  // controls live. The scene stays applied until "Remove scene" is chosen.
-  setSceneMode(true);
-});
 sceneLibraryBtn?.addEventListener('click', () => {
   setSceneDrawerOpen(sceneDrawerEl.hidden);
 });
@@ -1254,6 +1258,7 @@ function clearOutput(): void {
   downloadImageBtn.hidden = true;
   downloadImageBtn.removeAttribute('href');
   lastResultCanvas = null;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = null;
   lastResultImageData = null;
   resultCompareBeforeUrl = null;
@@ -1281,6 +1286,9 @@ let lastResultImageData: ImageData | null = null;
 // Cropped/resized original for the compare slider; null falls back to the
 // selected photo's object URL.
 let resultCompareBeforeUrl: string | null = null;
+// Where the product sits inside its frame, as a fraction of the canvas size.
+// Dragging updates the preview; the export applies the same shift.
+let productOffset = { x: 0, y: 0 };
 // The before/after slider in the Result editor, reused across background changes.
 // (`resultCompareFigure`/`resultCompareOn` are declared before the first render.)
 let exportFormat: ExportFormat = initExportFormat();
@@ -1412,7 +1420,10 @@ function refreshExportActions(): void {
   const canvas = onBulk ? (bulkItem ? bulkResults.get(bulkItem.id) ?? null : null) : lastResultCanvas;
   if (canvas) {
     const bg = onBulk ? bulkItem?.background ?? background : background;
-    const bgKey = `${bg.kind}|${bg.hex}|${bg.alpha}`;
+    // The drag offset is applied at export time, so the stored cut-out stays
+    // non-destructive and a reset restores the original framing.
+    const offsetKey = onBulk ? '0|0' : `${productOffset.x}|${productOffset.y}`;
+    const bgKey = `${bg.kind}|${bg.hex}|${bg.alpha}|${offsetKey}`;
     const cached =
       exportCache &&
       exportCache.canvas === canvas &&
@@ -1421,7 +1432,8 @@ function refreshExportActions(): void {
       exportCache.bg === bgKey
         ? exportCache.href
         : null;
-    const href = cached ?? canvasToDataUrl(canvas, exportFormat, bg);
+    const exportCanvas = onBulk ? canvas : offsetCanvas(canvas, productOffset.x, productOffset.y);
+    const href = cached ?? canvasToDataUrl(exportCanvas, exportFormat, bg);
     exportCache = { canvas, revision: resultRevision, format: exportFormat, bg: bgKey, href };
     downloadImageLabelEl.textContent = `Download ${info.label}`;
     downloadImageBtn.href = href;
@@ -1464,7 +1476,6 @@ function updateDownloadUi(): void {
     resizeButton.hidden = !canEditPhoto;
     resizeButton.disabled = !studioView.hasResult;
   }
-  if (sceneButton) sceneButton.hidden = !hasPhoto;
   if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
   if (!plainPhoto && !hasBulk) closeDownloadMenu();
@@ -1582,6 +1593,7 @@ function renderResultPreview(): void {
         <img class="compareImg compareAfter" alt="Background removed" />
         <img class="compareImg compareBefore" alt="Original photo" />
         <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+        <span class="productDragHint" aria-hidden="true">Drag to move</span>
       </div>
       <input class="compareRange" type="range" min="0" max="100" step="1" value="50"
         aria-label="Reveal the original photo: left is before, right is after" />
@@ -1589,6 +1601,7 @@ function renderResultPreview(): void {
     outputBox.appendChild(figure);
     outputBox.classList.add('hasResultCompare');
     initCompareSliders(outputBox);
+    initProductDrag(figure);
     resultCompareFigure = figure;
     setResultCompare(resultCompareOn);
     if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = false;
@@ -1600,6 +1613,74 @@ function renderResultPreview(): void {
   const before = figure.querySelector<HTMLImageElement>('.compareBefore');
   if (after) after.src = afterSrc;
   if (before) before.src = resultCompareBeforeUrl ?? currentObjectUrl ?? '';
+  applyProductOffset(figure);
+}
+
+function applyProductOffset(figure: HTMLElement | null = resultCompareFigure): void {
+  if (!figure) return;
+  figure.style.setProperty('--product-x', `${productOffset.x * 100}%`);
+  figure.style.setProperty('--product-y', `${productOffset.y * 100}%`);
+  figure.dataset.moved = String(productOffset.x !== 0 || productOffset.y !== 0);
+}
+
+function resetProductOffset(): void {
+  productOffset = { x: 0, y: 0 };
+  applyProductOffset();
+  refreshExportActions();
+}
+
+// The result stage is a container: with the compare slider off, the product can
+// be dragged inside it. The offset is preview-only until export, which shifts
+// the cut-out on an equally sized canvas.
+function initProductDrag(figure: HTMLElement): void {
+  const stage = figure.querySelector<HTMLElement>('.compareStage');
+  if (!stage) return;
+  stage.title = 'Drag to move the product · double-click to reset';
+  let drag: { pointerId: number; x: number; y: number; ox: number; oy: number; w: number; h: number } | null =
+    null;
+  stage.addEventListener('pointerdown', (event) => {
+    if (retouchModeOpen) return;
+    if (figure.dataset.compareOn !== 'false' || event.button !== 0) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    drag = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      ox: productOffset.x,
+      oy: productOffset.y,
+      w: rect.width,
+      h: rect.height,
+    };
+    figure.dataset.dragging = 'true';
+    try {
+      stage.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is an optimisation; the drag state keeps it working.
+    }
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    productOffset = clampProductOffset(
+      drag.ox + (event.clientX - drag.x) / drag.w,
+      drag.oy + (event.clientY - drag.y) / drag.h,
+    );
+    applyProductOffset(figure);
+  });
+  const end = (event: PointerEvent): void => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag = null;
+    delete figure.dataset.dragging;
+    if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
+    refreshExportActions();
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('dblclick', (event) => {
+    if (figure.dataset.compareOn !== 'false') return;
+    event.preventDefault();
+    resetProductOffset();
+  });
 }
 
 // ——— Crop / resize the cut-out ———
@@ -1614,6 +1695,7 @@ function commitEditedResult(
   message: string,
 ): void {
   lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
   lastResultImageData = imageData;
   lastResultAlpha = alphaBytesFromCanvas(canvas);
@@ -2215,6 +2297,7 @@ async function saveRetouch(): Promise<void> {
     if (retouchSession !== s || jobId !== activeJobId) return;
 
     lastResultCanvas = canvas;
+    productOffset = { x: 0, y: 0 };
     lastPreviewCanvas = preview;
     lastResultAlpha = bytes;
     resultRevision += 1;
@@ -2965,6 +3048,7 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
   currentPhotoLibraryId = entry.id;
   currentRunStoredEntryId = null;
   lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
   lastResultImageData = currentImageData;
   resultCompareBeforeUrl = null;
@@ -3855,6 +3939,7 @@ function finishResult(
   mask: Uint8ClampedArray | null = null,
 ): void {
   lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
   lastResultImageData = currentImageData;
   resultCompareBeforeUrl = null;
@@ -4065,7 +4150,137 @@ function updateEnginePill(): void {
   if (enginePillLabelEl) enginePillLabelEl.textContent = label;
   enginePillEl.setAttribute('aria-label', `Execution runtime: ${label}`);
   enginePillEl.title = studioView.running ? `Running on ${label}` : `Active execution runtime: ${label}`;
+  if (enginePopoverOpen) renderEnginePopover();
 }
+
+function formatMemory(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / 1048576;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
+}
+
+function readHeapUsage(): { used: number; limit: number } | null {
+  const memory = (
+    performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }
+  ).memory;
+  if (!memory || !memory.jsHeapSizeLimit) return null;
+  return { used: memory.usedJSHeapSize, limit: memory.jsHeapSizeLimit };
+}
+
+function engineRuntimeLabel(): string {
+  return enginePillEl?.dataset.runtime === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WASM)';
+}
+
+// The chip is a status control, not a settings menu: it opens a small card with
+// what the engine is doing and how much memory the tab is using.
+function renderEnginePopover(): void {
+  if (!enginePopoverEl) return;
+  const rows: Array<[string, string]> = [];
+  const status = studioView.running
+    ? studioView.percent === null
+      ? 'Working'
+      : `Working · ${studioView.percent}%`
+    : studioView.refining
+      ? 'Refining edges'
+      : 'Idle';
+  rows.push(['Status', status]);
+  rows.push(['Runtime', engineRuntimeLabel()]);
+  rows.push([
+    'Model',
+    selectedModel ? `${selectedModel.label} · ${formatMemory(selectedModel.size)}` : 'Not loaded yet',
+  ]);
+  if (gpuState?.adapter) rows.push(['GPU adapter', gpuState.adapter]);
+  if (navigator.hardwareConcurrency) rows.push(['CPU threads', String(navigator.hardwareConcurrency)]);
+  const heap = readHeapUsage();
+  if (heap) rows.push(['JS heap', `${formatMemory(heap.used)} / ${formatMemory(heap.limit)}`]);
+
+  enginePopoverEl.replaceChildren();
+  const title = document.createElement('div');
+  title.className = 'enginePopoverTitle';
+  title.append(document.createTextNode('Runtime status'));
+  const badge = document.createElement('span');
+  badge.className = 'enginePopoverBadge';
+  badge.textContent = engineRuntimeLabel();
+  title.append(badge);
+  enginePopoverEl.append(title);
+
+  const list = document.createElement('dl');
+  list.className = 'enginePopoverRows';
+  for (const [key, value] of rows) {
+    const dt = document.createElement('dt');
+    dt.textContent = key;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    dd.title = value;
+    list.append(dt, dd);
+  }
+  enginePopoverEl.append(list);
+
+  if (heap) {
+    const bar = document.createElement('div');
+    bar.className = 'enginePopoverBar';
+    const fill = document.createElement('span');
+    fill.className = 'enginePopoverBarFill';
+    fill.style.width = `${Math.min(100, Math.round((heap.used / heap.limit) * 100))}%`;
+    bar.append(fill);
+    enginePopoverEl.append(bar);
+  }
+}
+
+function positionEnginePopover(): void {
+  if (!enginePopoverEl || !enginePillEl) return;
+  const margin = 8;
+  const width = Math.min(304, window.innerWidth - margin * 2);
+  enginePopoverEl.style.width = `${width}px`;
+  const height = enginePopoverEl.offsetHeight;
+  const rect = enginePillEl.getBoundingClientRect();
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+  let top = rect.bottom + 8;
+  if (top + height > window.innerHeight - margin) {
+    top = Math.max(margin, rect.top - height - 8);
+  }
+  enginePopoverEl.style.left = `${left}px`;
+  enginePopoverEl.style.top = `${top}px`;
+}
+
+function setEnginePopoverOpen(open: boolean): void {
+  if (!enginePopoverEl || !enginePillEl) return;
+  enginePopoverOpen = open;
+  if (open) {
+    renderEnginePopover();
+    enginePopoverEl.hidden = false;
+    enginePillEl.setAttribute('aria-expanded', 'true');
+    positionEnginePopover();
+  } else {
+    enginePopoverEl.hidden = true;
+    enginePillEl.setAttribute('aria-expanded', 'false');
+  }
+}
+
+enginePillEl?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setEnginePopoverOpen(!enginePopoverOpen);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!enginePopoverOpen) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (enginePopoverEl?.contains(target) || enginePillEl?.contains(target)) return;
+  setEnginePopoverOpen(false);
+});
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key !== 'Escape' || !enginePopoverOpen) return;
+    event.stopPropagation();
+    setEnginePopoverOpen(false);
+    enginePillEl?.focus();
+  },
+  true,
+);
+window.addEventListener('resize', () => {
+  if (enginePopoverOpen) positionEnginePopover();
+});
 
 function announceModel(): void {
   if (!selectedModel) return;
@@ -4477,6 +4692,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
       clearOutput();
       currentImageName = item.name;
       lastResultCanvas = canvas;
+      productOffset = { x: 0, y: 0 };
       lastPreviewCanvas = preview;
       lastResultAlpha = canvasAlphaBytes(canvas);
       resultRevision += 1;
@@ -4773,6 +4989,7 @@ function restoreStep(snapshot: StepSnapshot): void {
   currentObjectUrl = snapshot.objectUrl;
   currentImageName = snapshot.imageName;
   lastResultCanvas = snapshot.result;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = snapshot.preview;
   lastResultImageData = snapshot.resultImageData;
   resultCompareBeforeUrl = snapshot.compareBeforeUrl;

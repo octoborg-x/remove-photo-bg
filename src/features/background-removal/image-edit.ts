@@ -25,6 +25,28 @@ export interface Size {
 export const MIN_CROP_SIDE = 8;
 export const MIN_EDIT_SIDE = 16;
 export const MAX_EDIT_SIDE = 8192;
+/** How far the product may be dragged from its centred position, as a fraction
+ *  of the canvas size. Keeps part of the cut-out inside the frame. */
+export const MAX_PRODUCT_OFFSET = 0.35;
+
+export function clampProductOffset(x: number, y: number, max = MAX_PRODUCT_OFFSET): { x: number; y: number } {
+  const safe = (value: number): number => (Number.isFinite(value) ? Math.min(max, Math.max(-max, value)) : 0);
+  return { x: safe(x), y: safe(y) };
+}
+
+/** Copies the cut-out onto an equally sized canvas, shifted by a fraction of
+ *  its own size. Used only at export time, so the source stays non-destructive. */
+export function offsetCanvas(source: HTMLCanvasElement, x: number, y: number): HTMLCanvasElement {
+  const offset = clampProductOffset(x, y);
+  if (offset.x === 0 && offset.y === 0) return source;
+  const out = document.createElement('canvas');
+  out.width = source.width;
+  out.height = source.height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return source;
+  ctx.drawImage(source, Math.round(offset.x * source.width), Math.round(offset.y * source.height));
+  return out;
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));

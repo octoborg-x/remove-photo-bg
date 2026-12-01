@@ -114,7 +114,16 @@ function template(): string {
       </button>
     </div>
     <div id="sceneCategories" class="sceneCategories" role="group" aria-label="Filter scenes by category"></div>
-    <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
+    <div class="sceneScroll">
+      <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
+
+      <div class="scenePremiumHead">
+        <h4>Premium collections</h4>
+        <span class="scenePremiumBadge">Locked</span>
+      </div>
+      <p class="scenePremiumNote">Planned collections. Shown for preview only — nothing here can be used yet.</p>
+      <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
+    </div>
 
     <div class="sceneCustomUpload">
       <input id="sceneCustomFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
@@ -129,13 +138,6 @@ function template(): string {
       <button id="sceneCustomClear" type="button" class="sceneCustomClear" hidden>Remove custom background</button>
       <p class="sceneCustomHint">PNG, JPG or WebP. The image stays in this browser session.</p>
     </div>
-
-    <div class="scenePremiumHead">
-      <h4>Premium collections</h4>
-      <span class="scenePremiumBadge">Locked</span>
-    </div>
-    <p class="scenePremiumNote">Planned collections. Shown for preview only — nothing here can be used yet.</p>
-    <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
 
   `;
 }

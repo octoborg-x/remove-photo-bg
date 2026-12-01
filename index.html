@@ -1438,17 +1438,20 @@
           <span class="text-sm font-semibold text-slate-900 tracking-tight">Studio</span>
         </div>
         <div class="flex items-center gap-2">
-          <div
+          <button
             id="enginePill"
+            type="button"
             class="aiModelPill"
-            role="status"
-            aria-live="polite"
-            aria-label="Execution runtime"
-            title="Active execution runtime"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            aria-controls="enginePopover"
+            aria-label="Execution runtime status"
+            title="Runtime status and usage"
           >
             <span id="enginePillDot" class="aiModelPillDot" aria-hidden="true"></span>
             <span id="enginePillLabel" class="aiModelPillLabel">CPU</span>
-          </div>
+          </button>
+          <div id="enginePopover" class="enginePopover" role="dialog" aria-label="Runtime status and usage" hidden></div>
           <button
             id="consoleToggle"
             type="button"
@@ -1509,7 +1512,7 @@
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
-                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene">Scene</button>
+                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene">Scene<span class="editorTabBadge" aria-hidden="true">Soon</span></button>
                   <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
                   <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library<span class="editorTabBadge" aria-hidden="true">Soon</span></button>
                   <button id="tabSocial" class="editorTab" role="tab" data-tab="social" aria-selected="false" aria-controls="panelSocial">Social<span class="editorTabBadge" aria-hidden="true">Soon</span></button>
@@ -1787,10 +1790,8 @@
 
                     <div id="stepProcessing" class="stepView" hidden>
                       <div class="procWallpaper">
-                        <div class="procGrid" aria-hidden="true"></div>
                         <div class="procGlow" aria-hidden="true"></div>
                         <div class="procShimmer" aria-hidden="true"></div>
-                        <div class="procScan" aria-hidden="true"></div>
                         <div class="procAura" aria-hidden="true"></div>
                         <div class="procStage">
                           <div class="procSpinner" aria-hidden="true">
@@ -1909,24 +1910,6 @@
                             title="Background colour"
                           >
                             <span id="bgColorSwatch" class="colorButtonSwatch" aria-hidden="true"></span>
-                          </button>
-                          <button
-                            id="sceneButton"
-                            type="button"
-                            class="resultIconBtn sceneButton"
-                            aria-pressed="false"
-                            aria-haspopup="dialog"
-                            aria-expanded="false"
-                            aria-controls="sceneDrawer"
-                            aria-label="Product scenes"
-                            title="Put the cut-out in a scene"
-                            hidden
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <rect x="3" y="3" width="18" height="18" rx="2.5" />
-                              <circle cx="8.5" cy="8.5" r="1.6" />
-                              <path d="m21 15.5-4.5-4.5L7 20.5" />
-                            </svg>
                           </button>
                           <button
                             id="downloadMenuBtn"
@@ -2061,7 +2044,7 @@
                           <path d="M8 11V8a4 4 0 0 1 8 0v3" />
                         </svg>
                       </span>
-                      <p>Process a photo first — the scene tools unlock with your cut-out.</p>
+                      <p id="sceneLockedText">Process a photo first — the scene tools unlock with your cut-out.</p>
                     </div>
                     <div class="sceneWorkspace">
                       <div class="scenePreviewCol">

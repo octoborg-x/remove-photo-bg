@@ -108,13 +108,9 @@ import {
   estimateInferenceMs,
   overallPercent,
   phaseExpectedMs,
-  stepForPhase,
-  stepState,
+  phaseTerm,
   timeFraction,
-  PROC_STEP_LABELS,
-  PROC_STEP_ORDER,
   type ProcPhase,
-  type ProcStep,
 } from './features/background-removal/processing-progress';
 import {
   shouldConfirmDownload,
@@ -257,9 +253,6 @@ const studioCloseBtn = document.getElementById('studioClose')! as HTMLButtonElem
 const studioSplashEl = document.getElementById('studioSplash');
 const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
-const procStepEls = Array.from(
-  document.querySelectorAll<HTMLElement>('#procSteps .procStep'),
-);
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
   scene: document.getElementById('tabScene')! as HTMLButtonElement,
@@ -5834,38 +5827,9 @@ function currentProcPercent(downloadPercent = 0): number | null {
   return overallPercent(activeProcPhase, downloadPercent, fraction);
 }
 
-function updateProcSteps(
-  phase: ProcPhase | null,
-  downloadPercent: number,
-  percent: number | null,
-): void {
-  const activeStep = phase ? stepForPhase(phase) : null;
-  const activeIndex = activeStep ? PROC_STEP_ORDER.indexOf(activeStep) : -1;
-  procStepEls.forEach((el) => {
-    const step = el.dataset.step as ProcStep;
-    const state = stepState(PROC_STEP_ORDER.indexOf(step), activeIndex);
-    el.dataset.state = state;
-    const meta = el.querySelector<HTMLElement>('.procStepMeta');
-    if (!meta) return;
-    if (state === 'done') {
-      meta.textContent = '✓';
-    } else if (state === 'active' && step === 'download') {
-      meta.textContent = `${Math.round(Math.max(0, Math.min(100, downloadPercent)))}%`;
-    } else if (state === 'active' && step === 'remove' && percent !== null) {
-      meta.textContent = `${percent}%`;
-    } else if (state === 'active') {
-      meta.textContent = '…';
-    } else {
-      meta.textContent = '';
-    }
-  });
-  if (activeStep) procStageLabelEl.textContent = PROC_STEP_LABELS[activeStep];
-}
-
 function refreshProcPercent(downloadPercent = 0): void {
-  const percent = currentProcPercent(downloadPercent);
-  studioProgress(percent);
-  updateProcSteps(activeProcPhase, downloadPercent, percent);
+  studioProgress(currentProcPercent(downloadPercent));
+  if (activeProcPhase) procStageLabelEl.textContent = phaseTerm(activeProcPhase);
 }
 
 let lastLoadStage: LoadStage | null = null;
@@ -5888,7 +5852,7 @@ function resetProgressClock(): void {
 
 // ——— Progress rendering ———
 // Renders a checkpoint to the stage line, updates the progress ring and the
-// step list, and logs each new stage exactly once, so the log reads as an
+// single phase term, and logs each new stage exactly once, so the log reads as an
 // ordered timeline of the load rather than a stream of percentages.
 function updateLoadProgress(msg: {
   stage: LoadStage;
@@ -5908,7 +5872,7 @@ function updateLoadProgress(msg: {
   const pct = Math.max(0, Math.min(100, Math.round(msg.percent)));
   if (phase === 'download') {
     // Only the download has a real, measurable percentage; the panel maps it into
-    // its band of the run and shows the byte-level percentage on its step.
+    // its band of the run beside the global percentage.
     refreshProcPercent(pct);
   } else {
     // Everything else (runtime, session creation) is not a measurable

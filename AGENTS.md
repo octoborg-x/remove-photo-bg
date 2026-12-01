@@ -90,10 +90,12 @@ scale slider and any of the four corner handles. Geometry lives in `image-edit.t
 `MIN_CROP_SIDE`, max side 8192) and is unit-tested. The Photo result stage is a
 rounded container like the crop/resize stage, and the product inside it can be
 dragged (`productOffset`, `clampProductOffset`, `offsetCanvas`) with a "Drag to
-move" hint; double-click/click resets it. Resize shows the downscaled
-result live in the dialog (`transform: scale()` about the image centre; upscale is
-capped at 100%) and a second corner drag continues from the current percentage,
-not from 100%. Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`,
+move" hint; double-click/click resets it. Resize shows the result live in the dialog
+(`transform: scale()` about the image centre; upscaling is shown until the photo
+fills the stage, then capped so the whole photo and its handles stay visible) and
+a second corner drag continues from the current percentage, not from 100%. The
+stage is a checkerboard with a visible border and 3×3 guides. Applying an edit
+replaces `lastResultCanvas`/`lastPreviewCanvas`,
 recomputes `lastResultAlpha` from the canvas (`alphaBytesFromCanvas`),
 crops/resizes `lastResultImageData` for the compare "before", bumps
 `resultRevision` and writes the edited PNG back to the library entry;

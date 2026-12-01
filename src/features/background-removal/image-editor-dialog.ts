@@ -77,7 +77,7 @@ function template(): string {
         </button>
       </header>
       <div class="imageEditBody">
-        <div id="imageEditStage" class="imageEditStage">
+        <div id="imageEditStage" class="imageEditStage checkerboard-pattern">
           <div class="imageEditCanvasWrap">
             <img id="imageEditImage" class="imageEditImage" alt="Cut-out preview" />
             <div id="imageEditCropBox" class="imageEditCropBox" data-active="true">
@@ -85,6 +85,7 @@ function template(): string {
               ${handles}
             </div>
             <div id="imageEditResizeFrame" class="imageEditResizeFrame" hidden>
+              <span class="imageEditGrid" aria-hidden="true"></span>
               <span class="imageEditResizeCorner" data-corner="nw" aria-hidden="true"></span>
               <span class="imageEditResizeCorner" data-corner="ne" aria-hidden="true"></span>
               <span class="imageEditResizeCorner" data-corner="sw" aria-hidden="true"></span>
@@ -206,22 +207,33 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   }
 
   // Downscaling shows up immediately in the dialog: the image is scaled about
-  // its centre (upscale is capped at 100%, since the fit already fills the
-  // stage), and the corner handle follows the transformed box.
+  // its centre. Upscaling is shown until the photo fills the stage, then capped
+  // so the whole photo and its corner handles stay visible.
   function applyResizePreview(): void {
     if (mode !== 'resize') {
       imageEl.style.transform = '';
       return;
     }
-    const scale = Math.min(1, target.width / sourceWidth, target.height / sourceHeight);
-    imageEl.style.transform = scale < 0.999 ? `scale(${scale})` : '';
+    const relative = Math.min(target.width / sourceWidth, target.height / sourceHeight);
+    const maxFit =
+      imageEl.offsetWidth > 0 && imageEl.offsetHeight > 0
+        ? Math.max(
+            1,
+            Math.min(
+              wrapEl.clientWidth / imageEl.offsetWidth,
+              wrapEl.clientHeight / imageEl.offsetHeight,
+            ),
+          )
+        : 1;
+    const display = Math.min(relative, maxFit);
+    imageEl.style.transform = Math.abs(display - 1) > 0.001 ? `scale(${display})` : '';
     layoutResizeFrame();
   }
 
   function relayout(): void {
     if (!open) return;
     if (mode === 'crop') layoutCropBox();
-    else layoutResizeFrame();
+    else applyResizePreview();
   }
 
   function pointToSource(event: PointerEvent): { x: number; y: number } {

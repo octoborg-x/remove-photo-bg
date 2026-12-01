@@ -3244,58 +3244,6 @@
     font-weight: 600;
     color: #94a3b8;
   }
-  /* The three-step tracker under the status pill: download → build → remove. */
-  .procSteps {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.4rem;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .procStep {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.32rem 0.6rem;
-    border-radius: 9999px;
-    border: 1px solid rgb(255 255 255 / 0.12);
-    background: rgb(15 23 42 / 0.55);
-    color: #94a3b8;
-    font-size: 0.66rem;
-    font-weight: 600;
-    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-  }
-  .procStep[data-state='active'] {
-    color: #e2e8f0;
-    border-color: rgb(129 140 248 / 0.65);
-    background: rgb(30 41 59 / 0.78);
-    box-shadow: 0 0 0 1px rgb(129 140 248 / 0.25);
-  }
-  .procStep[data-state='done'] {
-    color: #86efac;
-    border-color: rgb(34 197 94 / 0.35);
-  }
-  .procStepDot {
-    width: 0.45rem;
-    height: 0.45rem;
-    flex: none;
-    border-radius: 9999px;
-    background: currentColor;
-    opacity: 0.45;
-  }
-  .procStep[data-state='active'] .procStepDot {
-    opacity: 1;
-    animation: procDotPing 1.4s ease-out infinite;
-  }
-  .procStep[data-state='done'] .procStepDot {
-    opacity: 1;
-  }
-  .procStepMeta {
-    font-variant-numeric: tabular-nums;
-    opacity: 0.85;
-  }
 
   /* ——— Console: compact strip, categorised log, privacy toggle ——— */
   /* Drag handle on the console's top edge. The console drags between 20% and
@@ -4079,8 +4027,7 @@
     animation: none;
   }
   .consoleCard[data-busy='true'] .consoleHeadIcon::after,
-  #studio[data-busy='true'] .consoleToggleIcon::after,
-  .procStep[data-state='active'] .procStepDot {
+  #studio[data-busy='true'] .consoleToggleIcon::after {
     animation: none;
   }
   html.theme-transition * {
@@ -5374,25 +5321,25 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0.75rem;
+  padding: 0;
   overflow: hidden;
+  border: 1px solid var(--color-slate-200);
   border-radius: 0.75rem;
   touch-action: none;
   user-select: none;
 }
 .imageEditCanvasWrap {
-  position: relative;
-  display: inline-block;
-  max-width: 100%;
-  max-height: 100%;
+  position: absolute;
+  inset: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   line-height: 0;
 }
 .imageEditImage {
   display: block;
   max-width: 100%;
-  /* The stage's max-height includes its 0.75rem padding, so the photo must
-     leave room for it or the bottom crop handles get clipped. */
-  max-height: calc(55dvh - 1.5rem);
+  max-height: 100%;
   width: auto;
   height: auto;
   pointer-events: none;
@@ -5438,6 +5385,15 @@ button {
   box-sizing: border-box;
   border: 1.5px dashed var(--color-blue-600);
   pointer-events: none;
+}
+.imageEditResizeFrame .imageEditGrid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.7) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.7) 1px, transparent 1px),
+    linear-gradient(to right, rgb(15 23 42 / 0.3) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 23 42 / 0.3) 1px, transparent 1px);
+  background-size: 33.333% 33.333%;
+  background-position: 0 0, 0 0, 0 1px, 1px 0;
 }
 .imageEditResizeFrame[hidden] {
   display: none;
@@ -5553,9 +5509,6 @@ button {
   .imageEditStage {
     min-height: 12rem;
     max-height: 56dvh;
-  }
-  .imageEditImage {
-    max-height: calc(56dvh - 1.5rem);
   }
 }
 

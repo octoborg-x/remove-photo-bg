@@ -1894,6 +1894,10 @@ try {
         const rect = document.getElementById('imageEditResizeHandle')?.getBoundingClientRect();
         return rect ? { x: rect.x, y: rect.y, w: rect.width, h: rect.height } : null;
       })(),
+      imageWidth: (() => {
+        const rect = document.getElementById('imageEditImage')?.getBoundingClientRect();
+        return rect ? Math.round(rect.width) : 0;
+      })(),
     }));
     record(
       'the resize dialog opens on the current size with the aspect lock on',
@@ -1922,11 +1926,18 @@ try {
       width: Number(document.getElementById('imageEditWidth')?.value),
       height: Number(document.getElementById('imageEditHeight')?.value),
       scale: document.getElementById('imageEditScaleValue')?.textContent ?? '',
+      imageWidth: (() => {
+        const rect = document.getElementById('imageEditImage')?.getBoundingClientRect();
+        return rect ? Math.round(rect.width) : 0;
+      })(),
     }));
     record(
-      'dragging the resize corner changes the target size through the scale control',
-      draggedResize.width > 240 && draggedResize.height > 180 && draggedResize.scale.endsWith('%'),
-      `${draggedResize.width}×${draggedResize.height} ${draggedResize.scale}`,
+      'dragging the resize corner changes the target size and grows the preview',
+      draggedResize.width > 240 &&
+        draggedResize.height > 180 &&
+        draggedResize.scale.endsWith('%') &&
+        draggedResize.imageWidth > resizeOpen.imageWidth,
+      `${draggedResize.width}×${draggedResize.height} ${draggedResize.scale} preview ${resizeOpen.imageWidth}→${draggedResize.imageWidth}px`,
     );
 
     const liveResize = await page.evaluate(() => {
@@ -1991,6 +2002,49 @@ try {
       `${resized.download} aspect ${resized.aspect} after ${resized.afterWidth}px`,
     );
 
+    // A short phone viewport used to clip the photo (and its bottom handles)
+    // because the preview was sized from the viewport rather than the stage.
+    await page.setViewport({ width: 390, height: 600 });
+    await page.click('#resizeButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false, {
+      timeout: 10000,
+    });
+    await page.waitForFunction(
+      () => (document.getElementById('imageEditImage')?.getBoundingClientRect().width ?? 0) > 0,
+      { timeout: 10000 },
+    );
+    const mobileFit = await page.evaluate(() => {
+      const stage = document.getElementById('imageEditStage');
+      const img = document.getElementById('imageEditImage');
+      const handle = document.getElementById('imageEditResizeHandle');
+      const sr = stage.getBoundingClientRect();
+      const ir = img.getBoundingClientRect();
+      const hr = handle.getBoundingClientRect();
+      const cs = getComputedStyle(stage);
+      return {
+        fits:
+          ir.top >= sr.top - 0.5 &&
+          ir.bottom <= sr.bottom + 0.5 &&
+          ir.left >= sr.left - 0.5 &&
+          ir.right <= sr.right + 0.5,
+        handleInside: hr.top >= sr.top && hr.bottom <= sr.bottom && hr.left >= sr.left && hr.right <= sr.right,
+        border: parseFloat(cs.borderTopWidth) > 0,
+        checker: cs.backgroundImage !== 'none',
+        stageHeight: Math.round(sr.height),
+        imageHeight: Math.round(ir.height),
+      };
+    });
+    record(
+      'on a phone the resize stage fits the whole photo and keeps its border and guides visible',
+      mobileFit.fits && mobileFit.handleInside && mobileFit.border && mobileFit.checker,
+      `stage ${mobileFit.stageHeight}px image ${mobileFit.imageHeight}px border ${mobileFit.border} checker ${mobileFit.checker} handle ${mobileFit.handleInside}`,
+    );
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.click('#imageEditCancel');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
+      timeout: 10000,
+    });
+
     await page.close();
   }
 
@@ -2027,20 +2081,14 @@ try {
     });
     record('the step tab shows only the drop-zone placeholder before a photo is chosen', initial.dropZone && !initial.preview);
 
-    const steps = await page.evaluate(() =>
-      [...document.querySelectorAll('#procSteps .procStep')].map((el) => ({
-        step: el.getAttribute('data-step'),
-        state: el.getAttribute('data-state'),
-        label: el.querySelector('.procStepLabel')?.textContent ?? '',
-      })),
-    );
+    const progressUi = await page.evaluate(() => ({
+      stepChips: document.querySelectorAll('#procSteps .procStep').length,
+      hasPercent: !!document.getElementById('procPct'),
+      hasTerm: !!document.getElementById('procStageLabel'),
+    }));
     record(
-      'the processing panel lists the download, build and remove steps',
-      steps.length === 3 &&
-        steps.map((s) => s.label).join('|') ===
-          'Download model|Build inference files|Remove background' &&
-        steps.every((s) => s.state === 'pending'),
-      steps.map((s) => `${s.label}:${s.state}`).join(', '),
+      'the processing view shows one term beside the global percentage',
+      progressUi.stepChips === 0 && progressUi.hasPercent && progressUi.hasTerm,
     );
 
     // Watch the studio's busy flag for the whole run so the console glyph's

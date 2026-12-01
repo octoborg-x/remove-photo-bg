@@ -5,10 +5,8 @@ import {
   estimateInferenceMs,
   overallPercent,
   phaseExpectedMs,
-  stepForPhase,
-  stepState,
+  phaseTerm,
   timeFraction,
-  PROC_STEP_ORDER,
   type ProcPhase,
 } from './processing-progress';
 
@@ -99,25 +97,11 @@ describe('phaseExpectedMs', () => {
   });
 });
 
-describe('processing steps', () => {
-  it('maps each phase onto the step the user watches', () => {
-    expect(stepForPhase('download')).toBe('download');
-    expect(stepForPhase('prepare')).toBe('build');
-    expect(stepForPhase('inference')).toBe('remove');
-    expect(stepForPhase('finalize')).toBe('remove');
-  });
-
-  it('orders the steps download → build → remove', () => {
-    expect(PROC_STEP_ORDER).toEqual(['download', 'build', 'remove']);
-  });
-
-  it('marks earlier steps done, the current one active and later ones pending', () => {
-    expect([0, 1, 2].map((i) => stepState(i, 1))).toEqual(['done', 'active', 'pending']);
-    expect([0, 1, 2].map((i) => stepState(i, -1))).toEqual([
-      'pending',
-      'pending',
-      'pending',
-    ]);
-    expect([0, 1, 2].map((i) => stepState(i, 2))).toEqual(['done', 'done', 'active']);
+describe('phaseTerm', () => {
+  it('names the work shown beside the global percentage', () => {
+    expect(phaseTerm('download')).toBe('Download model');
+    expect(phaseTerm('prepare')).toBe('Build inference files');
+    expect(phaseTerm('inference')).toBe('Remove background');
+    expect(phaseTerm('finalize')).toBe('Remove background');
   });
 });

@@ -297,7 +297,16 @@ const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
 const sceneLockedEl = document.getElementById('sceneLocked');
 const sceneLockedTextEl = document.getElementById('sceneLockedText');
 const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
+const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
+const sceneWorkspaceEl = document.getElementById('sceneWorkspace') as HTMLElement | null;
+const sceneInspectorEl = document.getElementById('sceneInspector') as HTMLElement | null;
+const sceneInspectorTitleEl = document.getElementById('sceneInspectorTitle') as HTMLElement | null;
+const sceneInspectorCloseBtn = document.getElementById('sceneInspectorClose') as HTMLButtonElement | null;
+const sceneInspectorResizeEl = document.getElementById('sceneInspectorResize') as HTMLElement | null;
+const sceneDockButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('.sceneDockBtn'),
+);
 const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
@@ -549,8 +558,7 @@ function renderStudioView(): void {
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
-  // Scene is preview-only: its layout stays visible but every control inside is
-  // inert and the tab carries the "Soon" badge.
+  // Scene unlocks with the cut-out; before that its workspace stays inert.
   const sceneSoon = tabPreviewOnly('scene');
   if (sceneLockedEl) sceneLockedEl.hidden = sceneSoon ? false : studioView.hasResult;
   if (sceneLockedTextEl) {
@@ -590,6 +598,7 @@ function renderStudioView(): void {
   const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
   if (sceneActive !== sceneMode) {
     sceneMode = sceneActive;
+    sceneButton?.setAttribute('aria-pressed', String(sceneActive));
     sceneStageEl.hidden = !sceneActive;
     closeDownloadMenu();
     if (sceneActive) {
@@ -630,37 +639,134 @@ function setStudioTab(tab: StudioTab, force = false): void {
 // starts inference and never changes the cut-out's alpha.
 function setSceneDrawerOpen(next: boolean): void {
   sceneDrawerEl.hidden = !next;
+  sceneButton?.setAttribute('aria-expanded', String(next));
   sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
 }
 
-function closeSceneMenus(): void {
-  for (const name of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
-    const el = sceneMenuEls[name];
-    if (el.hidden) continue;
-    el.hidden = true;
-    sceneMenuButtons[name]?.setAttribute('aria-expanded', 'false');
+// ——— Dockable scene tool sidebar ———
+type SceneInspectorDock = 'left' | 'right' | 'bottom';
+interface SceneInspectorPref {
+  dock: SceneInspectorDock;
+  size: number;
+}
+
+const SCENE_INSPECTOR_KEY = 'remove-bg:scene-inspector';
+const SCENE_TOOL_TITLES: Record<keyof typeof sceneMenuEls, string> = {
+  adjust: 'Adjust product',
+  shadow: 'Shadow',
+  background: 'Background',
+  effects: 'Photography effects',
+};
+let sceneInspectorPref: SceneInspectorPref | null = null;
+let sceneInspectorResize: { pointerId: number; start: number; base: number } | null = null;
+
+function isSceneInspectorPref(value: unknown): value is SceneInspectorPref {
+  if (!value || typeof value !== 'object') return false;
+  const pref = value as Partial<SceneInspectorPref>;
+  return (
+    (pref.dock === 'left' || pref.dock === 'right' || pref.dock === 'bottom') &&
+    typeof pref.size === 'number' &&
+    Number.isFinite(pref.size)
+  );
+}
+
+function clampSceneInspectorSize(dock: SceneInspectorDock, size: number): number {
+  const min = dock === 'bottom' ? 140 : 240;
+  const max = dock === 'bottom' ? 520 : 560;
+  return Math.round(Math.min(max, Math.max(min, size)));
+}
+
+function getSceneInspectorPref(): SceneInspectorPref {
+  if (!sceneInspectorPref) {
+    const stored = loadPref<SceneInspectorPref>(SCENE_INSPECTOR_KEY, isSceneInspectorPref);
+    sceneInspectorPref = stored ?? { dock: 'right', size: 320 };
+    sceneInspectorPref.size = clampSceneInspectorSize(
+      sceneInspectorPref.dock,
+      sceneInspectorPref.size,
+    );
+  }
+  return sceneInspectorPref;
+}
+
+function applySceneInspectorPref(): void {
+  if (!sceneWorkspaceEl) return;
+  const pref = getSceneInspectorPref();
+  sceneWorkspaceEl.dataset.inspectorDock = pref.dock;
+  sceneWorkspaceEl.style.setProperty('--scene-inspector-size', `${pref.size}px`);
+  for (const button of sceneDockButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.sceneDock === pref.dock));
   }
 }
 
-function positionSceneMenu(el: HTMLElement, trigger: HTMLElement): void {
-  el.hidden = false;
-  const rect = trigger.getBoundingClientRect();
-  const menu = el.getBoundingClientRect();
-  const top = Math.max(8, Math.min(window.innerHeight - menu.height - 8, rect.bottom + 8));
-  const left = Math.max(8, Math.min(window.innerWidth - menu.width - 8, rect.right - menu.width));
-  el.style.top = `${top}px`;
-  el.style.left = `${left}px`;
+function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
+  for (const key of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
+    sceneMenuEls[key].hidden = key !== name;
+    sceneMenuButtons[key]?.setAttribute('aria-expanded', String(key === name));
+  }
+  if (!sceneInspectorEl || !sceneWorkspaceEl) return;
+  sceneInspectorEl.hidden = name === null;
+  sceneWorkspaceEl.dataset.inspectorOpen = String(name !== null);
+  if (name) {
+    if (sceneInspectorTitleEl) sceneInspectorTitleEl.textContent = SCENE_TOOL_TITLES[name];
+    // The tool sidebar and the scene library share the same side of the stage;
+    // showing both would squeeze the preview to nothing.
+    setSceneDrawerOpen(false);
+    applySceneInspectorPref();
+  }
+}
+
+function closeSceneMenus(): void {
+  setSceneTool(null);
 }
 
 function toggleSceneMenu(name: keyof typeof sceneMenuEls): void {
-  const el = sceneMenuEls[name];
-  const trigger = sceneMenuButtons[name];
-  const wasOpen = !el.hidden;
-  closeSceneMenus();
-  if (wasOpen || !trigger) return;
-  positionSceneMenu(el, trigger);
-  trigger.setAttribute('aria-expanded', 'true');
+  const wasOpen = !sceneMenuEls[name].hidden && sceneInspectorEl?.hidden === false;
+  setSceneTool(wasOpen ? null : name);
 }
+
+for (const button of sceneDockButtons) {
+  button.addEventListener('click', () => {
+    const dock = button.dataset.sceneDock;
+    if (dock !== 'left' && dock !== 'right' && dock !== 'bottom') return;
+    const pref = getSceneInspectorPref();
+    pref.dock = dock;
+    pref.size = clampSceneInspectorSize(dock, pref.size);
+    applySceneInspectorPref();
+    savePref(SCENE_INSPECTOR_KEY, pref);
+  });
+}
+
+sceneInspectorCloseBtn?.addEventListener('click', () => closeSceneMenus());
+sceneInspectorResizeEl?.addEventListener('pointerdown', (event) => {
+  const pref = getSceneInspectorPref();
+  sceneInspectorResize = {
+    pointerId: event.pointerId,
+    start: pref.dock === 'bottom' ? event.clientY : event.clientX,
+    base: pref.size,
+  };
+  sceneInspectorResizeEl.setPointerCapture(event.pointerId);
+  event.preventDefault();
+});
+sceneInspectorResizeEl?.addEventListener('pointermove', (event) => {
+  if (!sceneInspectorResize || event.pointerId !== sceneInspectorResize.pointerId) return;
+  const pref = getSceneInspectorPref();
+  const current = pref.dock === 'bottom' ? event.clientY : event.clientX;
+  const delta =
+    pref.dock === 'left' ? current - sceneInspectorResize.start : sceneInspectorResize.start - current;
+  const size = clampSceneInspectorSize(pref.dock, sceneInspectorResize.base + delta);
+  pref.size = size;
+  sceneWorkspaceEl?.style.setProperty('--scene-inspector-size', `${size}px`);
+});
+const endSceneInspectorResize = (event: PointerEvent): void => {
+  if (!sceneInspectorResize || event.pointerId !== sceneInspectorResize.pointerId) return;
+  sceneInspectorResize = null;
+  if (sceneInspectorResizeEl?.hasPointerCapture(event.pointerId)) {
+    sceneInspectorResizeEl.releasePointerCapture(event.pointerId);
+  }
+  savePref(SCENE_INSPECTOR_KEY, getSceneInspectorPref());
+};
+sceneInspectorResizeEl?.addEventListener('pointerup', endSceneInspectorResize);
+sceneInspectorResizeEl?.addEventListener('pointercancel', endSceneInspectorResize);
 
 function setSceneMode(on: boolean): void {
   if (on) {
@@ -672,7 +778,13 @@ function setSceneMode(on: boolean): void {
   }
 }
 
+sceneButton?.addEventListener('click', () => {
+  // The photo action opens the Scene tab, where the library and the scene
+  // controls live. The scene stays applied until "Remove scene" is chosen.
+  setSceneMode(true);
+});
 sceneLibraryBtn?.addEventListener('click', () => {
+  closeSceneMenus();
   setSceneDrawerOpen(sceneDrawerEl.hidden);
 });
 for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
@@ -683,11 +795,18 @@ for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButto
 }
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
-  if (Object.values(sceneMenuEls).some((el) => !el.hidden && el.contains(target))) return;
+  if (sceneInspectorEl && !sceneInspectorEl.hidden && sceneInspectorEl.contains(target)) return;
   if (Object.values(sceneMenuButtons).some((btn) => btn?.contains(target))) return;
   closeSceneMenus();
 });
-window.addEventListener('resize', closeSceneMenus);
+// Scrollbars appearing while the sidebar re-docks can change innerWidth by a
+// few pixels; only a real viewport change should dismiss the tool sidebar.
+let sceneViewportWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  const width = window.innerWidth;
+  if (Math.abs(width - sceneViewportWidth) > 80) closeSceneMenus();
+  sceneViewportWidth = width;
+});
 
 // The re-process button's visibility depends on the studio's running/result
 // state, so it is refreshed alongside every view transition (the helper itself
@@ -1476,6 +1595,7 @@ function updateDownloadUi(): void {
     resizeButton.hidden = !canEditPhoto;
     resizeButton.disabled = !studioView.hasResult;
   }
+  if (sceneButton) sceneButton.hidden = !hasPhoto;
   if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
   if (!plainPhoto && !hasBulk) closeDownloadMenu();

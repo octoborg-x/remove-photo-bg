@@ -148,6 +148,29 @@ async function chooseFile(page, filePath) {
   throw new Error(`could not open the file chooser for ${filePath}`);
 }
 
+// Smart Scenes paints asynchronously (background decode + worker). A render is
+// complete when the counter advanced and the stage left its loading state.
+/** Current compositor render count (each change bumps it once). */
+async function sceneRenders(page) {
+  return page.evaluate(() => Number(document.getElementById('sceneEditor')?.dataset.renders || 0));
+}
+
+async function waitForSceneRender(page, minRenders = 1) {
+  await page.waitForFunction(
+    (min) => {
+      const root = document.getElementById('sceneEditor');
+      const stage = document.getElementById('sceneStage');
+      return (
+        !!root &&
+        Number(root.dataset.renders || 0) >= min &&
+        stage?.dataset.loading === 'false'
+      );
+    },
+    { timeout: 30000 },
+    minRenders,
+  );
+}
+
 async function waitForServer(url, timeoutMs = 60000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -1633,34 +1656,69 @@ try {
     await page.close();
   }
 
-  // ——— Scenario 1b: the Scene tab is a locked preview ———
+  // ——— Scenario 1b: Smart Scenes — static environments, no extra inference ———
   {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
+    await page.evaluateOnNewDocument(() => {
+      // Count inference requests so scene switching can be proved not to re-run
+      // the model, and capture download clicks so the encoded exports can be
+      // inspected without writing files.
+      window.__inferenceRuns = 0;
+      const NativeWorker = window.Worker;
+      window.Worker = class extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          const post = this.postMessage.bind(this);
+          this.postMessage = (message, transfer) => {
+            try {
+              if (message && message.kind === 'run') window.__inferenceRuns += 1;
+            } catch {
+              /* ignore */
+            }
+            return post(message, transfer);
+          };
+        }
+      };
+      window.__downloads = [];
+      const nativeClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) {
+          window.__downloads.push({ href: this.href, download: this.download });
+          return;
+        }
+        return nativeClick.call(this);
+      };
+    });
     await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
-    const lockedBefore = await page.evaluate(() => {
+    const sceneButtonBefore = await page.evaluate(() => {
+      const btn = document.getElementById('sceneButton');
+      return { exists: !!btn, hidden: btn ? btn.hidden : true };
+    });
+    record(
+      'the scene control is part of the photo actions and waits for a cut-out',
+      sceneButtonBefore.exists && sceneButtonBefore.hidden,
+      `exists ${sceneButtonBefore.exists} hidden ${sceneButtonBefore.hidden}`,
+    );
+    const sceneTabBefore = await page.evaluate(() => {
       const tab = document.getElementById('tabScene');
       const panel = document.getElementById('panelScene');
       return {
-        tab: !!tab,
-        soon: tab?.querySelector('.editorTabBadge')?.textContent?.trim() ?? '',
+        exists: !!tab,
+        disabled: tab ? tab.disabled : true,
         locked: panel?.dataset.locked,
-        inert: panel?.inert === true,
-        sceneAction: !!document.getElementById('sceneButton'),
-        note: document.getElementById('sceneLockedText')?.textContent ?? '',
+        lockNote: !!document.getElementById('sceneLocked') && !document.getElementById('sceneLocked').hidden,
       };
     });
     record(
-      'the Scene tab is tagged Soon and its panel stays locked',
-      lockedBefore.tab &&
-        /soon/i.test(lockedBefore.soon) &&
-        lockedBefore.locked === 'true' &&
-        lockedBefore.inert &&
-        !lockedBefore.sceneAction &&
-        /coming soon/i.test(lockedBefore.note),
-      `soon ${lockedBefore.soon} locked ${lockedBefore.locked} inert ${lockedBefore.inert} action ${lockedBefore.sceneAction}`,
+      'the Scene tab is navigable before a cut-out while its content stays locked',
+      sceneTabBefore.exists &&
+        sceneTabBefore.disabled === false &&
+        sceneTabBefore.locked === 'true' &&
+        sceneTabBefore.lockNote,
+      `exists ${sceneTabBefore.exists} disabled ${sceneTabBefore.disabled} locked ${sceneTabBefore.locked} note ${sceneTabBefore.lockNote}`,
     );
 
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
@@ -1668,86 +1726,949 @@ try {
     await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
       timeout: 600000,
     });
+    // Let edge refinement settle so the preview hashes below are stable.
     await page
       .waitForFunction(() => document.getElementById('refineNotice')?.hidden !== false, {
         timeout: 300000,
       })
       .catch(() => {});
+    const runsAfterResult = await page.evaluate(() => window.__inferenceRuns);
 
-    const photoActions = await page.evaluate(() => ({
-      sceneAction: !!document.getElementById('sceneButton'),
-      crop: document.getElementById('cropButton')?.hidden === false,
-      resize: document.getElementById('resizeButton')?.hidden === false,
-      dragHint: document.querySelector('.productDragHint')?.textContent ?? '',
-    }));
-    record(
-      'the Photo result has no Scene action and keeps crop, resize and product drag',
-      !photoActions.sceneAction &&
-        photoActions.crop &&
-        photoActions.resize &&
-        /drag/i.test(photoActions.dragHint),
-      `scene ${photoActions.sceneAction} crop ${photoActions.crop} resize ${photoActions.resize} hint ${photoActions.dragHint}`,
+    await page.click('#sceneButton');
+    await page.waitForFunction(
+      () =>
+        document.getElementById('panelScene')?.hidden === false &&
+        document.getElementById('tabScene')?.getAttribute('aria-selected') === 'true',
+      { timeout: 20000 },
     );
+    await waitForSceneRender(page, 1);
 
-    // Phones: the locked scene library is a bottom sheet with two horizontal rows.
-    await page.setViewport({ width: 390, height: 844 });
-    await page.click('#tabScene');
-    await page.waitForFunction(
-      () => document.getElementById('tabScene')?.getAttribute('aria-selected') === 'true',
-      { timeout: 10000 },
-    );
-    // The sheet slides in; measure it once the bottom edge has settled.
-    await page.waitForFunction(
-      () => {
-        const drawer = document.getElementById('sceneDrawer');
-        return !!drawer && Math.abs(drawer.getBoundingClientRect().bottom - innerHeight) < 2;
-      },
-      { timeout: 5000 },
-    );
-    const sheet = await page.evaluate(() => {
-      const panel = document.getElementById('panelScene');
-      const drawer = document.getElementById('sceneDrawer');
-      const gallery = document.getElementById('sceneGallery');
-      const scroll = document.querySelector('.sceneScroll');
-      const dr = drawer.getBoundingClientRect();
-      const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
+    const placement = await page.evaluate(() => {
+      const frame = document.getElementById('sceneFrame').getBoundingClientRect();
+      const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
+      const stage = document.getElementById('sceneStage');
+      const drawer = document.getElementById('sceneDrawer').getBoundingClientRect();
       return {
-        inert: panel.inert === true,
-        locked: panel.dataset.locked,
-        pinBottom: Math.abs(dr.bottom - innerHeight) < 2,
-        rows: rows.length,
-        rowHeight: Math.round(parseFloat(rows[0] || '0')),
-        horizontal: gallery.scrollWidth > gallery.clientWidth + 1,
-        overflowX: getComputedStyle(gallery).overflowX,
-        scrolls: scroll.scrollHeight > scroll.clientHeight,
-        headPinned: document.querySelector('.sceneDrawerHead').getBoundingClientRect().top > dr.top,
-        uploadPinned:
-          document.querySelector('.sceneCustomUpload').getBoundingClientRect().bottom <
-          document.querySelector('.sceneDrawerFoot').getBoundingClientRect().top + 1,
+        insideFrame:
+          canvas.left >= frame.left - 1 &&
+          canvas.right <= frame.right + 1 &&
+          canvas.top >= frame.top - 1 &&
+          canvas.bottom <= frame.bottom + 1,
+        stageVisible: !stage.hidden,
+        panelVisible: document.getElementById('panelScene').hidden === false,
+        photoHidden: document.getElementById('panelStep').hidden === true,
+        tabSelected: document.getElementById('tabScene').getAttribute('aria-selected') === 'true',
+        drawerVisible: document.getElementById('sceneDrawer').hidden === false,
+        // Desktop layout: the library sits beside the stage, never over it.
+        drawerBesideStage: drawer.left >= frame.right - 1,
+        toolsVisible: document.getElementById('sceneTools').hidden === false,
+        pressed: document.getElementById('sceneButton').getAttribute('aria-pressed'),
       };
     });
     record(
-      'the locked scene library is a bottom sheet with two rows and pinned chrome',
-      sheet.inert &&
-        sheet.locked === 'true' &&
-        sheet.pinBottom &&
-        sheet.rows === 2 &&
-        sheet.rowHeight > 80 &&
-        sheet.horizontal &&
-        sheet.overflowX === 'auto' &&
-        sheet.scrolls &&
-        sheet.headPinned &&
-        sheet.uploadPinned,
-      `rows ${sheet.rows}@${sheet.rowHeight}px horizontal ${sheet.horizontal} scroll ${sheet.scrolls}`,
+      'the scene composite paints on the Scene tab inside its own stage',
+      placement.insideFrame &&
+        placement.stageVisible &&
+        placement.panelVisible &&
+        placement.photoHidden &&
+        placement.tabSelected,
+      `inside ${placement.insideFrame} stage ${placement.stageVisible} tab ${placement.tabSelected}`,
+    );
+    record(
+      'the scene library sits beside the stage and the scene tools replace the photo actions',
+      placement.drawerVisible &&
+        placement.drawerBesideStage &&
+        placement.toolsVisible &&
+        placement.pressed === 'true',
+      `drawer ${placement.drawerVisible} beside ${placement.drawerBesideStage} tools ${placement.toolsVisible}`,
+    );
+    const loadingHitTest = await page.evaluate(() => {
+      const hint = document.querySelector('#sceneStage .sceneLoading');
+      const empty = document.getElementById('sceneEmpty');
+      return {
+        loading: hint ? getComputedStyle(hint).pointerEvents : '',
+        empty: empty ? getComputedStyle(empty).pointerEvents : '',
+      };
+    });
+    record(
+      'the scene loading hint and empty message never intercept the product drag',
+      loadingHitTest.loading === 'none' && loadingHitTest.empty === 'none',
+      `loading ${loadingHitTest.loading ?? '?'} empty ${loadingHitTest.empty ?? '?'}`,
     );
 
-    await page.setViewport({ width: 1280, height: 900 });
-    await page.click('#tabStep');
+    const catalog = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll('#sceneGallery .sceneCard'));
+      const packs = Array.from(document.querySelectorAll('#scenePremium .scenePackCard'));
+      const cats = Array.from(document.querySelectorAll('#sceneCategories .sceneCategory'));
+      const root = document.getElementById('sceneEditor');
+      return {
+        freeCount: cards.length,
+        galleryCount: document.getElementById('sceneGallery')?.dataset.count ?? '',
+        categories: cats.map((c) => c.dataset.category),
+        thumbsOk: cards.every((c) =>
+          (c.querySelector('img')?.getAttribute('src') ?? '').startsWith('/scenes/thumbnails/'),
+        ),
+        premiumCount: packs.length,
+        premiumAllDisabled: packs.every((p) => p.disabled === true),
+        badges: packs.map((p) => p.dataset.badge),
+        descriptions: packs.map((p) => p.querySelector('.scenePackDesc')?.textContent?.trim() ?? ''),
+        locks: packs.every((p) => !!p.querySelector('.scenePackLock svg')),
+        selectedCards: document.querySelectorAll('#sceneGallery .sceneCard[aria-pressed="true"]')
+          .length,
+        sceneId: root?.dataset.sceneId ?? '',
+        renders: Number(root?.dataset.renders || 0),
+        renderMode: root?.dataset.renderMode ?? '',
+      };
+    });
+    record(
+      'the Free Pack shows all 12 scenes as selectable cards with thumbnails',
+      catalog.freeCount === 12 &&
+        catalog.galleryCount === '12' &&
+        catalog.thumbsOk &&
+        catalog.selectedCards === 1,
+      `${catalog.freeCount} cards, selected ${catalog.selectedCards}`,
+    );
+    record(
+      'the five premium collections are visible, locked, badged and described',
+      catalog.premiumCount === 5 &&
+        catalog.premiumAllDisabled &&
+        catalog.locks &&
+        catalog.badges.includes('PRO') &&
+        catalog.badges.includes('SOON') &&
+        catalog.descriptions.every((d) => d.length > 20),
+      `${catalog.premiumCount} packs [${catalog.badges.join(',')}]`,
+    );
+    record(
+      'the preview renders through the compositor (worker when available)',
+      catalog.renders >= 1 && ['worker', 'main'].includes(catalog.renderMode),
+      `${catalog.renders} renders via ${catalog.renderMode}`,
+    );
+
+    const premiumClick = await page.evaluate(() => {
+      const root = document.getElementById('sceneEditor');
+      const before = root?.dataset.sceneId ?? '';
+      document.querySelector('#scenePremium .scenePackCard')?.click();
+      return { before, after: root?.dataset.sceneId ?? '' };
+    });
+    record(
+      'clicking a locked premium card never changes the editor',
+      premiumClick.before === premiumClick.after && premiumClick.before !== '',
+      `${premiumClick.before} → ${premiumClick.after}`,
+    );
+
+    await page.click('#sceneCategories .sceneCategory[data-category="cosmetics"]');
+    const filtered = await page.evaluate(() => ({
+      count: document.querySelectorAll('#sceneGallery .sceneCard').length,
+      categories: Array.from(document.querySelectorAll('#sceneGallery .sceneCardCategory')).map(
+        (el) => el.textContent,
+      ),
+      selectedChip: document.querySelector('#sceneCategories .sceneCategory[aria-pressed="true"]')
+        ?.dataset.category,
+    }));
+    record(
+      'a category chip filters the gallery to that category',
+      filtered.count === 3 &&
+        filtered.selectedChip === 'cosmetics' &&
+        filtered.categories.every((c) => c === 'Cosmetics & Skincare'),
+      `${filtered.count} cards`,
+    );
+
+    const hashPreview = () =>
+      page.evaluate(() => {
+        const canvas = document.getElementById('sceneCanvas');
+        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        let hash = 0;
+        for (let i = 0; i < data.length; i += 97) hash = (hash * 31 + data[i]) >>> 0;
+        return { hash, width: canvas.width, height: canvas.height };
+      });
+
+    const first = await hashPreview();
+    const beforeSceneRenders = await sceneRenders(page);
+    await page.click('#sceneGallery .sceneCard[data-scene-id="free-cosmetics-marble"]');
     await page.waitForFunction(
-      () => document.getElementById('tabStep')?.getAttribute('aria-selected') === 'true',
+      () => document.getElementById('sceneEditor')?.dataset.sceneId === 'free-cosmetics-marble',
       { timeout: 10000 },
     );
+    await waitForSceneRender(page, beforeSceneRenders + 1);
+    const second = await hashPreview();
+    const afterScene = await page.evaluate(() => ({
+      selected: document.querySelector('#sceneGallery .sceneCard[aria-pressed="true"]')?.dataset
+        .sceneId,
+      runs: window.__inferenceRuns,
+    }));
+    record(
+      'selecting a scene re-renders the preview and marks the card selected',
+      second.hash !== first.hash && afterScene.selected === 'free-cosmetics-marble',
+      `hash ${first.hash} → ${second.hash}`,
+    );
+    record(
+      'switching scenes does not re-run background removal',
+      afterScene.runs === runsAfterResult,
+      `${runsAfterResult} → ${afterScene.runs} inference runs`,
+    );
 
+    const beforePosRenders = await sceneRenders(page);
+    const controlState = await page.evaluate(() => {
+      const posX = document.getElementById('scenePosX');
+      posX.value = '30';
+      posX.dispatchEvent(new Event('input', { bubbles: true }));
+      return { label: document.getElementById('scenePosXValue')?.textContent };
+    });
+    await waitForSceneRender(page, beforePosRenders + 1);
+    const moved = await hashPreview();
+    record(
+      'the horizontal position control moves the product in the preview',
+      moved.hash !== second.hash && controlState.label === '30',
+      `hash ${second.hash} → ${moved.hash}`,
+    );
+
+    // Drag-to-place: the same offsets as the slider, written by pointer drags.
+    // The library sits beside the stage, so it never blocks the product.
+    const dragBox = await page.evaluate(() => {
+      const rect = document.getElementById('sceneCanvas').getBoundingClientRect();
+      return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+    });
+    const posBeforeDrag = await page.evaluate(() =>
+      document.getElementById('scenePosXValue').textContent,
+    );
+    await page.mouse.move(dragBox.x + dragBox.w / 2, dragBox.y + dragBox.h / 2);
+    await page.mouse.down();
+    await page.mouse.move(dragBox.x + dragBox.w / 2 - 25, dragBox.y + dragBox.h / 2, { steps: 3 });
+    const dragInstant = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() =>
+              resolve({
+                loading: document.getElementById('sceneStage').dataset.loading,
+                mode: document.getElementById('sceneEditor').dataset.renderMode,
+                renders: Number(document.getElementById('sceneEditor').dataset.renders || 0),
+              }),
+            ),
+          );
+        }),
+    );
+    await page.mouse.move(dragBox.x + dragBox.w / 2 - 50, dragBox.y + dragBox.h / 2, { steps: 6 });
+    await page.mouse.up();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const dragged = await page.evaluate(() => ({
+      label: document.getElementById('scenePosXValue').textContent,
+      slider: document.getElementById('scenePosX').value,
+    }));
+    record(
+      'dragging the product in the scene moves it and updates the sliders',
+      dragged.label === dragged.slider && dragged.label !== posBeforeDrag,
+      `${posBeforeDrag} → ${dragged.label}`,
+    );
+    record(
+      'dragging the product draws synchronously without the loading hint',
+      dragInstant.loading === 'false' &&
+        dragInstant.mode === 'interactive' &&
+        dragInstant.renders > 0,
+      `loading ${dragInstant.loading} mode ${dragInstant.mode} renders ${dragInstant.renders}`,
+    );
+    const loadingFrame = await page.evaluate(() => {
+      const stage = document.getElementById('sceneStage');
+      stage.dataset.loading = 'true';
+      const loading = stage.querySelector('.sceneLoading');
+      const style = getComputedStyle(loading);
+      const rect = loading.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const canvas = document.getElementById('sceneCanvas');
+      const canvasRect = canvas.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        canvasRect.left + canvasRect.width / 2,
+        canvasRect.top + canvasRect.height / 2,
+      );
+      stage.dataset.loading = 'false';
+      return {
+        pointerEvents: style.pointerEvents,
+        small: rect.width < stageRect.width * 0.9 && rect.height < stageRect.height * 0.9,
+        centered:
+          Math.abs(rect.left + rect.width / 2 - (stageRect.left + stageRect.width / 2)) < 2 &&
+          Math.abs(rect.top + rect.height / 2 - (stageRect.top + stageRect.height / 2)) < 2,
+        hit: hit?.id ?? hit?.tagName ?? '',
+      };
+    });
+    record(
+      'the scene loading frame stays centred and never blocks the product drag',
+      loadingFrame.pointerEvents === 'none' &&
+        loadingFrame.small &&
+        loadingFrame.centered &&
+        loadingFrame.hit === 'sceneCanvas',
+      `pointer ${loadingFrame.pointerEvents} small ${loadingFrame.small} centered ${loadingFrame.centered} hit ${loadingFrame.hit}`,
+    );
+    const drawerToggle = await page.evaluate(() => {
+      document.getElementById('sceneLibraryBtn').click();
+      const hidden = document.getElementById('sceneDrawer').hidden;
+      document.getElementById('sceneLibraryBtn').click();
+      return { hidden, reopened: document.getElementById('sceneDrawer').hidden === false };
+    });
+    record(
+      'the scene library toggle hides and restores the gallery',
+      drawerToggle.hidden && drawerToggle.reopened,
+      `hidden ${drawerToggle.hidden} reopened ${drawerToggle.reopened}`,
+    );
+
+    // The adjust / shadow / background controls live in dropdowns now.
+    await page.click('#sceneAdjustBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const adjustMenu = await page.evaluate(() => {
+      const menu = document.getElementById('sceneMenuAdjust');
+      const rect = menu.getBoundingClientRect();
+      return {
+        open: menu.hidden === false,
+        inViewport:
+          rect.left >= 0 &&
+          rect.top >= 0 &&
+          rect.right <= window.innerWidth + 1 &&
+          rect.bottom <= window.innerHeight + 1,
+        hasScale: !!document.getElementById('sceneScale'),
+      };
+    });
+    await page.click('#sceneShadowBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const shadowMenu = await page.evaluate(() => ({
+      shadow: document.getElementById('sceneMenuShadow').hidden === false,
+      adjustClosed: document.getElementById('sceneMenuAdjust').hidden === true,
+    }));
+    await page.click('#sceneBgBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const bgMenu = await page.evaluate(() => ({
+      bg: document.getElementById('sceneMenuBg').hidden === false,
+      hasFit: !!document.getElementById('sceneFit'),
+      hasColor: !!document.getElementById('sceneBackdrop'),
+    }));
+    record(
+      'adjust, shadow and background open one at a time in the tool sidebar',
+      adjustMenu.open &&
+        adjustMenu.inViewport &&
+        adjustMenu.hasScale &&
+        shadowMenu.shadow &&
+        shadowMenu.adjustClosed &&
+        bgMenu.bg &&
+        bgMenu.hasFit &&
+        bgMenu.hasColor,
+      `adjust ${adjustMenu.open} shadow ${shadowMenu.shadow} bg ${bgMenu.bg}`,
+    );
+    const inspectorSidebar = await page.evaluate(() => {
+      const inspector = document.getElementById('sceneInspector');
+      const frame = document.getElementById('sceneFrame').getBoundingClientRect();
+      const rect = inspector.getBoundingClientRect();
+      return {
+        open: inspector.hidden === false,
+        dock: document.getElementById('sceneWorkspace')?.dataset.inspectorDock,
+        besideStage: rect.left >= frame.right - 1,
+        rightPressed:
+          document.querySelector('.sceneDockBtn[data-scene-dock="right"]')?.getAttribute(
+            'aria-pressed',
+          ) === 'true',
+      };
+    });
+    record(
+      'the scene tools open in a sidebar docked to the right of the stage',
+      inspectorSidebar.open &&
+        inspectorSidebar.dock === 'right' &&
+        inspectorSidebar.besideStage &&
+        inspectorSidebar.rightPressed,
+      `open ${inspectorSidebar.open} dock ${inspectorSidebar.dock} beside ${inspectorSidebar.besideStage}`,
+    );
+    await page.click('.sceneDockBtn[data-scene-dock="left"]');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const leftDock = await page.evaluate(() => {
+      const inspector = document.getElementById('sceneInspector').getBoundingClientRect();
+      const frame = document.getElementById('sceneFrame').getBoundingClientRect();
+      return {
+        dock: document.getElementById('sceneWorkspace')?.dataset.inspectorDock,
+        leftOfStage: inspector.right <= frame.left + 1,
+      };
+    });
+    await page.click('.sceneDockBtn[data-scene-dock="bottom"]');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const bottomDock = await page.evaluate(() => {
+      const inspector = document.getElementById('sceneInspector').getBoundingClientRect();
+      const frame = document.getElementById('sceneFrame').getBoundingClientRect();
+      return {
+        dock: document.getElementById('sceneWorkspace')?.dataset.inspectorDock,
+        belowStage: inspector.top >= frame.bottom - 1,
+      };
+    });
+    await page.click('.sceneDockBtn[data-scene-dock="right"]');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const widthBeforeResize = await page.evaluate(
+      () => document.getElementById('sceneInspector').getBoundingClientRect().width,
+    );
+    const resizeHandle = await page.evaluate(() => {
+      const rect = document.getElementById('sceneInspectorResize').getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.mouse.move(resizeHandle.x, resizeHandle.y);
+    await page.mouse.down();
+    await page.mouse.move(resizeHandle.x - 60, resizeHandle.y, { steps: 5 });
+    await page.mouse.up();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const widthAfterResize = await page.evaluate(
+      () => document.getElementById('sceneInspector').getBoundingClientRect().width,
+    );
+    record(
+      'the tool sidebar docks left and bottom and resizes by dragging its edge',
+      leftDock.dock === 'left' &&
+        leftDock.leftOfStage &&
+        bottomDock.dock === 'bottom' &&
+        bottomDock.belowStage &&
+        widthAfterResize > widthBeforeResize + 30,
+      `left ${leftDock.leftOfStage} bottom ${bottomDock.belowStage} width ${Math.round(widthBeforeResize)} → ${Math.round(widthAfterResize)}`,
+    );
+    await page.keyboard.press('Escape');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const escaped = await page.evaluate(() => ({
+      menusClosed: ['sceneMenuAdjust', 'sceneMenuShadow', 'sceneMenuBg'].every(
+        (id) => document.getElementById(id).hidden,
+      ),
+      studioOpen: document.getElementById('studio')?.classList.contains('is-open'),
+    }));
+    record(
+      'Escape closes a scene dropdown without closing the studio',
+      escaped.menusClosed && escaped.studioOpen,
+      `menus ${escaped.menusClosed} studio ${escaped.studioOpen}`,
+    );
+
+    const beforeShadowRenders = await sceneRenders(page);
+    const shadowOff = await page.evaluate(() => {
+      const toggle = document.getElementById('sceneShadowToggle');
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      return {
+        shadows: document.getElementById('sceneStage')?.dataset.shadows,
+        disabled: document.getElementById('sceneShadowOpacity')?.disabled,
+      };
+    });
+    await waitForSceneRender(page, beforeShadowRenders + 1);
+    const withoutShadow = await hashPreview();
+    record(
+      'the shadow toggle removes the shadow layer and disables its sliders',
+      withoutShadow.hash !== moved.hash && shadowOff.shadows === 'off' && shadowOff.disabled === true,
+      `shadows ${shadowOff.shadows}`,
+    );
+
+    const beforeOpacityRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const toggle = document.getElementById('sceneShadowToggle');
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      const opacity = document.getElementById('sceneShadowOpacity');
+      opacity.value = '200';
+      opacity.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeOpacityRenders + 1);
+    const strongShadow = await hashPreview();
+    record(
+      'the shadow opacity control changes the rendered shadow',
+      strongShadow.hash !== withoutShadow.hash,
+      `hash ${withoutShadow.hash} → ${strongShadow.hash}`,
+    );
+
+    // ——— Photography effects ———
+    await page.click('#sceneEffectsBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const effectsMenu = await page.evaluate(() => {
+      const menu = document.getElementById('sceneMenuEffects');
+      const body = document.getElementById('sceneInspectorBody').getBoundingClientRect();
+      return {
+        open: menu.hidden === false,
+        inViewport:
+          body.left >= 0 &&
+          body.top >= 0 &&
+          body.right <= window.innerWidth + 1 &&
+          body.bottom <= window.innerHeight + 1,
+        looks: menu.querySelectorAll('.sceneLookBtn').length,
+        sliders: menu.querySelectorAll('input[type="range"]').length,
+        toggle: !!document.getElementById('sceneEffectsToggle'),
+        reset: !!document.getElementById('sceneEffectsReset'),
+        compare: !!document.getElementById('sceneEffectsCompare'),
+      };
+    });
+    record(
+      'the Photography effects menu opens with eight looks, a master switch and 14 sliders',
+      effectsMenu.open &&
+        effectsMenu.inViewport &&
+        effectsMenu.looks === 8 &&
+        effectsMenu.sliders === 14 &&
+        effectsMenu.toggle &&
+        effectsMenu.reset &&
+        effectsMenu.compare,
+      `looks ${effectsMenu.looks} sliders ${effectsMenu.sliders} open ${effectsMenu.open}`,
+    );
+
+    const beforeLookRenders = await sceneRenders(page);
+    await page.evaluate(() =>
+      document.querySelector('#sceneLooks .sceneLookBtn[data-look-id="clean-studio"]').click(),
+    );
+    await waitForSceneRender(page, beforeLookRenders + 1);
+    const cleanStudioHash = await hashPreview();
+    const lookApplied = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor')?.dataset.look,
+      selected: document.querySelector('#sceneLooks .sceneLookBtn[aria-pressed="true"]')?.dataset
+        .lookId,
+      label: document.getElementById('sceneEffectsLookState')?.textContent,
+      vignette: document.getElementById('sceneEffectVignette')?.value,
+    }));
+    record(
+      'applying Clean Studio selects the look and re-renders the scene',
+      lookApplied.look === 'clean-studio' &&
+        lookApplied.selected === 'clean-studio' &&
+        lookApplied.label === 'Clean Studio' &&
+        lookApplied.vignette === '8' &&
+        cleanStudioHash.hash !== strongShadow.hash,
+      `look ${lookApplied.look} hash ${strongShadow.hash} → ${cleanStudioHash.hash}`,
+    );
+
+    const beforeToneRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const exposure = document.getElementById('sceneEffectExposure');
+      exposure.value = '45';
+      exposure.dispatchEvent(new Event('input', { bubbles: true }));
+      const temperature = document.getElementById('sceneEffectTemperature');
+      temperature.value = '35';
+      temperature.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeToneRenders + 1);
+    const toneHash = await hashPreview();
+    const toneChanged = await page.evaluate(() => ({
+      exposure: document.getElementById('sceneEffectExposureValue')?.textContent,
+      temperature: document.getElementById('sceneEffectTemperatureValue')?.textContent,
+      look: document.getElementById('sceneEditor')?.dataset.look,
+      label: document.getElementById('sceneEffectsLookState')?.textContent,
+    }));
+    record(
+      'exposure and temperature sliders re-render and mark the look custom',
+      toneChanged.exposure === '+45' &&
+        toneChanged.temperature === '+35' &&
+        toneChanged.look === 'custom' &&
+        toneChanged.label === 'Custom' &&
+        toneHash.hash !== cleanStudioHash.hash,
+      `exposure ${toneChanged.exposure} temperature ${toneChanged.temperature} look ${toneChanged.look}`,
+    );
+
+    const beforeOffRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const toggle = document.getElementById('sceneEffectsToggle');
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeOffRenders + 1);
+    const offHash = await hashPreview();
+    const offState = await page.evaluate(() => ({
+      enabled: document.getElementById('sceneEditor')?.dataset.effects,
+      exposure: document.getElementById('sceneEffectExposure')?.value,
+      switchText: document.getElementById('sceneEffectsSwitchText')?.textContent,
+      runs: window.__inferenceRuns,
+    }));
+    const beforeOnRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const toggle = document.getElementById('sceneEffectsToggle');
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeOnRenders + 1);
+    const onHash = await hashPreview();
+    record(
+      'the master switch bypasses every effect and preserves the slider values',
+      offState.enabled === 'off' &&
+        offState.exposure === '45' &&
+        offState.switchText === 'Effects off' &&
+        offHash.hash === strongShadow.hash &&
+        onHash.hash === toneHash.hash &&
+        offState.runs === runsAfterResult,
+      `off ${offHash.hash} on ${onHash.hash} exposure ${offState.exposure}`,
+    );
+
+    const comparePoint = await page.evaluate(() => {
+      const rect = document.getElementById('sceneEffectsCompare').getBoundingClientRect();
+      return {
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+      };
+    });
+    const beforeCompareRenders = await sceneRenders(page);
+    await page.mouse.move(comparePoint.x, comparePoint.y);
+    await page.mouse.down();
+    const comparePressed = await page.evaluate(() =>
+      document.getElementById('sceneEffectsCompare').getAttribute('aria-pressed'),
+    );
+    await waitForSceneRender(page, beforeCompareRenders + 1);
+    const compareHash = await hashPreview();
+    await page.mouse.up();
+    await waitForSceneRender(page, beforeCompareRenders + 2);
+    const compareReleasedHash = await hashPreview();
+    record(
+      'hold-to-compare shows the effects-off frame and returns to the edit on release',
+      comparePressed === 'true' &&
+        compareHash.hash === offHash.hash &&
+        compareReleasedHash.hash === toneHash.hash,
+      `pressed ${comparePressed} hold ${compareHash.hash} release ${compareReleasedHash.hash}`,
+    );
+
+    const placementBeforeReset = await page.evaluate(() => ({
+      posX: document.getElementById('scenePosX').value,
+      scale: document.getElementById('sceneScale').value,
+      shadowOn: document.getElementById('sceneShadowToggle').checked,
+      shadowOpacity: document.getElementById('sceneShadowOpacity').value,
+      scene: document.getElementById('sceneEditor').dataset.sceneId,
+      size: document.getElementById('sceneSize').value,
+      format: document.getElementById('sceneFormat').value,
+    }));
+    const beforeResetRenders = await sceneRenders(page);
+    await page.evaluate(() => document.getElementById('sceneEffectsReset').click());
+    await waitForSceneRender(page, beforeResetRenders + 1);
+    const resetHash = await hashPreview();
+    const afterReset = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor').dataset.look,
+      label: document.getElementById('sceneEffectsLookState').textContent,
+      exposure: document.getElementById('sceneEffectExposure').value,
+      temperature: document.getElementById('sceneEffectTemperature').value,
+      enabled: document.getElementById('sceneEffectsToggle').checked,
+      posX: document.getElementById('scenePosX').value,
+      scale: document.getElementById('sceneScale').value,
+      shadowOn: document.getElementById('sceneShadowToggle').checked,
+      shadowOpacity: document.getElementById('sceneShadowOpacity').value,
+      scene: document.getElementById('sceneEditor').dataset.sceneId,
+      size: document.getElementById('sceneSize').value,
+      format: document.getElementById('sceneFormat').value,
+    }));
+    record(
+      'Reset effects clears only the effects and keeps scene, placement, shadow and export',
+      afterReset.look === 'custom' &&
+        afterReset.label === 'Custom' &&
+        afterReset.exposure === '0' &&
+        afterReset.temperature === '0' &&
+        afterReset.enabled === true &&
+        afterReset.posX === placementBeforeReset.posX &&
+        afterReset.scale === placementBeforeReset.scale &&
+        afterReset.shadowOn === placementBeforeReset.shadowOn &&
+        afterReset.shadowOpacity === placementBeforeReset.shadowOpacity &&
+        afterReset.scene === placementBeforeReset.scene &&
+        afterReset.size === placementBeforeReset.size &&
+        afterReset.format === placementBeforeReset.format &&
+        resetHash.hash === strongShadow.hash,
+      `look ${afterReset.look} pos ${afterReset.posX} shadow ${afterReset.shadowOn}/${afterReset.shadowOpacity}`,
+    );
+
+    const beforeLookSceneRenders = await sceneRenders(page);
+    await page.evaluate(() =>
+      document.querySelector('#sceneLooks .sceneLookBtn[data-look-id="cinematic"]').click(),
+    );
+    await waitForSceneRender(page, beforeLookSceneRenders + 1);
+    const effectsBeforeScene = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor').dataset.look,
+      exposure: document.getElementById('sceneEffectExposure').value,
+      contrast: document.getElementById('sceneEffectContrast').value,
+    }));
+    const beforeSceneSwitchRenders = await sceneRenders(page);
+    await page.evaluate(() =>
+      document.querySelector('#sceneGallery .sceneCard[data-scene-id="free-cosmetics-botanical"]').click(),
+    );
+    await waitForSceneRender(page, beforeSceneSwitchRenders + 1);
+    const effectsAfterScene = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor').dataset.look,
+      exposure: document.getElementById('sceneEffectExposure').value,
+      contrast: document.getElementById('sceneEffectContrast').value,
+      scene: document.getElementById('sceneEditor').dataset.sceneId,
+      runs: window.__inferenceRuns,
+    }));
+    record(
+      'selecting another scene keeps the photography effects and never re-runs inference',
+      effectsAfterScene.scene === 'free-cosmetics-botanical' &&
+        effectsAfterScene.look === 'cinematic' &&
+        effectsAfterScene.look === effectsBeforeScene.look &&
+        effectsAfterScene.exposure === effectsBeforeScene.exposure &&
+        effectsAfterScene.contrast === effectsBeforeScene.contrast &&
+        effectsAfterScene.runs === runsAfterResult,
+      `scene ${effectsAfterScene.scene} look ${effectsAfterScene.look} runs ${effectsAfterScene.runs}`,
+    );
+
+    const runSceneExport = async (format, size) =>
+      page.evaluate(
+        async (nextFormat, nextSize) => {
+          const formatSelect = document.getElementById('sceneFormat');
+          formatSelect.value = nextFormat;
+          formatSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          const sizeSelect = document.getElementById('sceneSize');
+          sizeSelect.value = nextSize;
+          sizeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          const before = window.__downloads.length;
+          document.getElementById('sceneDownload').click();
+          const start = Date.now();
+          while (window.__downloads.length === before && Date.now() - start < 30000) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return window.__downloads[window.__downloads.length - 1] ?? null;
+        },
+        format,
+        size,
+      );
+
+    const decodeExport = (href) =>
+      page.evaluate(async (dataUrl) => {
+        const img = new Image();
+        img.src = dataUrl;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        return {
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          cornerAlpha: ctx.getImageData(1, 1, 1, 1).data[3],
+        };
+      }, href);
+
+    const pngExport = await runSceneExport('png-scene', 'square');
+    const pngInfo = pngExport ? await decodeExport(pngExport.href) : null;
+    record(
+      'PNG scene export downloads at the chosen 1080 × 1080 resolution',
+      !!pngExport &&
+        pngExport.href.startsWith('data:image/png') &&
+        pngExport.download.endsWith('.png') &&
+        pngInfo.width === 1080 &&
+        pngInfo.height === 1080 &&
+        pngInfo.cornerAlpha === 255,
+      `${pngExport?.download} ${pngInfo?.width}×${pngInfo?.height}`,
+    );
+
+    // Preview/export parity: the exported frame carries the same vignette the
+    // preview shows. Effects are on (Cinematic) for this export; resetting them
+    // and exporting again must produce a lighter corner at the same size.
+    const sampleCorner = (href) =>
+      page.evaluate(async (dataUrl) => {
+        const img = new Image();
+        img.src = dataUrl;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const x = Math.max(1, Math.round(canvas.width * 0.03));
+        const y = Math.max(1, Math.round(canvas.height * 0.03));
+        const px = ctx.getImageData(x, y, 1, 1).data;
+        return {
+          pixel: [px[0], px[1], px[2], px[3]],
+          width: canvas.width,
+          height: canvas.height,
+        };
+      }, href);
+    const luminance = (pixel) => 0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2];
+    const effectsCorner = pngExport ? await sampleCorner(pngExport.href) : null;
+    const beforeParityRenders = await sceneRenders(page);
+    await page.evaluate(() => document.getElementById('sceneEffectsReset').click());
+    await waitForSceneRender(page, beforeParityRenders + 1);
+    const plainPng = await runSceneExport('png-scene', 'square');
+    const plainCorner = plainPng ? await sampleCorner(plainPng.href) : null;
+    record(
+      'the export applies the same effects as the preview at the chosen resolution',
+      !!effectsCorner &&
+        !!plainCorner &&
+        effectsCorner.width === 1080 &&
+        plainCorner.width === 1080 &&
+        luminance(effectsCorner.pixel) < luminance(plainCorner.pixel) - 3,
+      `effects ${effectsCorner ? luminance(effectsCorner.pixel).toFixed(1) : 'n/a'} plain ${plainCorner ? luminance(plainCorner.pixel).toFixed(1) : 'n/a'}`,
+    );
+
+    const jpegExport = await runSceneExport('jpeg-scene', 'story');
+    const jpegInfo = jpegExport ? await decodeExport(jpegExport.href) : null;
+    record(
+      'JPG scene export flattens the scene at 1080 × 1920',
+      !!jpegExport &&
+        jpegExport.href.startsWith('data:image/jpeg') &&
+        jpegExport.download.endsWith('.jpg') &&
+        jpegInfo.width === 1080 &&
+        jpegInfo.height === 1920,
+      `${jpegExport?.download} ${jpegInfo?.width}×${jpegInfo?.height}`,
+    );
+
+    const webpExport = await runSceneExport('webp-scene', 'landscape');
+    const webpInfo = webpExport ? await decodeExport(webpExport.href) : null;
+    record(
+      'WebP scene export works at 1920 × 1080',
+      !!webpExport &&
+        webpExport.href.startsWith('data:image/webp') &&
+        webpExport.download.endsWith('.webp') &&
+        webpInfo.width === 1920 &&
+        webpInfo.height === 1080,
+      `${webpExport?.download} ${webpInfo?.width}×${webpInfo?.height}`,
+    );
+
+    const transparentExport = await runSceneExport('png-transparent', 'square');
+    const transparentInfo = transparentExport ? await decodeExport(transparentExport.href) : null;
+    record(
+      'transparent PNG export is produced only when explicitly chosen',
+      !!transparentExport &&
+        transparentInfo.width === 1080 &&
+        transparentInfo.cornerAlpha === 0,
+      `corner alpha ${transparentInfo?.cornerAlpha}`,
+    );
+
+    // Missing asset: make the next background fetch fail and confirm the card is
+    // marked unavailable instead of compositing a blank surface.
+    // The tool sidebar replaced the library, so bring the gallery back first.
+    await page.evaluate(() => {
+      if (document.getElementById('sceneDrawer').hidden) {
+        document.getElementById('sceneLibraryBtn').click();
+      }
+    });
+    await page.click('#sceneCategories .sceneCategory[data-category="all"]');
+    const missing = await page.evaluate(async () => {
+      const nativeFetch = window.fetch;
+      window.fetch = (url, options) =>
+        String(url).includes('free-food-premium')
+          ? Promise.resolve(new Response('', { status: 404 }))
+          : nativeFetch(url, options);
+      document.querySelector('#sceneGallery .sceneCard[data-scene-id="free-food-premium"]')?.click();
+      const start = Date.now();
+      let state = '';
+      while (Date.now() - start < 15000) {
+        const card = document.querySelector(
+          '#sceneGallery .sceneCard[data-scene-id="free-food-premium"]',
+        );
+        state = card?.dataset.state ?? '';
+        if (state === 'unavailable') break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const card = document.querySelector(
+        '#sceneGallery .sceneCard[data-scene-id="free-food-premium"]',
+      );
+      window.fetch = nativeFetch;
+      return {
+        state,
+        disabled: card?.disabled ?? false,
+        chip: card?.querySelector('.sceneCardChip')?.textContent ?? '',
+        status: document.getElementById('sceneStatus')?.textContent ?? '',
+      };
+    });
+    record(
+      'a scene whose background fails to load is marked unavailable',
+      missing.state === 'unavailable' &&
+        missing.disabled === true &&
+        missing.chip === 'Unavailable' &&
+        /unavailable|could not be loaded/i.test(missing.status),
+      `${missing.state} / ${missing.status}`,
+    );
+
+    // Mobile: the library becomes a bottom sheet over the stage, and neither it
+    // nor the studio may widen the page.
+    // No `isMobile` here: Puppeteer reloads the page to switch touch emulation,
+    // which would throw away the run under test. The sheet is width-driven.
+    await page.evaluate(() => {
+      if (document.getElementById('sceneDrawer').hidden) {
+        document.getElementById('sceneLibraryBtn').click();
+      }
+    });
+    await page.setViewport({ width: 390, height: 844 });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const mobile = await page.evaluate(() => {
+      const sheet = document.getElementById('sceneDrawer').getBoundingClientRect();
+      const stage = document.getElementById('sceneStage').getBoundingClientRect();
+      const gallery = document.getElementById('sceneGallery');
+      const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
+      // The gallery is a deliberate horizontal strip; only elements outside it
+      // must stay inside the phone viewport.
+      const clipped = Array.from(document.querySelectorAll('#sceneDrawer *')).filter((el) => {
+        if (gallery.contains(el)) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.right > window.innerWidth + 1;
+      }).length;
+      return {
+        sheetBottom: Math.round(sheet.bottom),
+        viewportHeight: window.innerHeight,
+        sheetBelowStage: sheet.top >= stage.top,
+        rows: rows.length,
+        horizontal: gallery.scrollWidth > gallery.clientWidth + 1,
+        overflowX: getComputedStyle(gallery).overflowX,
+        clipped,
+        docWidth: document.documentElement.scrollWidth,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    record(
+      'the scene library docks to the bottom of a phone as a two-row horizontal strip',
+      Math.abs(mobile.sheetBottom - mobile.viewportHeight) <= 2 &&
+        mobile.sheetBelowStage &&
+        mobile.rows === 2 &&
+        mobile.horizontal &&
+        mobile.overflowX === 'auto' &&
+        mobile.clipped === 0 &&
+        mobile.docWidth === mobile.viewportWidth,
+      `sheet bottom ${mobile.sheetBottom}/${mobile.viewportHeight}, rows ${mobile.rows}, doc ${mobile.docWidth}/${mobile.viewportWidth}, clipped ${mobile.clipped}`,
+    );
+
+    await page.evaluate(() => document.getElementById('sceneEffectsBtn').click());
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const mobileEffects = await page.evaluate(() => {
+      const menu = document.getElementById('sceneMenuEffects');
+      const rect = menu.getBoundingClientRect();
+      const clipped = Array.from(menu.querySelectorAll('*')).filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1);
+      }).length;
+      return {
+        open: menu.hidden === false,
+        left: Math.round(rect.left),
+        right: Math.round(rect.right),
+        clipped,
+        docWidth: document.documentElement.scrollWidth,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    record(
+      'the effects menu stays inside a phone viewport without horizontal overflow',
+      mobileEffects.open &&
+        mobileEffects.left >= -1 &&
+        mobileEffects.right <= mobileEffects.viewportWidth + 1 &&
+        mobileEffects.clipped === 0 &&
+        mobileEffects.docWidth === mobileEffects.viewportWidth,
+      `left ${mobileEffects.left} right ${mobileEffects.right}/${mobileEffects.viewportWidth} clipped ${mobileEffects.clipped}`,
+    );
+    await page.evaluate(() => document.getElementById('sceneEffectsBtn').click());
+    await page.setViewport({ width: 1280, height: 900 });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    // Regression: leaving the Scene tab restores the cut-out and its export.
+    await page.click('#sceneBgBtn');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await page.click('#sceneClear');
+    await page.waitForFunction(
+      () =>
+        document.getElementById('sceneStage')?.hidden === true &&
+        document.getElementById('tabStep')?.getAttribute('aria-selected') === 'true',
+      { timeout: 10000 },
+    );
+    const regression = await page.evaluate(() => ({
+      hasResult: !!document.querySelector('#outputBox img'),
+      cutoutVisible: getComputedStyle(document.getElementById('outputBox')).visibility === 'visible',
+      sceneHidden: document.getElementById('sceneStage')?.hidden === true,
+      panelHidden: document.getElementById('panelScene')?.hidden === true,
+      drawerHidden: document.getElementById('sceneDrawer')?.hidden === true,
+      toolsHidden: document.getElementById('sceneTools')?.hidden === true,
+      downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
+      downloadHref: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      runs: window.__inferenceRuns,
+    }));
+    record(
+      'leaving the Scene tab restores the cut-out, its colour control and its export',
+      regression.hasResult &&
+        regression.cutoutVisible &&
+        regression.sceneHidden &&
+        regression.panelHidden &&
+        regression.drawerHidden &&
+        regression.toolsHidden &&
+        regression.downloadVisible &&
+        regression.downloadHref.startsWith('data:image/') &&
+        regression.runs === runsAfterResult,
+      `runs ${regression.runs} download ${regression.downloadVisible}`,
+    );
     // ——— Crop & resize on the Photo result ———
     const editButtons = await page.evaluate(() => ({
       crop: document.getElementById('cropButton')?.hidden === false,

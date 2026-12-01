@@ -41,6 +41,15 @@ export class SceneAssetCache {
     return this.failedAssets;
   }
 
+  /** Cached background without awaiting; used by the synchronous drag path. */
+  peek(url: string): SceneBackgroundImage | null {
+    const cached = this.entries.get(url);
+    if (!cached) return null;
+    this.entries.delete(url);
+    this.entries.set(url, cached);
+    return cached;
+  }
+
   /** Cached background, or null when it could not be loaded. */
   async get(url: string): Promise<SceneBackgroundImage | null> {
     const cached = this.entries.get(url);

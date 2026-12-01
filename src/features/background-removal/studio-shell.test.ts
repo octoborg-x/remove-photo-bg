@@ -10,6 +10,7 @@ const ROOT = resolve(__dirname, '..', '..', '..');
 const MAIN = readFileSync(resolve(ROOT, 'src/main.ts'), 'utf8');
 const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
+const SCENE_PANEL = readFileSync(resolve(ROOT, 'src/features/scenes/scene-panel.ts'), 'utf8');
 
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
@@ -68,6 +69,17 @@ describe('studio shell wiring (main.ts + index.html)', () => {
       expect(scenePanel).toContain(`id="${id}"`);
     }
     expect(scenePanel).toMatch(/id="sceneAdjustBtn"[\s\S]*id="sceneShadowBtn"[\s\S]*id="sceneBgBtn"/);
+    // The tool panels live in a dockable, resizable sidebar, not floating menus.
+    expect(scenePanel).toContain('id="sceneInspector"');
+    expect(scenePanel).toContain('id="sceneInspectorResize"');
+    expect(scenePanel).toMatch(/data-scene-dock="left"[\s\S]*data-scene-dock="right"[\s\S]*data-scene-dock="bottom"/);
+    expect(MAIN).toMatch(/sceneWorkspaceEl\.dataset\.inspectorDock = pref\.dock/);
+    expect(MAIN).toMatch(/sceneInspectorResizeEl\?\.addEventListener\('pointermove'/);
+    // Drag frames draw synchronously; they never raise the loading hint.
+    expect(SCENE_PANEL).toMatch(/function renderInteractiveFrame\(\)/);
+    expect(SCENE_PANEL).toMatch(/interactive: true/);
+    expect(CSS).toMatch(/\[data-inspector-dock='left'\]/);
+    expect(CSS).toMatch(/\[data-inspector-dock='bottom'\]/);
     // The stage was moved out of the Photo frame.
     const outputFrame = HTML.slice(HTML.indexOf('id="outputFrame"'), HTML.indexOf('id="panelBulk"'));
     expect(outputFrame).not.toContain('id="sceneStage"');

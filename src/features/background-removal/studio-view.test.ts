@@ -114,23 +114,28 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(running, 'library')).toBe(true);
   });
 
-  it('the scene tab is a navigable preview whose content is always inert', () => {
+  it('the scene tab is navigable before a cut-out but its content is locked', () => {
     expect(tabEnabled(initialStudioView(), 'scene')).toBe(true);
     expect(tabContentLocked(initialStudioView(), 'scene')).toBe(true);
     const withResult = run([{ type: 'run-start' }, { type: 'result' }]);
     expect(tabEnabled(withResult, 'scene')).toBe(true);
-    expect(tabContentLocked(withResult, 'scene')).toBe(true);
+    expect(tabContentLocked(withResult, 'scene')).toBe(false);
+    // A Stage-1 preview is already usable by the compositor.
     const preview = run([{ type: 'run-start' }, { type: 'preview' }]);
     expect(tabEnabled(preview, 'scene')).toBe(true);
-    expect(tabContentLocked(preview, 'scene')).toBe(true);
+    expect(tabContentLocked(preview, 'scene')).toBe(false);
+    // Selecting a new photo drops the result and locks the scene workspace.
+    const cleared = reduceStudio(withResult, { type: 'select-image' });
+    expect(tabContentLocked(cleared, 'scene')).toBe(true);
   });
 
-  it('the Scene, Library and Social tabs are navigable previews with inert content', () => {
-    for (const tab of ['scene', 'library', 'social'] as const) {
+  it('the Library and Social tabs are navigable previews with inert content', () => {
+    for (const tab of ['library', 'social'] as const) {
       expect(tabPreviewOnly(tab)).toBe(true);
       expect(tabEnabled(initialStudioView(), tab)).toBe(true);
       expect(tabContentLocked(initialStudioView(), tab)).toBe(true);
     }
+    expect(tabPreviewOnly('scene')).toBe(false);
     expect(tabContentLocked(initialStudioView(), 'step')).toBe(false);
     expect(tabContentLocked(initialStudioView(), 'bulk')).toBe(false);
   });

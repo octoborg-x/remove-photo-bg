@@ -4950,16 +4950,199 @@ button {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   gap: 0.85rem;
 }
+/* The tool sidebar is docked beside the stage by default and can be moved to
+   the left or the bottom; its size comes from the drag handle. */
+.sceneWorkspace[data-inspector-open='true'] {
+  grid-template-columns: minmax(0, 1fr) auto var(--scene-inspector-size, 20rem);
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] {
+  grid-template-columns: var(--scene-inspector-size, 20rem) minmax(0, 1fr) auto;
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* Never let the bottom dock starve the stage on a short window. */
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-inspector-size, 16rem), 45%);
+}
+.sceneWorkspace[data-inspector-dock='bottom'] .sceneFrame {
+  min-height: 0;
+}
 .scenePreviewCol {
-  flex: 1 1 auto;
+  grid-column: 1;
+  grid-row: 1;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+}
+.sceneWorkspace .sceneDrawer {
+  grid-column: 2;
+  grid-row: 1;
+}
+.sceneInspector {
+  grid-column: 3;
+  grid-row: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.9rem;
+  background: var(--color-white);
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] .sceneInspector {
+  grid-column: 1;
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] .scenePreviewCol {
+  grid-column: 2;
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] .sceneDrawer {
+  grid-column: 3;
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] .sceneInspector {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.sceneInspector[hidden] {
+  display: none;
+}
+.sceneInspectorHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--color-slate-200);
+}
+.sceneInspectorTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-slate-600);
+}
+.sceneInspectorDock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+.sceneDockBtn,
+.sceneInspectorClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--color-slate-500);
+  cursor: pointer;
+}
+.sceneDockBtn svg,
+.sceneInspectorClose svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.sceneDockBtn:hover,
+.sceneInspectorClose:hover {
+  background: var(--color-slate-100);
+  color: var(--color-slate-800);
+}
+.sceneDockBtn[aria-pressed='true'] {
+  background: var(--color-slate-100);
+  border-color: var(--color-slate-200);
+  color: var(--color-slate-900);
+}
+.sceneInspectorBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.7rem;
+}
+/* The tool panels are no longer floating dropdowns: they fill the sidebar. */
+.sceneInspector .sceneMenu {
+  position: static;
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.sceneInspectorResize {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.sceneWorkspace[data-inspector-dock='right'] .sceneInspectorResize {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.sceneWorkspace[data-inspector-dock='left'] .sceneInspectorResize {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.sceneWorkspace[data-inspector-dock='bottom'] .sceneInspectorResize {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: ns-resize;
+}
+@media (max-width: 639px) {
+  /* On a phone the tool sidebar becomes a bottom sheet above the library. */
+  .sceneWorkspace[data-inspector-open='true'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .sceneWorkspace[data-inspector-open='true'] .scenePreviewCol {
+    grid-column: 1;
+  }
+  .sceneInspector {
+    position: fixed;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 64%;
+    z-index: 90;
+    border: 0;
+    border-top: 1px solid var(--color-slate-200);
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: 0 -18px 40px -26px rgb(15 23 42 / 0.45);
+  }
+  .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] .sceneInspector {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .sceneInspectorResize {
+    display: none;
+  }
 }
 .sceneActionsBar {
   flex: none;

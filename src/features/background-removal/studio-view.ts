@@ -11,7 +11,7 @@ export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk', 'libr
  * a "Soon" badge. Removing an id here turns the feature back on without any
  * other change.
  */
-export const PREVIEW_ONLY_TABS: readonly StudioTab[] = ['scene', 'library', 'social'];
+export const PREVIEW_ONLY_TABS: readonly StudioTab[] = ['library', 'social'];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -111,8 +111,8 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
   if (tab === 'step') return true;
   if (tab === 'scene') {
-    // Scene stays navigable as a preview of the upcoming feature; every control
-    // inside is inert until the feature ships (see `tabContentLocked`).
+    // Scene stays navigable even before a cut-out exists: the tab opens on a
+    // disabled preview of the scene workspace (see `tabContentLocked`).
     return true;
   }
   if (tab === 'library' || tab === 'social') {
@@ -131,11 +131,12 @@ export function tabPreviewOnly(tab: StudioTab): boolean {
 }
 
 /**
- * True when the tab's content must be inert. The preview-only tabs (Scene,
- * Library, Social) never unlock until they ship.
+ * True when the tab's content must be inert. Scene unlocks once a cut-out
+ * exists; the preview-only tabs never unlock until they ship.
  */
-export function tabContentLocked(_state: StudioViewState, tab: StudioTab): boolean {
-  if (tab === 'scene' || tab === 'library' || tab === 'social') return true;
+export function tabContentLocked(state: StudioViewState, tab: StudioTab): boolean {
+  if (tab === 'scene') return !state.hasResult;
+  if (tab === 'library' || tab === 'social') return true;
   return false;
 }
 

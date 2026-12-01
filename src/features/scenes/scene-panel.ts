@@ -20,6 +20,7 @@ import {
 } from './catalog';
 import { SceneAssetCache } from './assets';
 import { composeScene, type SceneImage } from './compositor';
+import { createCanvasSurface, drawScene, type SceneDrawInput } from './scene-render';
 import { SCENE_SIZE_PRESETS, resolveOutputSize } from './placement';
 import {
   SCENE_EXPORT_FORMATS,
@@ -588,13 +589,17 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     root.dataset.open = String(open);
   }
 
-  function applyState(next: SceneEditorState, opts: { sync?: boolean; force?: boolean } = {}): void {
+  function applyState(
+    next: SceneEditorState,
+    opts: { sync?: boolean; force?: boolean; interactive?: boolean } = {},
+  ): void {
     if (next === state) return;
     state = next;
     updateRootData();
     if (opts.sync) syncControls();
     else updateStageMeta();
-    scheduleRender(opts.force === true);
+    if (opts.interactive) scheduleInteractiveRender();
+    else scheduleRender(opts.force === true);
   }
 
   // ——— Gallery ———
@@ -854,6 +859,75 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     }
   }
 
+  /**
+   * Draws the current frame synchronously on the main thread from already
+   * decoded sources. Dragging the product must never wait for a worker round
+   * trip or show the "Applying scene…" hint, so the drag path skips both.
+   */
+  function renderInteractiveFrame(): void {
+    if (disposed || !open) return;
+    const product = productSource;
+    if (!product) return;
+    const scene = currentScene();
+    const background = customBackground ?? assets.peek(scene.background);
+    if (!background) {
+      scheduleRender(true);
+      return;
+    }
+    const productImage: SceneImage =
+      previewProductBitmap && previewProductRevision === productRevision
+        ? previewProductBitmap
+        : product;
+    const size = previewSize();
+    const renderState = comparing
+      ? { ...state, effects: { ...state.effects, enabled: false } }
+      : state;
+    const key = sceneRenderKey(renderState, size.width, size.height, productRevision);
+    try {
+      canvas.width = size.width;
+      canvas.height = size.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not create a 2D canvas context');
+      const input: SceneDrawInput = {
+        width: size.width,
+        height: size.height,
+        product: productImage as CanvasImageSource,
+        productWidth: productImage.width,
+        productHeight: productImage.height,
+        background: background as CanvasImageSource,
+        backgroundWidth: background.width,
+        backgroundHeight: background.height,
+        placement: scene.placement,
+        adjustments: state.adjustments,
+        shadow: scene.shadow,
+        backdrop: state.backdrop,
+        transparent: false,
+        effects: renderState.effects,
+      };
+      drawScene(ctx, input, createCanvasSurface);
+      lastKey = key;
+      renderCount += 1;
+      root.dataset.renderMode = 'interactive';
+      root.dataset.renderMs = '0.0';
+      updateRootData();
+    } catch {
+      scheduleRender(true);
+    }
+  }
+
+  function scheduleInteractiveRender(): void {
+    if (!open || disposed) return;
+    // A worker render started before the drag would land with stale offsets;
+    // cancel it and hide any hint it raised.
+    renderToken += 1;
+    setLoading(false);
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      renderInteractiveFrame();
+    });
+  }
+
   function scheduleRender(force = false): void {
     if (!open || disposed) return;
     if (rafId) cancelAnimationFrame(rafId);
@@ -865,8 +939,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
 
   // ——— Drag to place ———
   // Dragging the product on the stage writes the same offsets as the sliders,
-  // so the two controls stay in sync and the preview re-renders through the
-  // normal (rAF-throttled) path.
+  // so the two controls stay in sync. Drag frames draw synchronously from the
+  // cached background and product, so the product follows the pointer instantly.
   let dragPointer: number | null = null;
   let dragStartX = 0;
   let dragStartY = 0;
@@ -899,6 +973,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     const dy = (event.clientY - dragStartY) / rect.height;
     applyState(updateAdjustments(state, { offsetX: dragBaseX + dx, offsetY: dragBaseY + dy }), {
       sync: true,
+      interactive: true,
     });
   });
   canvas.addEventListener('pointerup', endDrag);
@@ -980,25 +1055,46 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   }
 
   posXInput.addEventListener('input', () => {
-    applyState(updateAdjustments(state, { offsetX: Number(posXInput.value) / 100 }), { sync: true });
+    applyState(updateAdjustments(state, { offsetX: Number(posXInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
   });
   posYInput.addEventListener('input', () => {
-    applyState(updateAdjustments(state, { offsetY: Number(posYInput.value) / 100 }), { sync: true });
+    applyState(updateAdjustments(state, { offsetY: Number(posYInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
   });
   scaleInput.addEventListener('input', () => {
-    applyState(updateAdjustments(state, { scale: Number(scaleInput.value) / 100 }), { sync: true });
+    applyState(updateAdjustments(state, { scale: Number(scaleInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
   });
   shadowToggle.addEventListener('change', () => {
-    applyState(updateShadow(state, { enabled: shadowToggle.checked }), { sync: true });
+    applyState(updateShadow(state, { enabled: shadowToggle.checked }), {
+      sync: true,
+      interactive: true,
+    });
   });
   shadowOpacityInput.addEventListener('input', () => {
-    applyState(updateShadow(state, { opacity: Number(shadowOpacityInput.value) / 100 }), { sync: true });
+    applyState(updateShadow(state, { opacity: Number(shadowOpacityInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
   });
   shadowBlurInput.addEventListener('input', () => {
-    applyState(updateShadow(state, { blur: Number(shadowBlurInput.value) / 100 }), { sync: true });
+    applyState(updateShadow(state, { blur: Number(shadowBlurInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
   });
   shadowOffsetInput.addEventListener('input', () => {
-    applyState(updateShadow(state, { offset: Number(shadowOffsetInput.value) / 100 }), { sync: true });
+    applyState(updateShadow(state, { offset: Number(shadowOffsetInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
   });
   fitSelect.addEventListener('change', () => {
     applyState(updateAdjustments(state, { fit: fitSelect.value === 'contain' ? 'contain' : 'cover' }), { sync: true });

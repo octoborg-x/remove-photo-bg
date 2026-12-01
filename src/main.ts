@@ -331,6 +331,22 @@ const scenePanel = createScenePanel({
   log: (message) => log(message),
 });
 
+// On phones the export controls move into the stage actions bar so they stay
+// reachable while the library sheet is closed.
+const sceneActionsBarEl = document.querySelector<HTMLElement>('.sceneActionsBar');
+const sceneExportEl = document.getElementById('sceneExport');
+const sceneExportHome = sceneExportEl?.parentElement ?? null;
+const sceneExportMobile = window.matchMedia('(max-width: 639px)');
+
+function placeSceneExport(): void {
+  if (!sceneExportEl || !sceneExportHome || !sceneActionsBarEl) return;
+  const target = sceneExportMobile.matches ? sceneActionsBarEl : sceneExportHome;
+  if (sceneExportEl.parentElement !== target) target.appendChild(sceneExportEl);
+}
+
+placeSceneExport();
+sceneExportMobile.addEventListener('change', placeSceneExport);
+
 // The filename prompt lives inside the studio layer so it stays interactive
 // while the page behind the studio is inert.
 const promptFilename = createFilenamePrompt(studioEl);
@@ -639,6 +655,7 @@ function setStudioTab(tab: StudioTab, force = false): void {
 function setSceneDrawerOpen(next: boolean): void {
   sceneDrawerEl.hidden = !next;
   sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
+  if (sceneWorkspaceEl) sceneWorkspaceEl.dataset.libraryOpen = String(next);
 }
 
 // ——— Dockable scene tool sidebar ———
@@ -696,6 +713,48 @@ function applySceneInspectorPref(): void {
   }
 }
 
+// ——— Dockable scene library ———
+// The library docks on its own edge, so it can sit on the other side of the
+// stage from the tool sidebar and both can stay open at once.
+type SceneLibraryDock = 'left' | 'right' | 'bottom';
+
+const SCENE_LIBRARY_KEY = 'remove-bg:scene-library-dock';
+const sceneLibraryDockButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-scene-library-dock]'),
+);
+let sceneLibraryDock: SceneLibraryDock | null = null;
+
+function isSceneLibraryDock(value: unknown): value is SceneLibraryDock {
+  return value === 'left' || value === 'right' || value === 'bottom';
+}
+
+function getSceneLibraryDock(): SceneLibraryDock {
+  if (!sceneLibraryDock) {
+    sceneLibraryDock = loadPref<SceneLibraryDock>(SCENE_LIBRARY_KEY, isSceneLibraryDock) ?? 'right';
+  }
+  return sceneLibraryDock;
+}
+
+function applySceneLibraryDock(): void {
+  if (!sceneWorkspaceEl) return;
+  const dock = getSceneLibraryDock();
+  sceneWorkspaceEl.dataset.libraryDock = dock;
+  for (const button of sceneLibraryDockButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.sceneLibraryDock === dock));
+  }
+}
+
+for (const button of sceneLibraryDockButtons) {
+  button.addEventListener('click', () => {
+    const dock = button.dataset.sceneLibraryDock;
+    if (!isSceneLibraryDock(dock)) return;
+    sceneLibraryDock = dock;
+    applySceneLibraryDock();
+    savePref(SCENE_LIBRARY_KEY, dock);
+  });
+}
+applySceneLibraryDock();
+
 function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
   for (const key of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
     sceneMenuEls[key].hidden = key !== name;
@@ -706,9 +765,8 @@ function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
   sceneWorkspaceEl.dataset.inspectorOpen = String(name !== null);
   if (name) {
     if (sceneInspectorTitleEl) sceneInspectorTitleEl.textContent = SCENE_TOOL_TITLES[name];
-    // The tool sidebar and the scene library share the same side of the stage;
-    // showing both would squeeze the preview to nothing.
-    setSceneDrawerOpen(false);
+    // Only one panel per edge: keep the library when it sits on another side.
+    if (getSceneLibraryDock() === getSceneInspectorPref().dock) setSceneDrawerOpen(false);
     applySceneInspectorPref();
   }
 }
@@ -777,8 +835,9 @@ function setSceneMode(on: boolean): void {
 }
 
 sceneLibraryBtn?.addEventListener('click', () => {
-  closeSceneMenus();
-  setSceneDrawerOpen(sceneDrawerEl.hidden);
+  const opening = sceneDrawerEl.hidden;
+  if (opening && getSceneLibraryDock() === getSceneInspectorPref().dock) closeSceneMenus();
+  setSceneDrawerOpen(opening);
 });
 for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
   sceneMenuButtons[name]?.addEventListener('click', (event) => {

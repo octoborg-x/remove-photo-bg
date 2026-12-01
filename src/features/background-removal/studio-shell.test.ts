@@ -92,6 +92,23 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
   });
 
+  it('docks the scene library on any edge and lifts its export row on phones', () => {
+    // The library has its own left/right/bottom dock, independent of the tools.
+    expect(SCENE_PANEL).toMatch(
+      /data-scene-library-dock="left"[\s\S]*data-scene-library-dock="right"[\s\S]*data-scene-library-dock="bottom"/,
+    );
+    expect(MAIN).toMatch(/sceneWorkspaceEl\.dataset\.libraryDock = dock/);
+    expect(MAIN).toMatch(/applySceneLibraryDock\(\)/);
+    expect(MAIN).toMatch(/SCENE_LIBRARY_KEY = 'remove-bg:scene-library-dock'/);
+    expect(CSS).toMatch(/\[data-library-dock='left'\]/);
+    expect(CSS).toMatch(/\[data-library-dock='bottom'\]/);
+    // The two panels only close each other when they share an edge.
+    expect(MAIN).toMatch(/if \(getSceneLibraryDock\(\) === getSceneInspectorPref\(\)\.dock\) setSceneDrawerOpen\(false\)/);
+    // On a phone the export controls leave the sheet for the stage actions bar.
+    expect(MAIN).toMatch(/sceneExportMobile\.matches \? sceneActionsBarEl : sceneExportHome/);
+    expect(CSS).toMatch(/\.sceneActionsBar #sceneExport\s*\{/);
+  });
+
   it('offers manual and numeric crop and resize on the Photo result', () => {
     const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelBulk"'));
     expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);

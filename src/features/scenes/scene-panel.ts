@@ -108,6 +108,23 @@ function template(): string {
         <h4>Scenes</h4>
         <span class="sceneCatalogBadge">Free pack · 12</span>
       </div>
+      <div class="sceneDrawerDock" role="group" aria-label="Dock the scene library">
+        <button type="button" class="sceneDockBtn" data-scene-library-dock="left" aria-label="Dock the library at the left" title="Dock left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" />
+          </svg>
+        </button>
+        <button type="button" class="sceneDockBtn" data-scene-library-dock="right" aria-label="Dock the library at the right" title="Dock right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" />
+          </svg>
+        </button>
+        <button type="button" class="sceneDockBtn" data-scene-library-dock="bottom" aria-label="Dock the library at the bottom" title="Dock bottom">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 15h18" />
+          </svg>
+        </button>
+      </div>
       <button id="sceneDrawerClose" type="button" class="sceneDrawerClose" aria-label="Close the scene library" title="Close">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M18 6 6 18" /><path d="m6 6 12 12" />

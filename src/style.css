@@ -5010,42 +5010,24 @@ button {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-rows: minmax(0, 1fr);
-  gap: 0.85rem;
-}
-/* The tool sidebar is docked beside the stage by default and can be moved to
-   the left or the bottom; its size comes from the drag handle. */
-.sceneWorkspace[data-inspector-open='true'] {
-  grid-template-columns: minmax(0, 1fr) auto var(--scene-inspector-size, 20rem);
-}
-.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] {
-  grid-template-columns: var(--scene-inspector-size, 20rem) minmax(0, 1fr) auto;
-}
-.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
-  grid-template-columns: minmax(0, 1fr) auto;
-  /* Never let the bottom dock starve the stage on a short window. */
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-inspector-size, 16rem), 45%);
-}
-.sceneWorkspace[data-inspector-dock='bottom'] .sceneFrame {
-  min-height: 0;
+  grid-template-areas: "preview drawer inspector";
+  gap: 0;
 }
 .scenePreviewCol {
-  grid-column: 1;
-  grid-row: 1;
+  grid-area: preview;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0;
 }
 .sceneWorkspace .sceneDrawer {
-  grid-column: 2;
-  grid-row: 1;
+  grid-area: drawer;
 }
 .sceneInspector {
-  grid-column: 3;
-  grid-row: 1;
+  grid-area: inspector;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -5053,21 +5035,68 @@ button {
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--color-slate-200);
-  border-radius: 0.9rem;
+  border-radius: 0;
   background: var(--color-white);
 }
-.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] .sceneInspector {
-  grid-column: 1;
+/* The library docks on its own edge, independently of the tool sidebar, so the
+   two panels can sit on different sides and stay open together. */
+.sceneWorkspace[data-library-dock='left'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "drawer preview inspector";
 }
-.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] .scenePreviewCol {
-  grid-column: 2;
+.sceneWorkspace[data-inspector-dock='left'] {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "inspector preview drawer";
 }
-.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='left'] .sceneDrawer {
-  grid-column: 3;
+.sceneWorkspace[data-library-dock='left'][data-inspector-dock='left'] {
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas: "drawer inspector preview";
 }
-.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] .sceneInspector {
-  grid-column: 1 / -1;
-  grid-row: 2;
+.sceneWorkspace[data-library-open='true'][data-library-dock='bottom'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) min(20rem, 42%);
+  grid-template-areas: "preview inspector" "drawer drawer";
+}
+.sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-dock='left'] {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "inspector preview" "drawer drawer";
+}
+.sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-open='true'][data-inspector-dock='bottom'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) min(18rem, 36%) min(var(--scene-inspector-size, 16rem), 36%);
+  grid-template-areas: "preview" "drawer" "inspector";
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* Never let the bottom dock starve the stage on a short window. */
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-inspector-size, 16rem), 45%);
+  grid-template-areas: "preview drawer" "inspector inspector";
+}
+.sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'][data-library-dock='left'] {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "drawer preview" "inspector inspector";
+}
+.sceneWorkspace[data-inspector-dock='bottom'] .sceneFrame {
+  min-height: 0;
+}
+.sceneWorkspace[data-library-dock='bottom'] .sceneDrawer {
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  align-self: stretch;
+  border-radius: 0;
+}
+/* A bottom-docked library is full width: keep the export controls compact and
+   right-aligned instead of stretching the selects across the whole row. */
+.sceneWorkspace[data-library-dock='bottom'] .sceneExportBar {
+  justify-content: flex-end;
+}
+.sceneWorkspace[data-library-dock='bottom'] .sceneField {
+  flex: 0 1 10rem;
+}
+.sceneWorkspace[data-library-dock='bottom'] .sceneStatus {
+  text-align: right;
 }
 .sceneInspector[hidden] {
   display: none;
@@ -5173,14 +5202,14 @@ button {
   cursor: ns-resize;
 }
 @media (max-width: 639px) {
-  /* On a phone the tool sidebar becomes a bottom sheet above the library. */
-  .sceneWorkspace[data-inspector-open='true'] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+  /* On a phone both panels are fixed sheets, so the workspace is a single cell
+     and the dock preference only matters on larger screens. */
+  .sceneWorkspace {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: minmax(0, 1fr) !important;
+    grid-template-areas: "preview" !important;
   }
-  .sceneWorkspace[data-inspector-open='true'] .scenePreviewCol {
-    grid-column: 1;
-  }
+  /* The tool sidebar becomes a bottom sheet above the library. */
   .sceneInspector {
     position: fixed;
     top: auto;
@@ -5192,12 +5221,8 @@ button {
     z-index: 90;
     border: 0;
     border-top: 1px solid var(--color-slate-200);
-    border-radius: 1rem 1rem 0 0;
+    border-radius: 0;
     box-shadow: 0 -18px 40px -26px rgb(15 23 42 / 0.45);
-  }
-  .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] .sceneInspector {
-    grid-column: auto;
-    grid-row: auto;
   }
   .sceneInspectorResize {
     display: none;
@@ -6333,3 +6358,99 @@ button {
   .filenamePromptConfirm {
     border: 0;
   }
+
+/* ——— Flush studio shell ———
+   The studio is edge-to-edge with square corners: no gutter around the
+   workspace, no inset around the tab content and no rounded panels. */
+.studio-layer .studioBody {
+  padding: 0;
+}
+.studio-layer .studioGrid {
+  gap: 0;
+}
+.studio-layer .studioConsoleCol {
+  margin-inline: 0;
+}
+.studio-layer .studioTabBody {
+  padding: 0;
+}
+.studio-layer .studioWorkspace {
+  gap: 0;
+}
+.studio-layer .studioCard,
+.studio-layer .consoleCard {
+  border-radius: 0;
+}
+/* Square every studio surface and control. Spinners and the runtime status
+   dot are the only shapes that must stay round. */
+.studio-layer *:not(.studioSplashSpinner):not(.sceneSpinner):not(.aiModelPillDot) {
+  border-radius: 0 !important;
+}
+
+/* The library's dock buttons share the tool sidebar's button style. */
+.sceneDrawerDock {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  margin-left: auto;
+}
+.sceneDrawerTitle {
+  margin-right: auto;
+}
+.sceneDrawerHead {
+  flex-wrap: wrap;
+  row-gap: 0.3rem;
+}
+.sceneFrame .sceneStage {
+  padding: 0;
+}
+
+@media (max-width: 639px) {
+  /* On a phone the export controls leave the library sheet and sit in the
+     stage actions bar, right-aligned, so they stay reachable when it closes. */
+  .sceneActionsBar {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+  .sceneActionsBar #sceneExport {
+    margin-left: auto;
+    max-width: 100%;
+  }
+  .sceneActionsBar .sceneDrawerFoot {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0;
+    border-top: 0;
+    background: transparent;
+  }
+  .sceneActionsBar .sceneExportBar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.35rem;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .sceneActionsBar .sceneField {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .sceneActionsBar .sceneField > span {
+    display: none;
+  }
+  .sceneActionsBar .sceneSelect {
+    width: auto;
+    max-width: 9rem;
+    padding: 0.32rem 0.4rem;
+    font-size: 0.68rem;
+  }
+  .sceneActionsBar .sceneDownload {
+    width: auto;
+    padding: 0.4rem 0.65rem;
+    font-size: 0.68rem;
+  }
+  .sceneActionsBar .sceneStatus {
+    display: none;
+  }
+}

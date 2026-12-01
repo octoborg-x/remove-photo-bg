@@ -1721,6 +1721,10 @@ try {
       const scroll = document.querySelector('.sceneScroll');
       const dr = drawer.getBoundingClientRect();
       const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
+      const actions = document.querySelector('.sceneActionsBar');
+      const exportEl = document.getElementById('sceneExport');
+      const ar = actions.getBoundingClientRect();
+      const er = exportEl.getBoundingClientRect();
       return {
         inert: panel.inert === true,
         locked: panel.dataset.locked,
@@ -1732,9 +1736,11 @@ try {
         overflowX: getComputedStyle(gallery).overflowX,
         scrolls: scroll.scrollHeight > scroll.clientHeight,
         headPinned: document.querySelector('.sceneDrawerHead').getBoundingClientRect().top > dr.top,
-        uploadPinned:
-          document.querySelector('.sceneCustomUpload').getBoundingClientRect().bottom <
-          document.querySelector('.sceneDrawerFoot').getBoundingClientRect().top + 1,
+        uploadInside: drawer.contains(document.querySelector('.sceneCustomUpload')),
+        // On a phone the export row lives in the stage actions bar, not the sheet.
+        exportInActions: actions.contains(exportEl),
+        exportRight: Math.abs(er.right - ar.right) < 2,
+        exportVisible: er.height > 0 && er.width > 0,
       };
     });
     record(
@@ -1749,8 +1755,31 @@ try {
         sheet.overflowX === 'auto' &&
         sheet.scrolls &&
         sheet.headPinned &&
-        sheet.uploadPinned,
-      `locked ${sheet.locked} inert ${sheet.inert} rows ${sheet.rows}@${sheet.rowHeight}px horizontal ${sheet.horizontal} scroll ${sheet.scrolls}`,
+        sheet.uploadInside &&
+        sheet.exportInActions &&
+        sheet.exportRight &&
+        sheet.exportVisible,
+      `locked ${sheet.locked} inert ${sheet.inert} rows ${sheet.rows}@${sheet.rowHeight}px horizontal ${sheet.horizontal} scroll ${sheet.scrolls} exportInActions ${sheet.exportInActions} right ${sheet.exportRight}`,
+    );
+
+    // The phone export row must stay reachable with the library sheet closed.
+    await page.click('#sceneDrawerClose');
+    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === true, {
+      timeout: 5000,
+    });
+    const closedExport = await page.evaluate(() => {
+      const exportEl = document.getElementById('sceneExport');
+      const er = exportEl.getBoundingClientRect();
+      return {
+        drawerHidden: document.getElementById('sceneDrawer').hidden,
+        visible: er.height > 0 && er.width > 0,
+        inActions: document.querySelector('.sceneActionsBar').contains(exportEl),
+      };
+    });
+    record(
+      'closing the scene library keeps the phone export row on screen',
+      closedExport.drawerHidden && closedExport.visible && closedExport.inActions,
+      `drawerHidden ${closedExport.drawerHidden} visible ${closedExport.visible} inActions ${closedExport.inActions}`,
     );
 
     await page.setViewport({ width: 1280, height: 900 });

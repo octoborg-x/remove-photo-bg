@@ -47,16 +47,25 @@ cut-out exists the panel shows the lock note ("Process a photo first"), and the
 scene tools unlock with a result. There is no Scene action in the Photo result
 bar. Adding `scene` back to `PREVIEW_ONLY_TABS` turns the preview lock back on.
 The Scene
-tab owns a two-column workspace: the composite stage on the left and the scene
-library beside it. On phones the library is a bottom sheet pinned to the
+tab owns a workspace: the composite stage on the left and the scene library
+beside it. On phones the library is a bottom sheet pinned to the
 viewport bottom; only its items scroll (gallery + premium), while the title,
 close button, category filters, device-upload button and export footer stay
 fixed. The gallery is a horizontal strip of exactly two rows. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom
 and its edge handle resizes it (persisted as `remove-bg:scene-inspector`).
-Opening a tool yields the library's space, and `#sceneLibraryBtn` brings the
-gallery back. The sidebar and the synchronous drag renderer are wired and
+The library has its own dock buttons (`data-scene-library-dock`) and the same
+three edges, persisted as `remove-bg:scene-library-dock` and applied to
+`#sceneWorkspace[data-library-dock]`; the two panels only close each other when
+they share an edge, so the library can stay open beside the tool sidebar.
+`#sceneLibraryBtn` brings the gallery back. On phones the export row
+(`#sceneExport`, which carries `.sceneDrawerFoot`) is reparented into
+`.sceneActionsBar`, right-aligned under the tool icons, so format, size and
+download stay reachable while the library sheet is closed. The studio shell is
+flush and square-cornered: `.studioBody`/`.studioTabBody` carry no gutter and a
+studio-scoped `border-radius: 0` squares every surface (spinners exempt).
+The sidebar and the synchronous drag renderer are wired and
 interactive.
 `reduceStudio` no longer forces `tab: 'step'` on `preview`/`result` so a late
 refinement cannot yank the user out of Scenes. The `.sceneLoading` and

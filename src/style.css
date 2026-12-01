@@ -3160,54 +3160,46 @@
     justify-content: center;
     gap: 1.15rem;
   }
-  /* Concentric ring spinner with an orbiting arc and a scan-frame glyph. */
-  .procSpinner {
-    position: relative;
-    width: 6.5rem;
-    height: 6.5rem;
-    display: grid;
-    place-items: center;
-  }
-  .procSpinnerTrack {
-    position: absolute;
-    inset: 0;
-    border-radius: 9999px;
-    border: 2px solid rgb(148 163 184 / 0.22);
-  }
-  .procSpinnerArc {
-    position: absolute;
-    inset: 0;
-    border-radius: 9999px;
-    border: 3px solid transparent;
-    border-top-color: #818cf8;
-    border-right-color: #38bdf8;
-    animation: ringSpin 1s linear infinite;
-    filter: drop-shadow(0 0 6px rgb(129 140 248 / 0.6));
-  }
-  .procSpinnerIcon {
-    width: 2.4rem;
-    height: 2.4rem;
-    color: #c7d2fe;
-    animation: procGlyphPulse 2.2s ease-in-out infinite;
-  }
+  /* The status pill is the whole centrepiece now: a moving light sweeps
+     through the text instead of a spinner. */
   .procStatus {
     display: inline-flex;
     align-items: center;
-    gap: 0.55rem;
-    padding: 0.5rem 0.95rem;
+    gap: 0.65rem;
+    padding: 0.7rem 1.25rem;
     border-radius: 9999px;
     background: rgb(15 23 42 / 0.66);
     border: 1px solid rgb(255 255 255 / 0.14);
     backdrop-filter: blur(8px);
-    font-size: 0.75rem;
+    max-width: calc(100% - 2rem);
+    font-size: clamp(0.85rem, 2.4vw, 1.02rem);
     font-weight: 600;
+    letter-spacing: 0.01em;
     box-shadow: 0 12px 30px -12px rgb(0 0 0 / 0.6);
   }
   /* The wallpaper is dark in both themes, so this text is pinned to a light
      ink. A theme token (text-slate-100) would invert to near-black in dark mode
-     and vanish against the dark wallpaper. */
+     and vanish against the dark wallpaper. `color` stays the light fallback;
+     the gradient is painted through the glyphs via text-fill-color. */
   .procStatusText {
     color: #e2e8f0;
+    background-image: linear-gradient(
+      100deg,
+      #e2e8f0 0%,
+      #e2e8f0 28%,
+      #bae6fd 38%,
+      #7dd3fc 46%,
+      #a5b4fc 51%,
+      #c4b5fd 57%,
+      #e2e8f0 68%,
+      #e2e8f0 100%
+    );
+    background-size: 200% 100%;
+    background-position: 140% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: procTextSheen 3.6s ease-in-out infinite;
   }
   .procStatusDot {
     position: relative;
@@ -3867,9 +3859,12 @@
 }
 
 /* ——— Keyframes ——— */
-@keyframes ringSpin {
+@keyframes procTextSheen {
+  from {
+    background-position: 140% 0;
+  }
   to {
-    transform: rotate(360deg);
+    background-position: -40% 0;
   }
 }
 @keyframes workingText {
@@ -3990,10 +3985,6 @@
   0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(1); }
   50% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
 }
-@keyframes procGlyphPulse {
-  0%, 100% { opacity: 0.7; transform: scale(0.96); }
-  50% { opacity: 1; transform: scale(1.04); }
-}
 @keyframes procDotPing {
   0% { box-shadow: 0 0 0 0 rgb(34 211 238 / 0.6); }
   100% { box-shadow: 0 0 0 7px rgb(34 211 238 / 0); }
@@ -4012,8 +4003,7 @@
     transform: none;
   }
   .procGlow,
-  .procSpinnerArc,
-  .procSpinnerIcon,
+  .procStatusText,
   .procStatusDot,
   .heroTaglineTrack,
   .studioSplashTitle,
@@ -4022,6 +4012,11 @@
   }
   .studioSplash {
     transition: opacity 0.01s linear;
+  }
+  /* Without the sweep, paint the plain light ink instead of a frozen gradient. */
+  .procStatusText {
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
   }
   .consoleStatusText.working {
     animation: none;

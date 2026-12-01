@@ -297,7 +297,6 @@ const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
 const sceneLockedEl = document.getElementById('sceneLocked');
 const sceneLockedTextEl = document.getElementById('sceneLockedText');
 const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
-const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
 const sceneWorkspaceEl = document.getElementById('sceneWorkspace') as HTMLElement | null;
 const sceneInspectorEl = document.getElementById('sceneInspector') as HTMLElement | null;
@@ -558,7 +557,8 @@ function renderStudioView(): void {
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
-  // Scene unlocks with the cut-out; before that its workspace stays inert.
+  // Scene is preview-only: its layout stays visible but every control inside is
+  // inert and the tab carries the "Soon" badge.
   const sceneSoon = tabPreviewOnly('scene');
   if (sceneLockedEl) sceneLockedEl.hidden = sceneSoon ? false : studioView.hasResult;
   if (sceneLockedTextEl) {
@@ -598,7 +598,6 @@ function renderStudioView(): void {
   const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
   if (sceneActive !== sceneMode) {
     sceneMode = sceneActive;
-    sceneButton?.setAttribute('aria-pressed', String(sceneActive));
     sceneStageEl.hidden = !sceneActive;
     closeDownloadMenu();
     if (sceneActive) {
@@ -639,7 +638,6 @@ function setStudioTab(tab: StudioTab, force = false): void {
 // starts inference and never changes the cut-out's alpha.
 function setSceneDrawerOpen(next: boolean): void {
   sceneDrawerEl.hidden = !next;
-  sceneButton?.setAttribute('aria-expanded', String(next));
   sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
 }
 
@@ -778,11 +776,6 @@ function setSceneMode(on: boolean): void {
   }
 }
 
-sceneButton?.addEventListener('click', () => {
-  // The photo action opens the Scene tab, where the library and the scene
-  // controls live. The scene stays applied until "Remove scene" is chosen.
-  setSceneMode(true);
-});
 sceneLibraryBtn?.addEventListener('click', () => {
   closeSceneMenus();
   setSceneDrawerOpen(sceneDrawerEl.hidden);
@@ -1595,7 +1588,6 @@ function updateDownloadUi(): void {
     resizeButton.hidden = !canEditPhoto;
     resizeButton.disabled = !studioView.hasResult;
   }
-  if (sceneButton) sceneButton.hidden = !hasPhoto;
   if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
   if (!plainPhoto && !hasBulk) closeDownloadMenu();

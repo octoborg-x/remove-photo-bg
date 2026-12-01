@@ -41,24 +41,27 @@ is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
 `single-inference-worker` guard forbids a second `*.worker.ts`). Backgrounds are
 `public/scenes/free/<id>.webp` (1600 × 1200) with 480 × 360 thumbnails; see
 `docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
-`#tabScene`/`#panelScene`, enabled only when a result exists; `reduceStudio` no
-longer forces `tab: 'step'` on `preview`/`result` so a late refinement cannot
-yank the user out of Scenes. The Scene tab owns a two-column workspace: the
-composite stage on the left and the scene library beside it. On phones the
-library is a bottom sheet pinned to the viewport bottom; only its items scroll
-(gallery + premium), while the title, close button, category filters,
-device-upload button and export footer stay fixed. The gallery is a horizontal
-strip of exactly two rows. The adjust/shadow/background/effects icons open their
-panel in `#sceneInspector`, a tool sidebar docked right by default; its dock
-buttons move it left/right/bottom and its edge handle resizes it (persisted as
-`remove-bg:scene-inspector`). Opening a tool yields the library's space, and
-`#sceneLibraryBtn` brings the gallery back. Product drags draw synchronously
-from the cached background and preview bitmap, so the product follows the
-pointer without a worker round-trip or the loading hint. `#sceneButton` in the
-Photo actions only opens the tab; `#sceneClear` returns to Photo. The
-`.sceneLoading` and `.sceneEmpty` labels are `pointer-events: none`, so a drag
-survives a compositing round-trip. Browser coverage lives in Scenario 1b of
-`scripts/run-browser-tests.mjs` (173 checks).
+`#tabScene`/`#panelScene`, now a **preview-only** tab: it is navigable so the
+layout can be inspected, but `PREVIEW_ONLY_TABS` includes `scene`, so the panel is
+`inert`/`data-locked`, its title carries the "Soon" badge, and the lock note
+says scenes are coming soon. There is no Scene action in the Photo result bar.
+Remove `scene` from `PREVIEW_ONLY_TABS` to turn the feature back on. The Scene
+tab owns a two-column workspace: the composite stage on the left and the scene
+library beside it. On phones the library is a bottom sheet pinned to the
+viewport bottom; only its items scroll (gallery + premium), while the title,
+close button, category filters, device-upload button and export footer stay
+fixed. The gallery is a horizontal strip of exactly two rows. The
+adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
+tool sidebar docked right by default; its dock buttons move it left/right/bottom
+and its edge handle resizes it (persisted as `remove-bg:scene-inspector`).
+Opening a tool yields the library's space, and `#sceneLibraryBtn` brings the
+gallery back. The sidebar and the synchronous drag renderer stay wired for when
+the feature ships, but the whole panel is inert while preview-only.
+`reduceStudio` no longer forces `tab: 'step'` on `preview`/`result` so a late
+refinement cannot yank the user out of Scenes. The `.sceneLoading` and
+`.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
+compositing round-trip. Browser coverage lives in Scenario 1b of
+`scripts/run-browser-tests.mjs`.
 
 Photography effects extend that same pipeline, never a second editor:
 `src/features/scenes/effects/` holds the typed state/presets/reducers

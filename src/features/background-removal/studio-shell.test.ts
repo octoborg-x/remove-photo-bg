@@ -14,17 +14,21 @@ const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
     // The maps must cover the full tab set, or a tab click would throw.
-    for (const id of ['tabStep', 'tabBulk']) {
+    for (const id of ['tabStep', 'tabScene', 'tabBulk', 'tabLibrary', 'tabSocial']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    for (const id of ['panelStep', 'panelBulk']) {
+    for (const id of ['panelStep', 'panelScene', 'panelBulk', 'panelLibrary', 'panelSocial']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    expect(HTML).not.toContain('id="tabLibrary"');
-    expect(HTML).not.toContain('id="panelLibrary"');
     expect(MAIN).toMatch(/step:\s*document\.getElementById\('tabStep'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('tabBulk'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('panelBulk'\)/);
+    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('tabScene'\)/);
+    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('panelScene'\)/);
+    expect(MAIN).toMatch(/library:\s*document\.getElementById\('tabLibrary'\)/);
+    expect(MAIN).toMatch(/library:\s*document\.getElementById\('panelLibrary'\)/);
+    expect(MAIN).toMatch(/social:\s*document\.getElementById\('tabSocial'\)/);
+    expect(MAIN).toMatch(/social:\s*document\.getElementById\('panelSocial'\)/);
   });
 
   it('keeps one step tab whose title is always Photo', () => {
@@ -51,6 +55,48 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
     expect(MAIN).not.toMatch(/sidebarToggleBtn\.hidden = false/);
+  });
+
+  it('keeps Smart Scenes in its own tab beside the Photo result', () => {
+    // The scene stage, library, tools and dropdowns live in #panelScene, not
+    // overlaid on the Photo frame. The Photo action is only a launcher.
+    const scenePanel = HTML.slice(
+      HTML.indexOf('id="panelScene"'),
+      HTML.indexOf('id="retouchPanel"'),
+    );
+    for (const id of ['sceneFrame', 'sceneStage', 'sceneDrawer', 'sceneTools', 'sceneLibraryBtn']) {
+      expect(scenePanel).toContain(`id="${id}"`);
+    }
+    expect(scenePanel).toMatch(/id="sceneAdjustBtn"[\s\S]*id="sceneShadowBtn"[\s\S]*id="sceneBgBtn"/);
+    // The stage was moved out of the Photo frame.
+    const outputFrame = HTML.slice(HTML.indexOf('id="outputFrame"'), HTML.indexOf('id="panelBulk"'));
+    expect(outputFrame).not.toContain('id="sceneStage"');
+    // Leaving the tab returns to Photo, and the tab waits for a result.
+    expect(MAIN).toMatch(/const sceneActive = studioView\.tab === 'scene' && studioView\.hasResult/);
+    expect(MAIN).toMatch(/sceneStageEl\.hidden = !sceneActive/);
+    expect(MAIN).toMatch(/else if \(studioView\.tab === 'scene'\) \{\s*setStudioTab\('step', true\)/);
+    // The loading hint is a label, never a hit target, so dragging survives a
+    // compositing round-trip.
+    expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
+  });
+
+  it('offers manual and numeric crop and resize on the Photo result', () => {
+    const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelBulk"'));
+    expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
+    expect(HTML).toContain('id="imageEditOverlay"');
+    for (const id of ['imageEditCropBox', 'imageEditResizeHandle', 'imageEditX', 'imageEditY',
+      'imageEditW', 'imageEditH', 'imageEditWidth', 'imageEditHeight', 'imageEditScale',
+      'imageEditLockAspect', 'imageEditApply']) {
+      expect(HTML).not.toContain(`id="${id}"`); // built by the dialog component
+    }
+    expect(MAIN).toMatch(/createImageEditorDialog\(/);
+    expect(MAIN).toMatch(/function applyCropEdit\(/);
+    expect(MAIN).toMatch(/function applyResizeEdit\(/);
+    expect(MAIN).toMatch(/cropCanvas\(source, rect\)/);
+    expect(MAIN).toMatch(/resizeCanvas\(source, size\.width, size\.height\)/);
+    expect(MAIN).toMatch(/lastResultAlpha = alphaBytesFromCanvas\(canvas\)/);
+    expect(CSS).toMatch(/\.imageEditCropBox\s*\{/);
+    expect(CSS).toMatch(/\.imageEditHandle\[data-handle='se'\]\s*\{/);
   });
 
   it('hides the sidebar entirely when it is collapsed', () => {
@@ -378,18 +424,21 @@ describe('studio UI refinements', () => {
     expect(head).not.toMatch(/>0 \/ 5</);
     expect(head).toContain('0 / 0');
     expect(MAIN).toMatch(/bulkSelectionCountEl\.textContent = `\$\{checked\} \/ \$\{total\}`/);
-    // The old paragraph placeholder is replaced by the photo-tab figure, with a
-    // multi-photo icon, that also opens the picker.
-    const empty = HTML.slice(HTML.indexOf('id="bulkEmpty"'), HTML.indexOf('id="retouchPanel"'));
+    // The old paragraph placeholder is replaced by a 5 × 5 slot grid; the first
+    // slot is the add-images button and carries a multi-plus glyph.
+    const empty = HTML.slice(HTML.indexOf('id="bulkEmpty"'), HTML.indexOf('id="panelScene"'));
     expect(empty).toContain('class="emptyState"');
+    expect(empty).toContain('class="bulkSlotGrid"');
     expect(empty).toContain('id="bulkEmptyPick"');
-    expect(empty).toContain('class="emptyStateFigure"');
-    // A multi-photo glyph with a caption underneath marks the placeholder as an
-    // add-images input; the plus badge is gone.
-    expect(empty).toContain('class="emptyStateGlyph"');
-    expect(empty).not.toContain('class="emptyStatePlus"');
-    expect(empty).toMatch(/class="emptyStateText">Add 5 by 5 images</);
-    expect(empty).not.toMatch(/Pick up to five photos/);
+    expect(empty).toContain('class="bulkSlot bulkSlot--add"');
+    expect(empty).toContain('class="bulkSlotGlyph"');
+    // 25 slots in total (the add button + 24 decorative cells).
+    expect((empty.match(/class="bulkSlot"/g) ?? []).length).toBe(24);
+    expect(empty).not.toContain('emptyStateText');
+    expect(empty).not.toContain('Add 5 by 5 images');
+    // The toolbar add icon is the multi-plus glyph too.
+    expect(head).not.toMatch(/<path d="M12 5v14M5 12h14" \/>/);
+    expect(head).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
     // The explanatory paragraph placeholder is gone; only the image placeholder remains.
     expect(HTML).not.toContain('bulkDefaultsHint');
     expect(HTML).not.toMatch(/Bulk always runs with the default engine settings/);
@@ -448,5 +497,55 @@ describe('floating notifications', () => {
     expect(MAIN).toMatch(/function requestDownloadConfirmation\(\): Promise<boolean>/);
     // A dismissed prompt cancels the run instead of leaving it waiting forever.
     expect(MAIN).toMatch(/if \(!canDownload\)\s*\{/);
+  });
+});
+
+describe('result toolbar, compare, and quality report', () => {
+  it('puts compare and retouch beside choose-another-photo, without a Compare label', () => {
+    expect(HTML).toMatch(
+      /class="resultActions"[\s\S]*?id="newPhotoBtn"[\s\S]*?id="resultCompareToggle"[\s\S]*?id="resultEditToggle"/,
+    );
+    expect(HTML).not.toMatch(/<span>Compare<\/span>/);
+    // The old floating corner buttons are gone.
+    expect(CSS).not.toMatch(/\.resultCompareToggle\s*\{[^}]*position:\s*absolute/s);
+    expect(CSS).not.toMatch(/\.resultEditToggle\s*\{[^}]*position:\s*absolute/s);
+  });
+
+  it('drops the horizontal slider in the result editor', () => {
+    expect(CSS).toMatch(/\.resultCompare \.compareRange\s*\{[^}]*clip-path:\s*inset\(50%\)/s);
+  });
+
+  it('strengthens the divider and fades the grip when the pointer leaves', () => {
+    expect(CSS).toMatch(/\.resultCompare \.compareGrip\s*\{[^}]*opacity:\s*0/s);
+    expect(CSS).toMatch(/\.resultCompare\[data-hover='true'\] \.compareGrip\s*\{[^}]*opacity:\s*1/s);
+    expect(CSS).toMatch(/\.resultCompare\[data-hover='true'\] \.compareDivider\s*\{[^}]*opacity:\s*0\.72/s);
+    expect(readFileSync(resolve(ROOT, 'src/features/compare-slider.ts'), 'utf8')).toMatch(
+      /pointerleave[\s\S]*?dataset\.hover = 'false'/,
+    );
+  });
+
+  it('fades the Photo view when a bulk image is opened', () => {
+    expect(MAIN).toMatch(/function replayStepFade\(/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file\);\s*replayStepFade\(\)/);
+    expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
+  });
+
+  it('fades every appearing button and respects reduced motion', () => {
+    expect(CSS).toMatch(/button\s*\{\s*animation:\s*buttonFadeIn/s);
+    expect(CSS).toMatch(/prefers-reduced-motion[\s\S]*?button,[\s\S]*?animation:\s*none/s);
+  });
+
+  it('shows the runtime chip the provider the user just picked', () => {
+    // Both the manual selector and Reset must clear the old reported provider.
+    expect(MAIN).toMatch(/selectedProvider = providerToggle\.value;[\s\S]*?actualProvider = 'none';/);
+    expect(MAIN).toMatch(/selectedProvider = defaultProvider;[\s\S]*?actualProvider = 'none';/);
+  });
+
+  it('keeps the report trigger in the Console heading and opens it as a modal', () => {
+    expect(HTML).toMatch(/id="privacyToggle"[\s\S]*?id="reportProblemBtn"/);
+    expect(HTML).toMatch(/id="qualityReportModal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+    expect(HTML).not.toMatch(/class="qualityReport"/);
+    expect(CSS).toMatch(/\.reportModal\s*\{[^}]*position:\s*fixed/s);
+    expect(CSS).toMatch(/\.qualityReportForm\s*\{[^}]*overflow-y:\s*auto/s);
   });
 });

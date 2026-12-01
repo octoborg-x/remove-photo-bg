@@ -80,6 +80,14 @@ import {
 } from './features/background-removal/export-image';
 import { createZipBlob, dataUrlToBytes } from './features/background-removal/zip';
 import {
+  initialSession,
+  reduceSession,
+  summarizeLibrary,
+  formatBytes,
+  type SessionEntry,
+  type SessionState,
+} from './features/background-removal/session-library';
+import {
   validateFileTypeAndSize,
   validateDimensions,
   DEFAULT_UPLOAD_LIMITS,
@@ -155,8 +163,10 @@ import {
   stepPhase,
   stepTitle,
   STUDIO_TABS,
+  tabContentLocked,
   tabEnabled,
   tabHasEngineControls,
+  tabPreviewOnly,
   type StudioTab,
 } from './features/background-removal/studio-view';
 import {
@@ -186,6 +196,21 @@ import type {
   ModelManifestEntry,
   WorkerProgressMessage,
 } from './features/background-removal/types';
+import { createScenePanel } from './features/scenes/scene-panel';
+import { createSocialPanel } from './features/social/social-panel';
+import { createFilenamePrompt } from './features/background-removal/filename-prompt';
+import { createImageEditorDialog } from './features/background-removal/image-editor-dialog';
+import {
+  alphaBytesFromCanvas,
+  canvasFromImageData,
+  cropCanvas,
+  cropImageData,
+  previewCanvas,
+  resizeCanvas,
+  resizeImageData,
+  type CropRect,
+  type Size,
+} from './features/background-removal/image-edit';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
@@ -228,12 +253,84 @@ const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
+  scene: document.getElementById('tabScene')! as HTMLButtonElement,
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
+  library: document.getElementById('tabLibrary')! as HTMLButtonElement,
+  social: document.getElementById('tabSocial')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
+  scene: document.getElementById('panelScene')!,
   bulk: document.getElementById('panelBulk')!,
+  library: document.getElementById('panelLibrary')!,
+  social: document.getElementById('panelSocial')!,
 };
+
+// Session library controls. The kebab menu lives in the tab row, so it only
+// shows while the Library tab is open.
+const libraryGridEl = document.getElementById('libraryGrid');
+const libraryEmptyEl = document.getElementById('libraryEmpty');
+const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
+const libraryPanelEl = document.querySelector<HTMLElement>('#panelLibrary .libraryPanel');
+const libraryClearBtn = document.getElementById('libraryClear') as HTMLButtonElement | null;
+const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
+const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
+const libraryMenuEl = document.getElementById('libraryMenu');
+const librarySaveToggleEl = document.getElementById('librarySaveToggle') as HTMLButtonElement | null;
+const librarySaveStateEl = document.getElementById('librarySaveState');
+const libraryStatUsedEl = document.getElementById('libraryStatUsed');
+const libraryStatLeftEl = document.getElementById('libraryStatLeft');
+const libraryStatTotalEl = document.getElementById('libraryStatTotal');
+const libraryFilterInput = document.getElementById('libraryFilter') as HTMLInputElement | null;
+const librarySelectAllEl = document.getElementById('librarySelectAll') as HTMLInputElement | null;
+const libraryExportSelectedBtn = document.getElementById('libraryExportSelected') as HTMLButtonElement | null;
+
+// Smart Scenes owns the Scene tab: the preview canvas paints the stage, the
+// library sits beside it, and the adjust/shadow/background controls are dropdown
+// menus in the stage actions. The panel reads `lastResultCanvas` lazily
+// (declared below), so creating it here never touches the cut-out before a
+// result exists.
+const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
+const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
+const sceneLockedEl = document.getElementById('sceneLocked');
+const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
+const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
+const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
+const sceneMenuEls = {
+  adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
+  shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
+  background: document.getElementById('sceneMenuBg')! as HTMLElement,
+  effects: document.getElementById('sceneMenuEffects')! as HTMLElement,
+};
+const sceneMenuButtons = {
+  adjust: document.getElementById('sceneAdjustBtn') as HTMLButtonElement | null,
+  shadow: document.getElementById('sceneShadowBtn') as HTMLButtonElement | null,
+  background: document.getElementById('sceneBgBtn') as HTMLButtonElement | null,
+  effects: document.getElementById('sceneEffectsBtn') as HTMLButtonElement | null,
+};
+
+let sceneMode = false;
+
+const scenePanel = createScenePanel({
+  root: document.getElementById('sceneEditor')!,
+  foot: document.getElementById('sceneExport')!,
+  stage: sceneStageEl,
+  menus: sceneMenuEls,
+  getProduct: () => lastResultCanvas,
+  onCloseDrawer: () => setSceneDrawerOpen(false),
+  onExit: () => setSceneMode(false),
+  log: (message) => log(message),
+});
+
+// The filename prompt lives inside the studio layer so it stays interactive
+// while the page behind the studio is inert.
+const promptFilename = createFilenamePrompt(studioEl);
+const socialPanel = createSocialPanel({
+  root: document.getElementById('socialPanel')!,
+  getProduct: () => lastResultCanvas,
+  promptFilename: (defaultName) => promptFilename({ defaultName }),
+  log: (message) => log(message),
+});
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
 const stepProcessingEl = document.getElementById('stepProcessing')!;
@@ -262,9 +359,14 @@ const sidebarResizeEl = document.getElementById('sidebarResize');
 const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
 // Manual retouch layer (Result tab only): an overlay edit button on the image
-// and a compact panel below the result.
+// and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
+const cropButton = document.getElementById('cropButton') as HTMLButtonElement | null;
+const resizeButton = document.getElementById('resizeButton') as HTMLButtonElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
+const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
+const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
+const studioTabBodyEl = document.querySelector<HTMLElement>('.studioTabBody');
 const retouchToolButtons: Record<BrushTool, HTMLButtonElement | null> = {
   restore: document.getElementById('retouchRestore') as HTMLButtonElement | null,
   erase: document.getElementById('retouchErase') as HTMLButtonElement | null,
@@ -342,6 +444,17 @@ let lastResultAlpha: Uint8ClampedArray | null = null;
 let retouchSession: RetouchSession | null = null;
 let retouchModeOpen = false;
 let retouchOverlay: HTMLCanvasElement | null = null;
+// Floating toolbar position (viewport pixels). Kept across sessions so the bar
+// reopens where the user left it; clamped to the editor on every open/drag.
+let retouchPanelPos: { left: number; top: number } | null = null;
+let retouchDrag: {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  left: number;
+  top: number;
+} | null = null;
+let retouchClampFrame = 0;
 const RETOUCH_DEFAULT_SIZE = 48;
 const RETOUCH_DEFAULT_FEATHER = 40; // percent
 // Read by updateRetouchUi() during the first render, so declared here too.
@@ -360,6 +473,39 @@ let bulkBatchRunning = false;
 // While a batch owns the engine its progress stays visible; clicking another tab
 // releases this pin so the user is never yanked back.
 let bulkTabPinned = false;
+
+// ——— Session library ———
+// The images processed during this browser session. Pure state lives in
+// session-library.ts; the blobs (for re-opening an entry) and the display name
+// are kept here, on the main thread. Nothing is persisted.
+let session: SessionState = initialSession();
+const libraryBlobs = new Map<number, Blob>();
+// The full-resolution PNG cut-out for every completed library version, kept so
+// a version can be re-opened, re-composited on another background and
+// downloaded without running inference again.
+const libraryResultBlobs = new Map<number, Blob>();
+// The library entry the current run's result belongs to. A preview and its
+// refined final update the same entry; a fresh re-process adds a new version.
+let currentRunStoredEntryId: number | null = null;
+// The library entry for the photo currently loaded in the step editor. A photo
+// loaded while saving is off has none, so turning saving back on mid-run cannot
+// attach its result to an older entry.
+let currentPhotoLibraryId: number | null = null;
+// Set when re-opening an unprocessed library entry, so its re-run fills that
+// entry instead of creating a duplicate.
+let pendingLibraryEntryId: number | null = null;
+// Guards against a slow PNG encode from an older run landing after a newer run
+// has started (the queue is serial, the token is the run identity).
+let libraryRunToken = 0;
+// When off, new cut-outs are neither added to the library nor written into it.
+// The preference is kept so a user who turned saving off is not re-enrolled by a
+// reload (the library itself is still session-only and cleared on reload).
+const LS_LIBRARY_SAVE = 'remove-bg:library-save';
+let librarySavingEnabled =
+  loadPref<boolean>(LS_LIBRARY_SAVE, (v): v is boolean => typeof v === 'boolean') ?? true;
+// Library view state: the name filter and the entries ticked for export.
+let libraryFilterQuery = '';
+const libraryChecked = new Set<number>();
 
 let currentImageName = 'Photo';
 
@@ -380,12 +526,29 @@ limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
 function renderStudioView(): void {
   for (const tab of STUDIO_TABS) {
     const selected = studioView.tab === tab;
+    const locked = tabContentLocked(studioView, tab);
     tabButtons[tab].setAttribute('aria-selected', String(selected));
     tabButtons[tab].disabled = !tabEnabled(studioView, tab) && !selected;
+    tabButtons[tab].classList.toggle('editorTab--locked', locked);
+    tabButtons[tab].classList.toggle('editorTab--soon', tabPreviewOnly(tab));
     tabPanels[tab].hidden = !selected;
+    tabPanels[tab].inert = locked;
+    tabPanels[tab].dataset.locked = String(locked);
+    tabPanels[tab].setAttribute('aria-disabled', String(locked));
   }
   const phase = stepPhase(studioView);
+  // Library saving and storage details live in the Library tab's kebab menu,
+  // which shares the tab row and only shows while that tab is open. The
+  // preview-only Library tab keeps the menu closed.
+  if (libraryMenuWrapEl) {
+    libraryMenuWrapEl.hidden = studioView.tab !== 'library' || tabPreviewOnly('library');
+  }
+  if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
+  // Scene is navigable before a cut-out, but the workspace stays locked and the
+  // title keeps its disabled colour until a result exists.
+  if (sceneLockedEl) sceneLockedEl.hidden = studioView.hasResult;
+  if (libraryPanelEl) libraryPanelEl.dataset.soon = String(tabPreviewOnly('library'));
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -411,6 +574,27 @@ function renderStudioView(): void {
   }
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
+  // The Scene tab composites the current cut-out. Opening it and a new result
+  // both refresh the product the composite is built from.
+  const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
+  if (sceneActive !== sceneMode) {
+    sceneMode = sceneActive;
+    sceneButton?.setAttribute('aria-pressed', String(sceneActive));
+    sceneStageEl.hidden = !sceneActive;
+    closeDownloadMenu();
+    if (sceneActive) {
+      setSceneDrawerOpen(true);
+      scenePanel.open();
+    } else {
+      scenePanel.close();
+      setSceneDrawerOpen(false);
+      closeSceneMenus();
+    }
+  } else if (sceneActive) {
+    scenePanel.refreshProduct();
+  }
+  if (studioView.tab === 'library') renderLibrary();
+  if (studioView.tab === 'social') socialPanel.refreshSource();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
@@ -428,6 +612,78 @@ function setStudioTab(tab: StudioTab, force = false): void {
   renderStudioView();
   if (tab === 'bulk') renderBulk();
 }
+
+// ——— Smart Scenes mode ———
+// Scene mode composites the existing cut-out inside the Photo view: the library
+// is a drawer over the stage, the preview paints into the photo frame, and the
+// adjust/shadow/background dropdowns sit where the photo actions are. It never
+// starts inference and never changes the cut-out's alpha.
+function setSceneDrawerOpen(next: boolean): void {
+  sceneDrawerEl.hidden = !next;
+  sceneButton?.setAttribute('aria-expanded', String(next));
+  sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
+}
+
+function closeSceneMenus(): void {
+  for (const name of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
+    const el = sceneMenuEls[name];
+    if (el.hidden) continue;
+    el.hidden = true;
+    sceneMenuButtons[name]?.setAttribute('aria-expanded', 'false');
+  }
+}
+
+function positionSceneMenu(el: HTMLElement, trigger: HTMLElement): void {
+  el.hidden = false;
+  const rect = trigger.getBoundingClientRect();
+  const menu = el.getBoundingClientRect();
+  const top = Math.max(8, Math.min(window.innerHeight - menu.height - 8, rect.bottom + 8));
+  const left = Math.max(8, Math.min(window.innerWidth - menu.width - 8, rect.right - menu.width));
+  el.style.top = `${top}px`;
+  el.style.left = `${left}px`;
+}
+
+function toggleSceneMenu(name: keyof typeof sceneMenuEls): void {
+  const el = sceneMenuEls[name];
+  const trigger = sceneMenuButtons[name];
+  const wasOpen = !el.hidden;
+  closeSceneMenus();
+  if (wasOpen || !trigger) return;
+  positionSceneMenu(el, trigger);
+  trigger.setAttribute('aria-expanded', 'true');
+}
+
+function setSceneMode(on: boolean): void {
+  if (on) {
+    if (!lastResultCanvas) return;
+    if (studioView.tab !== 'scene') setStudioTab('scene', true);
+    setSceneDrawerOpen(true);
+  } else if (studioView.tab === 'scene') {
+    setStudioTab('step', true);
+  }
+}
+
+sceneButton?.addEventListener('click', () => {
+  // The photo action opens the Scene tab, where the library and the scene
+  // controls live. The scene stays applied until "Remove scene" is chosen.
+  setSceneMode(true);
+});
+sceneLibraryBtn?.addEventListener('click', () => {
+  setSceneDrawerOpen(sceneDrawerEl.hidden);
+});
+for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
+  sceneMenuButtons[name]?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleSceneMenu(name);
+  });
+}
+document.addEventListener('pointerdown', (event) => {
+  const target = event.target as Node;
+  if (Object.values(sceneMenuEls).some((el) => !el.hidden && el.contains(target))) return;
+  if (Object.values(sceneMenuButtons).some((btn) => btn?.contains(target))) return;
+  closeSceneMenus();
+});
+window.addEventListener('resize', closeSceneMenus);
 
 // The re-process button's visibility depends on the studio's running/result
 // state, so it is refreshed alongside every view transition (the helper itself
@@ -523,6 +779,7 @@ function openStudio(): void {
   studioEl.classList.add('is-open');
   studioEl.setAttribute('aria-hidden', 'false');
   document.body.classList.add('studio-open');
+  document.documentElement.classList.add('studio-open');
   setBackgroundInert(true);
   studioEl.scrollTop = 0;
   renderStudioView();
@@ -539,6 +796,7 @@ function closeStudio(): void {
   studioEl.classList.remove('is-open');
   studioEl.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('studio-open');
+  document.documentElement.classList.remove('studio-open');
   setBackgroundInert(false);
   hideStudioSplash();
   studioLaunchBtn.focus();
@@ -678,12 +936,29 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const cmdDialog = document.getElementById('cmdPalette');
   if (cmdDialog && !cmdDialog.hidden) return;
+  // The quality-report modal closes itself and must not also close the studio.
+  const reportDialog = document.getElementById('qualityReportModal');
+  if (reportDialog && !reportDialog.hidden) return;
+  // The filename prompt closes itself and must not also close the studio.
+  const filenamePrompts = document.querySelectorAll<HTMLElement>('.filenamePrompt');
+  if (Array.from(filenamePrompts).some((el) => !el.hidden)) return;
+  // Same for the crop/resize dialog.
+  const imageEditor = document.getElementById('imageEditOverlay');
+  if (imageEditor && !imageEditor.hidden) return;
   // The download menu owns Escape while it is open; its handler closes only the
   // menu, not the whole studio.
   if (!downloadMenuEl.hidden) return;
+  // Same for the background colour picker: it closes itself on Escape.
+  const colorPickerPopover = document.getElementById('colorPickerPopover');
+  if (colorPickerPopover && !colorPickerPopover.hidden) return;
   // The brush-settings popover owns Escape the same way while it is open.
   if (retouchBrushPopoverEl && !retouchBrushPopoverEl.hidden) {
     setBrushPopoverOpen(false);
+    return;
+  }
+  // A scene dropdown closes itself before Escape can close the studio.
+  if (Object.values(sceneMenuEls).some((el) => !el.hidden)) {
+    closeSceneMenus();
     return;
   }
   if (menuPanelEl.classList.contains('is-open')) closeMenu();
@@ -980,6 +1255,8 @@ function clearOutput(): void {
   downloadImageBtn.removeAttribute('href');
   lastResultCanvas = null;
   lastPreviewCanvas = null;
+  lastResultImageData = null;
+  resultCompareBeforeUrl = null;
   lastResultAlpha = null;
   setResultCompare(false);
   if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = true;
@@ -998,6 +1275,12 @@ let resultRevision = 0;
 // background or format never re-encodes a full-resolution PNG just to repaint
 // the display. Rebuilt whenever a new result is composited.
 let lastPreviewCanvas: HTMLCanvasElement | null = null;
+// Source pixels behind the current result, kept so a crop or resize can rebuild
+// the compare "before" image at the exact same geometry.
+let lastResultImageData: ImageData | null = null;
+// Cropped/resized original for the compare slider; null falls back to the
+// selected photo's object URL.
+let resultCompareBeforeUrl: string | null = null;
 // The before/after slider in the Result editor, reused across background changes.
 // (`resultCompareFigure`/`resultCompareOn` are declared before the first render.)
 let exportFormat: ExportFormat = initExportFormat();
@@ -1164,12 +1447,28 @@ function refreshExportActions(): void {
 // step result, or a Bulk batch with at least one cut-out.
 function updateDownloadUi(): void {
   const hasPhoto = studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen;
+  // While a scene is applied the photo shows the composite, so the plain
+  // cut-out export and colour controls step aside for the scene tools.
+  const plainPhoto = hasPhoto && !sceneMode;
   const hasBulk = studioView.tab === 'bulk' && bulkDoneCount(bulkState) > 0;
-  if (downloadMenuBtn) downloadMenuBtn.hidden = !hasPhoto;
-  if (bgColorButton) bgColorButton.hidden = !hasPhoto;
+  if (downloadMenuBtn) downloadMenuBtn.hidden = !plainPhoto;
+  if (bgColorButton) bgColorButton.hidden = !plainPhoto;
+  // Crop / resize edit the plain cut-out; they wait for the settled result so a
+  // late refinement cannot paint over the edit.
+  const canEditPhoto = hasPhoto && !studioView.refining;
+  if (cropButton) {
+    cropButton.hidden = !canEditPhoto;
+    cropButton.disabled = !studioView.hasResult;
+  }
+  if (resizeButton) {
+    resizeButton.hidden = !canEditPhoto;
+    resizeButton.disabled = !studioView.hasResult;
+  }
+  if (sceneButton) sceneButton.hidden = !hasPhoto;
+  if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
-  if (!hasPhoto && !hasBulk) closeDownloadMenu();
-  if (hasPhoto || hasBulk) refreshExportActions();
+  if (!plainPhoto && !hasBulk) closeDownloadMenu();
+  if (plainPhoto || hasBulk) refreshExportActions();
 }
 
 function positionDownloadMenu(trigger: HTMLButtonElement): void {
@@ -1300,8 +1599,95 @@ function renderResultPreview(): void {
   const after = figure.querySelector<HTMLImageElement>('.compareAfter');
   const before = figure.querySelector<HTMLImageElement>('.compareBefore');
   if (after) after.src = afterSrc;
-  if (before) before.src = currentObjectUrl ?? '';
+  if (before) before.src = resultCompareBeforeUrl ?? currentObjectUrl ?? '';
 }
+
+// ——— Crop / resize the cut-out ———
+// Both edits replace the full-resolution result and rebuild the preview, the
+// learned alpha and the compare "before" from the same rectangle, so retouch,
+// export and the slider all stay aligned. The original source (`currentImageData`)
+// is never touched, which keeps re-processing non-destructive.
+function commitEditedResult(
+  canvas: HTMLCanvasElement,
+  preview: HTMLCanvasElement,
+  imageData: ImageData | null,
+  message: string,
+): void {
+  lastResultCanvas = canvas;
+  lastPreviewCanvas = preview;
+  lastResultImageData = imageData;
+  lastResultAlpha = alphaBytesFromCanvas(canvas);
+  resultCompareBeforeUrl = imageData
+    ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
+    : null;
+  resultRevision += 1;
+  // Keep the library entry in step with the edited cut-out so re-opening it
+  // restores what the user sees, not the pre-crop pixels.
+  storeLibraryResult(canvas);
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  studioView = reduceStudio(studioView, { type: 'show-background' });
+  renderStudioView();
+  updateRetouchUi();
+  updateReprocessButton();
+  log(message);
+}
+
+function applyCropEdit(rect: CropRect): void {
+  const source = lastResultCanvas;
+  if (!source) return;
+  const cropped = cropCanvas(source, rect);
+  const imageData = lastResultImageData ? cropImageData(lastResultImageData, rect) : null;
+  commitEditedResult(
+    cropped,
+    previewCanvas(cropped),
+    imageData,
+    `Crop: ${cropped.width} × ${cropped.height} from ${source.width} × ${source.height}.`,
+  );
+}
+
+function applyResizeEdit(size: Size): void {
+  const source = lastResultCanvas;
+  if (!source) return;
+  const resized = resizeCanvas(source, size.width, size.height);
+  const imageData = lastResultImageData
+    ? resizeImageData(lastResultImageData, resized.width, resized.height)
+    : null;
+  commitEditedResult(
+    resized,
+    previewCanvas(resized),
+    imageData,
+    `Resize: ${source.width} × ${source.height} → ${resized.width} × ${resized.height}.`,
+  );
+}
+
+function openCropDialog(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  imageEditor.openCrop({
+    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
+    width: lastResultCanvas.width,
+    height: lastResultCanvas.height,
+  });
+}
+
+function openResizeDialog(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  imageEditor.openResize({
+    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
+    width: lastResultCanvas.width,
+    height: lastResultCanvas.height,
+  });
+}
+
+const imageEditor = createImageEditorDialog({
+  root: document.getElementById('imageEditOverlay')!,
+  onApplyCrop: applyCropEdit,
+  onApplyResize: applyResizeEdit,
+});
+
+cropButton?.addEventListener('click', openCropDialog);
+resizeButton?.addEventListener('click', openResizeDialog);
 
 // One colour button per place that picks a colour. The button's swatch shows the
 // current choice (a checkerboard when transparent); the shared popover edits it.
@@ -1391,6 +1777,141 @@ function scaledImageData(source: ImageData, width: number, height: number): Imag
   return ctx.getImageData(0, 0, width, height);
 }
 
+/** Space the floating toolbar may occupy: the visible editor panel. */
+const RETOUCH_PANEL_EDGE = 10;
+
+function retouchPanelBounds(): { left: number; top: number; right: number; bottom: number } | null {
+  const host = studioTabBodyEl ?? outputFrameEl;
+  if (!host) return null;
+  const rect = host.getBoundingClientRect();
+  const left = Math.max(rect.left, 0) + RETOUCH_PANEL_EDGE;
+  const top = Math.max(rect.top, 0) + RETOUCH_PANEL_EDGE;
+  const right = Math.min(rect.right, window.innerWidth) - RETOUCH_PANEL_EDGE;
+  const bottom = Math.min(rect.bottom, window.innerHeight) - RETOUCH_PANEL_EDGE;
+  return { left, top, right: Math.max(left, right), bottom: Math.max(top, bottom) };
+}
+
+function clampRetouchPanelPos(pos: { left: number; top: number }): { left: number; top: number } {
+  const bounds = retouchPanelBounds();
+  if (!retouchPanelEl || !bounds) return pos;
+  // CSS sizes the bar for the breakpoint; only shrink it further when the
+  // editor itself is narrower than that.
+  retouchPanelEl.style.maxWidth = '';
+  let width = retouchPanelEl.offsetWidth;
+  let height = retouchPanelEl.offsetHeight;
+  const available = bounds.right - bounds.left;
+  if (width > available) {
+    retouchPanelEl.style.maxWidth = `${Math.round(Math.max(180, available))}px`;
+    width = retouchPanelEl.offsetWidth;
+    height = retouchPanelEl.offsetHeight;
+  }
+  return {
+    left: Math.min(Math.max(pos.left, bounds.left), Math.max(bounds.left, bounds.right - width)),
+    top: Math.min(Math.max(pos.top, bounds.top), Math.max(bounds.top, bounds.bottom - height)),
+  };
+}
+
+function applyRetouchPanelPos(pos: { left: number; top: number }): void {
+  if (!retouchPanelEl) return;
+  retouchPanelEl.style.left = `${Math.round(pos.left)}px`;
+  retouchPanelEl.style.top = `${Math.round(pos.top)}px`;
+}
+
+/**
+ * First open: centred over the painted photo, sitting just above its bottom
+ * edge. The brush canvas is the photo's on-screen box (the frame around it is
+ * taller), so prefer it over the frame.
+ */
+function defaultRetouchPanelPos(): { left: number; top: number } | null {
+  const bounds = retouchPanelBounds();
+  if (!retouchPanelEl || !bounds) return null;
+  const width = retouchPanelEl.offsetWidth;
+  const height = retouchPanelEl.offsetHeight;
+  const painted = retouchOverlay?.getBoundingClientRect();
+  const frame = painted && painted.width > 0 ? painted : outputFrameEl?.getBoundingClientRect();
+  const hasFrame = !!frame && frame.width > 0 && frame.height > 0;
+  const centerX = hasFrame ? frame.left + frame.width / 2 : (bounds.left + bounds.right) / 2;
+  const bottomY = hasFrame ? frame.bottom : bounds.bottom;
+  return clampRetouchPanelPos({
+    left: centerX - width / 2,
+    top: bottomY - height - RETOUCH_PANEL_EDGE,
+  });
+}
+
+function positionRetouchPanel(forceDefault = false): void {
+  if (!retouchPanelEl || !retouchModeOpen) return;
+  const pos =
+    forceDefault || !retouchPanelPos
+      ? defaultRetouchPanelPos()
+      : clampRetouchPanelPos(retouchPanelPos);
+  if (!pos) return;
+  retouchPanelPos = pos;
+  applyRetouchPanelPos(pos);
+}
+
+/** The editor can resize (console drag, sidebar, viewport) under the bar. */
+function scheduleRetouchPanelClamp(): void {
+  if (!retouchModeOpen || retouchClampFrame) return;
+  retouchClampFrame = requestAnimationFrame(() => {
+    retouchClampFrame = 0;
+    if (retouchModeOpen) positionRetouchPanel();
+  });
+}
+
+function startRetouchDrag(e: PointerEvent): void {
+  if (!retouchPanelEl || !retouchModeOpen || e.button !== 0) return;
+  const rect = retouchPanelEl.getBoundingClientRect();
+  retouchDrag = {
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    left: rect.left,
+    top: rect.top,
+  };
+  retouchPanelEl.classList.add('is-dragging');
+  retouchPanelEl.dataset.dragging = 'true';
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+
+function moveRetouchDrag(e: PointerEvent): void {
+  if (!retouchDrag || e.pointerId !== retouchDrag.pointerId) return;
+  retouchPanelPos = clampRetouchPanelPos({
+    left: retouchDrag.left + (e.clientX - retouchDrag.startX),
+    top: retouchDrag.top + (e.clientY - retouchDrag.startY),
+  });
+  applyRetouchPanelPos(retouchPanelPos);
+  e.preventDefault();
+}
+
+function endRetouchDrag(e: PointerEvent): void {
+  if (!retouchDrag || e.pointerId !== retouchDrag.pointerId) return;
+  retouchDrag = null;
+  retouchPanelEl?.classList.remove('is-dragging');
+  if (retouchPanelEl) delete retouchPanelEl.dataset.dragging;
+}
+
+function nudgeRetouchPanel(dx: number, dy: number): void {
+  if (!retouchPanelEl) return;
+  const base = retouchPanelPos ?? defaultRetouchPanelPos();
+  if (!base) return;
+  retouchPanelPos = clampRetouchPanelPos({ left: base.left + dx, top: base.top + dy });
+  applyRetouchPanelPos(retouchPanelPos);
+}
+
+function onRetouchGripKeydown(e: KeyboardEvent): void {
+  const step = e.shiftKey ? 48 : 12;
+  const moves: Record<string, [number, number]> = {
+    ArrowLeft: [-step, 0],
+    ArrowRight: [step, 0],
+    ArrowUp: [0, -step],
+    ArrowDown: [0, step],
+  };
+  const move = moves[e.key];
+  if (!move) return;
+  e.preventDefault();
+  nudgeRetouchPanel(move[0], move[1]);
+}
+
 function updateRetouchHistoryUi(): void {
   if (retouchUndoBtn) {
     retouchUndoBtn.disabled = !retouchSession || !canUndoBrush(retouchSession.history);
@@ -1406,7 +1927,7 @@ function updateRetouchUi(): void {
   // editing it would leave the session on a stale base, so wait for the settle.
   const canEdit =
     studioView.tab === 'step' && studioView.hasResult && !studioView.refining && !!lastResultAlpha;
-  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen;
+  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen || sceneMode;
   if (retouchPanelEl) retouchPanelEl.hidden = !retouchModeOpen;
   // The before/after slider cannot be used while the brush canvas covers the
   // stage, so its toggle is hidden for the duration of the session.
@@ -1426,6 +1947,7 @@ function setRetouchMode(open: boolean): void {
   }
   updateDownloadUi();
   updateRetouchUi();
+  if (open) positionRetouchPanel();
 }
 
 /** Drops the session without a log; used when a new photo replaces the result. */
@@ -1518,6 +2040,12 @@ function onRetouchPointerDown(e: PointerEvent): void {
 function onRetouchPointerMove(e: PointerEvent): void {
   const s = retouchSession;
   if (!s || !s.drawing || !retouchOverlay) return;
+  // A release that never reached the canvas (lost capture, focus change) would
+  // otherwise leave the stroke live and paint on every later hover.
+  if (e.pointerType !== 'touch' && e.buttons === 0) {
+    onRetouchPointerUp(e);
+    return;
+  }
   const p = retouchPointerPoint(e, retouchOverlay);
   const points = s.drawing.points;
   const last = points[points.length - 1];
@@ -1593,22 +2121,24 @@ function buildRetouchOverlay(s: RetouchSession): void {
   canvas.addEventListener('pointermove', onRetouchPointerMove);
   canvas.addEventListener('pointerup', onRetouchPointerUp);
   canvas.addEventListener('pointercancel', onRetouchPointerUp);
+  canvas.addEventListener('lostpointercapture', onRetouchPointerUp);
 }
 
 function enterRetouchMode(): void {
   if (retouchModeOpen) return;
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
-  if (!lastResultAlpha || !lastPreviewCanvas || !currentImageData) return;
+  const retouchSource = lastResultImageData ?? currentImageData;
+  if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource) return;
   // Make sure the compare figure exists before we attach the overlay to it.
   renderResultPreview();
   const previewWidth = lastPreviewCanvas.width;
   const previewHeight = lastPreviewCanvas.height;
   const session: RetouchSession = {
-    fullImage: currentImageData,
-    fullWidth: currentImageData.width,
-    fullHeight: currentImageData.height,
+    fullImage: retouchSource,
+    fullWidth: retouchSource.width,
+    fullHeight: retouchSource.height,
     fullBaseAlpha: bytesToAlpha(lastResultAlpha),
-    previewImage: scaledImageData(currentImageData, previewWidth, previewHeight),
+    previewImage: scaledImageData(retouchSource, previewWidth, previewHeight),
     previewWidth,
     previewHeight,
     previewBaseAlpha: canvasAlphaFloat(lastPreviewCanvas),
@@ -1715,6 +2245,26 @@ async function saveRetouch(): Promise<void> {
 resultEditToggleBtn?.addEventListener('click', () => enterRetouchMode());
 retouchCancelBtn?.addEventListener('click', () => cancelRetouchMode());
 retouchSaveBtn?.addEventListener('click', () => void saveRetouch());
+
+// Drag the brush toolbar by its grip (or the toolbar's empty space), nudge it
+// with the arrow keys, and reset it with a double-click.
+retouchGripBtn?.addEventListener('pointerdown', startRetouchDrag);
+retouchGripBtn?.addEventListener('dblclick', () => positionRetouchPanel(true));
+retouchGripBtn?.addEventListener('keydown', onRetouchGripKeydown);
+retouchToolbarEl?.addEventListener('pointerdown', (e) => {
+  if ((e.target as Element).closest('button, input, label, select, textarea, .retouchPopover')) {
+    return;
+  }
+  startRetouchDrag(e);
+});
+window.addEventListener('pointermove', moveRetouchDrag);
+window.addEventListener('pointerup', endRetouchDrag);
+window.addEventListener('pointercancel', endRetouchDrag);
+window.addEventListener('resize', scheduleRetouchPanelClamp);
+window.addEventListener('scroll', scheduleRetouchPanelClamp, true);
+if (typeof ResizeObserver === 'function' && studioTabBodyEl) {
+  new ResizeObserver(scheduleRetouchPanelClamp).observe(studioTabBodyEl);
+}
 retouchAutoCleanupBtn?.addEventListener('click', () => void runRetouchCleanup());
 retouchUndoBtn?.addEventListener('click', () => {
   const s = retouchSession;
@@ -2120,6 +2670,18 @@ function showInputImage(img: HTMLImageElement): void {
   stepInputEl.classList.add('has-preview');
 }
 
+// Restart the Photo view's fade whenever a Bulk card hands its image back.
+function replayStepFade(): void {
+  const view = !stepInputEl.hidden
+    ? stepInputEl
+    : !stepProcessingEl.hidden
+      ? stepProcessingEl
+      : stepResultEl;
+  view.classList.remove('stepFadeIn');
+  void view.offsetWidth;
+  view.classList.add('stepFadeIn');
+}
+
 
 function formatDims(w: number, h: number): string {
   return `${w}×${h}`;
@@ -2162,7 +2724,434 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
 }
 
 
-async function loadImageFromFile(file: File): Promise<void> {
+
+// ——— Session library (render + entry points) ———
+// `applySession` runs a reducer event, revokes the URLs it reports as dropped,
+// and repaints the grid. A blob is kept per entry so an entry can be re-opened
+// (the current photo's object URL is revoked when the next one is chosen).
+function applySession(ev: Parameters<typeof reduceSession>[1]): void {
+  const { state, revoked } = reduceSession(session, ev);
+  session = state;
+  for (const url of revoked) URL.revokeObjectURL(url);
+  if (ev.type === 'remove') {
+    libraryBlobs.delete(ev.id);
+    libraryResultBlobs.delete(ev.id);
+  }
+  // Eviction drops entries without naming them; reconcile the blob maps.
+  const live = new Set(session.entries.map((e) => e.id));
+  for (const id of [...libraryBlobs.keys()]) if (!live.has(id)) libraryBlobs.delete(id);
+  for (const id of [...libraryResultBlobs.keys()]) if (!live.has(id)) libraryResultBlobs.delete(id);
+  for (const id of [...libraryChecked]) if (!live.has(id)) libraryChecked.delete(id);
+  if (currentPhotoLibraryId !== null && !live.has(currentPhotoLibraryId)) {
+    currentPhotoLibraryId = null;
+    currentRunStoredEntryId = null;
+  }
+  renderLibrary();
+}
+
+function libraryUsageItems(): { bytes: number; type: string }[] {
+  return session.entries.map((entry) => {
+    const original = libraryBlobs.get(entry.id);
+    const result = libraryResultBlobs.get(entry.id);
+    return {
+      bytes: (original?.size ?? 0) + (result?.size ?? 0),
+      type: original?.type || result?.type || '',
+    };
+  });
+}
+
+function updateLibraryStats(): void {
+  const usage = summarizeLibrary(libraryUsageItems());
+  if (libraryStatUsedEl) libraryStatUsedEl.textContent = formatBytes(usage.usedBytes);
+  if (libraryStatLeftEl) libraryStatLeftEl.textContent = formatBytes(usage.leftBytes);
+  if (libraryStatTotalEl) libraryStatTotalEl.textContent = formatBytes(usage.budgetBytes);
+}
+
+function visibleLibraryEntries(): SessionEntry[] {
+  const query = libraryFilterQuery.trim().toLowerCase();
+  return query
+    ? session.entries.filter((entry) => entry.name.toLowerCase().includes(query))
+    : session.entries;
+}
+
+function updateLibrarySelectionUi(visible: SessionEntry[]): void {
+  const checkedVisible = visible.filter((entry) => libraryChecked.has(entry.id)).length;
+  if (librarySelectAllEl) {
+    librarySelectAllEl.disabled = visible.length === 0;
+    librarySelectAllEl.checked = visible.length > 0 && checkedVisible === visible.length;
+    librarySelectAllEl.indeterminate = checkedVisible > 0 && checkedVisible < visible.length;
+  }
+  const exportable = session.entries.filter(
+    (entry) => libraryChecked.has(entry.id) && entry.resultUrl && libraryResultBlobs.has(entry.id),
+  ).length;
+  if (libraryExportSelectedBtn) {
+    libraryExportSelectedBtn.disabled = exportable === 0;
+    const label = exportable > 0 ? `Export ${exportable} selected as ZIP` : 'Export selected as ZIP';
+    libraryExportSelectedBtn.setAttribute('aria-label', label);
+    libraryExportSelectedBtn.title = label;
+  }
+  const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
+  if (libraryClearBtn) {
+    libraryClearBtn.disabled = checkedCount === 0;
+    const label = checkedCount > 0 ? `Delete ${checkedCount} selected` : 'Delete selected';
+    libraryClearBtn.setAttribute('aria-label', label);
+    libraryClearBtn.title = label;
+  }
+}
+
+function renderLibrary(): void {
+  if (!libraryGridEl) return;
+  const soon = tabPreviewOnly('library');
+  const visible = soon ? [] : visibleLibraryEntries();
+  libraryGridEl.innerHTML = '';
+  if (libraryEmptyEl) {
+    libraryEmptyEl.hidden = soon ? false : visible.length > 0;
+    if (libraryEmptyTextEl) {
+      if (soon) {
+        libraryEmptyTextEl.hidden = false;
+        libraryEmptyTextEl.textContent = 'Your processed photos will appear here as history.';
+      } else {
+        const noMatches = session.entries.length > 0 && visible.length === 0;
+        libraryEmptyTextEl.hidden = !noMatches;
+        libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
+      }
+    }
+  }
+  if (soon) return;
+  for (const entry of visible) {
+    const checked = libraryChecked.has(entry.id);
+    const card = document.createElement('div');
+    card.className = 'libraryCard';
+    card.dataset.active = String(entry.id === session.activeId);
+    card.dataset.checked = String(checked);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `Open ${entry.name}`);
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'libraryCheck';
+    check.checked = checked;
+    check.setAttribute('aria-label', `Select ${entry.name} for export`);
+    check.addEventListener('click', (e) => e.stopPropagation());
+    check.addEventListener('change', () => {
+      if (check.checked) libraryChecked.add(entry.id);
+      else libraryChecked.delete(entry.id);
+      renderLibrary();
+    });
+    card.appendChild(check);
+
+    const thumb = document.createElement('img');
+    thumb.className = 'libraryThumb';
+    thumb.alt = '';
+    thumb.src = entry.resultUrl ?? entry.originalUrl;
+    card.appendChild(thumb);
+
+    const meta = document.createElement('div');
+    meta.className = 'libraryMeta';
+    const name = document.createElement('span');
+    name.className = 'libraryName';
+    name.textContent = entry.name;
+    const dims = document.createElement('span');
+    dims.className = 'libraryDims';
+    dims.textContent = formatDims(entry.width, entry.height);
+    meta.appendChild(name);
+    meta.appendChild(dims);
+    card.appendChild(meta);
+
+    // A completed cut-out is a re-openable, downloadable version. Mark it so
+    // several versions of the same photo are distinguishable.
+    if (entry.resultUrl) {
+      const badge = document.createElement('span');
+      badge.className = 'libraryBadge';
+      badge.textContent = 'Cut-out';
+      card.appendChild(badge);
+    }
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'libraryRemove';
+    remove.setAttribute('aria-label', `Remove ${entry.name}`);
+    remove.textContent = '×';
+    remove.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applySession({ type: 'remove', id: entry.id });
+    });
+    card.appendChild(remove);
+
+    const open = (): void => void reopenEntry(entry.id);
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+    libraryGridEl.appendChild(card);
+  }
+  updateLibraryStats();
+  updateLibrarySelectionUi(visible);
+}
+
+function libraryDownloadName(entry: SessionEntry, extension: string): string {
+  const base = entry.name.replace(/\.[^.]+$/, '') || `photo-${entry.id}`;
+  return `${base}-background-removed-${entry.width}x${entry.height}.${extension}`;
+}
+
+async function exportSelectedLibrary(): Promise<void> {
+  const selected = session.entries.filter((entry) => libraryChecked.has(entry.id));
+  const exportable = selected.filter((entry) => entry.resultUrl && libraryResultBlobs.has(entry.id));
+  if (!exportable.length) {
+    showToast('Select at least one finished cut-out to export.', { kind: 'warn' });
+    return;
+  }
+  const used = new Set<string>();
+  const entries: { name: string; data: Uint8Array }[] = [];
+  for (const entry of exportable) {
+    if (!entry.resultUrl) continue;
+    const img = await loadImageElement(entry.resultUrl);
+    const canvas = canvasFromImage(img);
+    const dataUrl = canvasToDataUrl(canvas, exportFormat, background);
+    const extension = dataUrlExtension(dataUrl, exportFormatInfo(exportFormat).extension);
+    entries.push({
+      name: uniqueZipName(libraryDownloadName(entry, extension), used),
+      data: dataUrlToBytes(dataUrl),
+    });
+  }
+  if (!entries.length) return;
+  log(`Downloading ${entries.length} library cut-out(s) as a ZIP archive.`);
+  const url = URL.createObjectURL(createZipBlob(entries));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `library-${entries.length}-photos.zip`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  trackDownloadInitiated();
+}
+
+// Re-open a stored cut-out exactly as it was produced: the full-resolution PNG
+// becomes the editable/exportable result, and the original photo is restored so
+// the background can be changed and a re-process can still run. No inference is
+// performed, so a version is always the pixels the user saw.
+async function openLibraryResult(entry: SessionEntry): Promise<void> {
+  const resultBlob = libraryResultBlobs.get(entry.id);
+  if (!resultBlob || !entry.resultUrl) return;
+
+  // Restore the source photo (needed by the before/after slider and re-process).
+  const originalBlob = libraryBlobs.get(entry.id);
+  if (originalBlob) {
+    const url = URL.createObjectURL(originalBlob);
+    try {
+      const img = await loadImageElement(url);
+      currentImage = img;
+      currentImageData = canvasFromImage(img).getContext('2d', { willReadFrequently: true })!
+        .getImageData(0, 0, img.naturalWidth, img.naturalHeight);
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = url;
+      showInputImage(img);
+    } catch {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  const resultImg = await loadImageElement(entry.resultUrl);
+  const canvas = canvasFromImage(resultImg);
+  const preview = previewFromCanvas(canvas);
+
+  invalidateActiveJob();
+  hideRecovery();
+  clearOutput();
+  currentImageName = entry.name;
+  currentPhotoLibraryId = entry.id;
+  currentRunStoredEntryId = null;
+  lastResultCanvas = canvas;
+  lastPreviewCanvas = preview;
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
+  lastResultAlpha = canvasAlphaBytes(canvas);
+  resultRevision += 1;
+  resultSettingsKey = engineSettingsKey();
+  applySession({ type: 'activate', id: entry.id });
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  studioResult();
+  log(`Reopened library cut-out (${entry.width}x${entry.height}).`);
+}
+
+// Re-open an earlier entry. A completed cut-out opens its stored result; an
+// unprocessed photo is re-run from its original blob.
+async function reopenEntry(id: number): Promise<void> {
+  const entry = session.entries.find((e) => e.id === id);
+  if (!entry) return;
+  if (entry.resultUrl && libraryResultBlobs.has(id)) {
+    await openLibraryResult(entry);
+    return;
+  }
+  const blob = libraryBlobs.get(id);
+  if (!blob) return;
+  pendingLibraryEntryId = id;
+  applySession({ type: 'activate', id });
+  const file = new File([blob], entry.name, { type: blob.type });
+  await loadImageFromFile(file, false);
+}
+
+// Mark the start of a new run: its preview and refined final update one entry,
+// while a later re-process adds a new library version.
+function beginLibraryRun(): void {
+  currentRunStoredEntryId = null;
+  libraryRunToken += 1;
+}
+
+// PNG encodes are serialised so the preview's result cannot land after the
+// refined final's and overwrite it.
+let libraryWriteQueue: Promise<void> = Promise.resolve();
+
+function storeLibraryResult(canvas: HTMLCanvasElement): void {
+  const token = libraryRunToken;
+  // Pin the target entry now: a bulk batch or a library click can change the
+  // session's active entry while the PNG encode is still running.
+  const entryId = currentRunStoredEntryId ?? currentPhotoLibraryId;
+  libraryWriteQueue = libraryWriteQueue
+    .then(() => storeLibraryResultNow(canvas, token, entryId))
+    .catch((e) =>
+      log(`WARNING: could not add the cut-out to the library (${e instanceof Error ? e.message : String(e)}).`),
+    );
+}
+
+async function storeLibraryResultNow(
+  canvas: HTMLCanvasElement,
+  token: number,
+  entryId: number | null,
+): Promise<void> {
+  if (!librarySavingEnabled || token !== libraryRunToken) return;
+  const blob = await canvasToPngBlob(canvas);
+  if (!blob || !librarySavingEnabled || token !== libraryRunToken) return;
+  const url = URL.createObjectURL(blob);
+
+  // The refined final replaces this run's interim preview in the same entry.
+  if (currentRunStoredEntryId != null) {
+    libraryResultBlobs.set(currentRunStoredEntryId, blob);
+    applySession({ type: 'set-result', id: currentRunStoredEntryId, resultUrl: url });
+    return;
+  }
+
+  const active = entryId === null ? null : (session.entries.find((e) => e.id === entryId) ?? null);
+  if (!active) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  // First result for this photo: fill in its placeholder entry.
+  if (!active.resultUrl) {
+    currentRunStoredEntryId = active.id;
+    libraryResultBlobs.set(active.id, blob);
+    applySession({ type: 'set-result', id: active.id, resultUrl: url });
+    return;
+  }
+
+  // A re-process: keep the previous cut-out and add this one as a new version.
+  const originalBlob = libraryBlobs.get(active.id);
+  if (!originalBlob) {
+    currentRunStoredEntryId = active.id;
+    libraryResultBlobs.set(active.id, blob);
+    applySession({ type: 'set-result', id: active.id, resultUrl: url });
+    return;
+  }
+  const newOriginalUrl = URL.createObjectURL(originalBlob);
+  const newId = session.nextId;
+  libraryBlobs.set(newId, originalBlob);
+  libraryResultBlobs.set(newId, blob);
+  currentRunStoredEntryId = newId;
+  applySession({
+    type: 'add-version',
+    name: active.name,
+    width: active.width,
+    height: active.height,
+    originalUrl: newOriginalUrl,
+    resultUrl: url,
+    createdAt: Date.now(),
+  });
+}
+
+function applyLibrarySaveUi(): void {
+  tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
+  if (librarySaveStateEl) librarySaveStateEl.textContent = librarySavingEnabled ? 'On' : 'Off';
+  if (librarySaveToggleEl) {
+    librarySaveToggleEl.setAttribute('aria-checked', String(librarySavingEnabled));
+    librarySaveToggleEl.dataset.off = String(!librarySavingEnabled);
+    librarySaveToggleEl.setAttribute(
+      'aria-label',
+      `Save new cut-outs to the Library — ${librarySavingEnabled ? 'on' : 'off'}`,
+    );
+  }
+}
+
+function closeLibraryMenu(): void {
+  if (!libraryMenuEl || !libraryMenuBtn) return;
+  libraryMenuEl.hidden = true;
+  libraryMenuBtn.setAttribute('aria-expanded', 'false');
+}
+
+function deleteSelectedLibrary(): void {
+  const ids = [...libraryChecked];
+  if (!ids.length) return;
+  if (
+    (currentRunStoredEntryId !== null && ids.includes(currentRunStoredEntryId)) ||
+    (currentPhotoLibraryId !== null && ids.includes(currentPhotoLibraryId))
+  ) {
+    // The run in flight must not write back into an entry the user just deleted.
+    libraryRunToken += 1;
+    currentRunStoredEntryId = null;
+    currentPhotoLibraryId = null;
+  }
+  for (const id of ids) applySession({ type: 'remove', id });
+  libraryChecked.clear();
+  renderLibrary();
+  log(`Deleted ${ids.length} library image(s).`);
+}
+
+libraryClearBtn?.addEventListener('click', deleteSelectedLibrary);
+libraryMenuBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!libraryMenuEl || !libraryMenuBtn) return;
+  const open = libraryMenuEl.hidden;
+  libraryMenuEl.hidden = !open;
+  libraryMenuBtn.setAttribute('aria-expanded', String(open));
+});
+libraryMenuEl?.addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => closeLibraryMenu());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && libraryMenuEl && !libraryMenuEl.hidden) {
+    closeLibraryMenu();
+    libraryMenuBtn?.focus();
+  }
+});
+
+librarySaveToggleEl?.addEventListener('click', () => {
+  librarySavingEnabled = !librarySavingEnabled;
+  savePref(LS_LIBRARY_SAVE, librarySavingEnabled);
+  applyLibrarySaveUi();
+  log(librarySavingEnabled ? 'Library saving enabled.' : 'Library saving disabled.');
+});
+libraryFilterInput?.addEventListener('input', () => {
+  libraryFilterQuery = libraryFilterInput.value;
+  renderLibrary();
+});
+librarySelectAllEl?.addEventListener('change', () => {
+  const visible = visibleLibraryEntries();
+  if (librarySelectAllEl.checked) {
+    for (const entry of visible) libraryChecked.add(entry.id);
+  } else {
+    for (const entry of visible) libraryChecked.delete(entry.id);
+  }
+  renderLibrary();
+});
+libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLibrary());
+applyLibrarySaveUi();
+renderLibrary();
+
+async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled): Promise<void> {
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
   const typeCheck = validateFileTypeAndSize(file);
@@ -2208,10 +3197,12 @@ async function loadImageFromFile(file: File): Promise<void> {
   // before/after slider must use. Re-encode the reduced canvas once and drop the
   // full-resolution decode instead of keeping both.
   let displayUrl = url;
+  let librarySource: Blob = file;
   if (sourceScale.downscaled) {
     const scaledBlob = await canvasToPngBlob(canvas);
     if (scaledBlob) {
       displayUrl = URL.createObjectURL(scaledBlob);
+      librarySource = scaledBlob;
       URL.revokeObjectURL(url);
       currentImage = await loadImageElement(displayUrl);
     } else {
@@ -2235,6 +3226,26 @@ async function loadImageFromFile(file: File): Promise<void> {
   studioSelectImage();
   hideRecovery();
   currentImageName = file.name || 'Photo';
+  // Add the photo to the session library (a re-open of an existing entry passes
+  // addToLibrary=false so it is not duplicated). The library owns its own blob
+  // URL — separate from the preview URL, which is revoked on the next load.
+  if (addToLibrary) {
+    const libUrl = URL.createObjectURL(librarySource);
+    const entryId = session.nextId;
+    currentPhotoLibraryId = entryId;
+    libraryBlobs.set(entryId, librarySource);
+    applySession({
+      type: 'add',
+      name: currentImageName,
+      width: canvas.width,
+      height: canvas.height,
+      originalUrl: libUrl,
+      createdAt: Date.now(),
+    });
+  } else {
+    currentPhotoLibraryId = pendingLibraryEntryId;
+    pendingLibraryEntryId = null;
+  }
   // Clear any previous error text so a successful load after a rejected one does
   // not leave a stale error on the stage line.
   setStage(modelReady ? 'Removing the background…' : 'Photo ready — waiting for the model…');
@@ -2845,8 +3856,12 @@ function finishResult(
 ): void {
   lastResultCanvas = canvas;
   lastPreviewCanvas = preview;
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
   lastResultAlpha = mask ? new Uint8ClampedArray(mask) : null;
   resultRevision += 1;
+  // Add (or update) this run's session-library entry with the pixels shown.
+  storeLibraryResult(canvas);
 
   const ctx = canvas.getContext('2d')!;
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -3132,6 +4147,11 @@ providerToggle.addEventListener('change', () => {
   if (!isProviderChoice(providerToggle.value) || providerToggle.value === selectedProvider) return;
   selectedProvider = providerToggle.value;
   savePref(LS_PROVIDER, selectedProvider);
+  // The previously reported provider describes the run that just ended. Clear
+  // it so the header chip follows the new choice immediately instead of showing
+  // the old CPU/GPU until the fresh worker reports back.
+  actualProvider = 'none';
+  window.smokeProvider = selectedProvider;
   log(`Provider selected: ${PROVIDER_LABELS[selectedProvider]}`);
   if (selectedProvider === 'webgpu') warnOnGpuChoice();
   applyProviderUi();
@@ -3162,12 +4182,16 @@ function engineSettingsKey(): string {
 
 function updateReprocessButton(): void {
   if (!reprocessBtn) return;
-  const stale =
-    resultSettingsKey !== null &&
-    studioView.hasResult &&
-    !studioView.running &&
-    engineSettingsKey() !== resultSettingsKey;
-  reprocessBtn.hidden = !stale;
+  const available = resultSettingsKey !== null && studioView.hasResult && !studioView.running;
+  // The action stays on screen once there is a result (its footer is sticky);
+  // it is disabled until an engine setting actually differs from the one the
+  // visible cut-out was produced with.
+  const stale = available && engineSettingsKey() !== resultSettingsKey;
+  reprocessBtn.hidden = !available;
+  reprocessBtn.disabled = !stale;
+  reprocessBtn.title = stale
+    ? 'Run the model again with the current engine settings'
+    : 'Change an engine setting to enable re-processing';
 }
 
 function setMaskAdjust(adjust: MaskAdjust): void {
@@ -3462,6 +4486,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
       renderResultPreview();
       applyFormatUi();
       studioResult();
+      replayStepFade();
       log(`Opened a bulk cut-out in the Photo tab (${canvas.width}x${canvas.height}).`);
       return;
     } catch {
@@ -3472,6 +4497,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
   setStudioTab('step', true);
   const file = new File([blob], item.name, { type: blob.type || 'image/png' });
   await loadImageFromFile(file);
+  replayStepFade();
 }
 
 function renderBulk(): void {
@@ -3714,6 +4740,8 @@ interface StepSnapshot {
   imageName: string;
   result: HTMLCanvasElement | null;
   preview: HTMLCanvasElement | null;
+  resultImageData: ImageData | null;
+  compareBeforeUrl: string | null;
   alpha: Uint8ClampedArray | null;
   view: typeof studioView;
   settingsKey: string | null;
@@ -3727,6 +4755,8 @@ function snapshotStep(): StepSnapshot {
     imageName: currentImageName,
     result: lastResultCanvas,
     preview: lastPreviewCanvas,
+    resultImageData: lastResultImageData,
+    compareBeforeUrl: resultCompareBeforeUrl,
     alpha: lastResultAlpha,
     view: studioView,
     settingsKey: resultSettingsKey,
@@ -3744,6 +4774,8 @@ function restoreStep(snapshot: StepSnapshot): void {
   currentImageName = snapshot.imageName;
   lastResultCanvas = snapshot.result;
   lastPreviewCanvas = snapshot.preview;
+  lastResultImageData = snapshot.resultImageData;
+  resultCompareBeforeUrl = snapshot.compareBeforeUrl;
   lastResultAlpha = snapshot.alpha;
   outputBox.innerHTML = '';
   outputBox.classList.remove('hasResultCompare');
@@ -4106,7 +5138,10 @@ applyRefineUi();
 // Re-run inference with the current engine settings, then jump to the Processing
 // tab so the user sees the run they asked for.
 reprocessBtn?.addEventListener('click', () => {
-  if (!currentImageData) return;
+  if (!currentImageData || reprocessBtn.disabled) return;
+  // Re-processing hides the settings panel so the photo gets the full width
+  // while the new run paints.
+  setSidebarCollapsed(true);
   setStudioTab('step', true);
   void runSmoke();
 });
@@ -4118,6 +5153,8 @@ function resetEngineOptions(): void {
   if (selectedProvider !== defaultProvider) {
     selectedProvider = defaultProvider;
     savePref(LS_PROVIDER, selectedProvider);
+    actualProvider = 'none';
+    window.smokeProvider = selectedProvider;
     applyProviderUi();
     void ensureModelLoaded(true);
   }
@@ -4346,6 +5383,7 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   }
   hideRecovery();
   clearOutput();
+  beginLibraryRun();
   // The panel's progress spans the whole run. A model that still has to be
   // fetched starts in the download band; one already on the device starts at
   // the session-build band, so the bar never sits at a bare 0%.

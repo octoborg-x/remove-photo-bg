@@ -285,33 +285,13 @@
     animation: aiShimmerSweep 2.6s linear infinite;
   }
 
-  /* ——— Quality report: a discreet 30%-opacity flag that expands on intent ——— */
+  /* ——— Quality report: a compact flag beside the Console privacy icon ——— */
   #studio .reportProblemBtn {
-    opacity: 0.3;
     border-radius: 9999px;
-    transition: opacity 0.22s ease, background 0.15s, color 0.15s, border-color 0.15s;
   }
 
   #studio .reportProblemLabel {
-    max-width: 0;
-    overflow: hidden;
     white-space: nowrap;
-    opacity: 0;
-    transition: max-width 0.26s ease, opacity 0.26s ease;
-  }
-
-  #studio .qualityReport:hover .reportProblemBtn,
-  #studio .qualityReport:focus-within .reportProblemBtn,
-  #studio .reportProblemBtn:hover,
-  #studio .reportProblemBtn:focus-visible {
-    opacity: 1;
-  }
-
-  #studio .qualityReport:hover .reportProblemLabel,
-  #studio .qualityReport:focus-within .reportProblemLabel,
-  #studio .reportProblemBtn:focus-visible .reportProblemLabel {
-    max-width: 14rem;
-    opacity: 1;
   }
 
   /* ——— Mobile: floating engine sheet over the stage, bottom command dock ——— */

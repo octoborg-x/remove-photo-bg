@@ -1,13 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import {
+  STUDIO_TABS,
   initialStudioView,
   reduceStudio,
   scrubConsoleLine,
   shouldInertSibling,
   stepPhase,
   stepTitle,
+  tabContentLocked,
   tabEnabled,
   tabHasEngineControls,
+  tabPreviewOnly,
   type StudioViewState,
 } from './studio-view';
 
@@ -93,9 +96,56 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
+  it('lists the tabs in Photo, Scene, Bulk, Library, Social order', () => {
+    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social']);
+  });
+
   it('the console and engine controls belong to the step tab only', () => {
     expect(tabHasEngineControls('step')).toBe(true);
     expect(tabHasEngineControls('bulk')).toBe(false);
+    expect(tabHasEngineControls('scene')).toBe(false);
+    expect(tabHasEngineControls('library')).toBe(false);
+    expect(tabHasEngineControls('social')).toBe(false);
+  });
+
+  it('the library tab is always available', () => {
+    expect(tabEnabled(initialStudioView(), 'library')).toBe(true);
+    const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
+    expect(tabEnabled(running, 'library')).toBe(true);
+  });
+
+  it('the scene tab is navigable before a cut-out but its content is locked', () => {
+    expect(tabEnabled(initialStudioView(), 'scene')).toBe(true);
+    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(true);
+    const withResult = run([{ type: 'run-start' }, { type: 'result' }]);
+    expect(tabEnabled(withResult, 'scene')).toBe(true);
+    expect(tabContentLocked(withResult, 'scene')).toBe(false);
+    // A Stage-1 preview is already usable by the compositor.
+    const preview = run([{ type: 'run-start' }, { type: 'preview' }]);
+    expect(tabEnabled(preview, 'scene')).toBe(true);
+    expect(tabContentLocked(preview, 'scene')).toBe(false);
+    // Selecting a new photo drops the result and locks the scene workspace.
+    const cleared = reduceStudio(withResult, { type: 'select-image' });
+    expect(tabContentLocked(cleared, 'scene')).toBe(true);
+  });
+
+  it('the Library and Social tabs are navigable previews with inert content', () => {
+    for (const tab of ['library', 'social'] as const) {
+      expect(tabPreviewOnly(tab)).toBe(true);
+      expect(tabEnabled(initialStudioView(), tab)).toBe(true);
+      expect(tabContentLocked(initialStudioView(), tab)).toBe(true);
+    }
+    expect(tabPreviewOnly('scene')).toBe(false);
+    expect(tabContentLocked(initialStudioView(), 'step')).toBe(false);
+    expect(tabContentLocked(initialStudioView(), 'bulk')).toBe(false);
+  });
+
+  it('a late result does not yank the user off the Bulk tab', () => {
+    const onBulk = { ...run([{ type: 'preview' }]), tab: 'bulk' as const };
+    const settled = reduceStudio(onBulk, { type: 'result' });
+    expect(settled.tab).toBe('bulk');
+    expect(settled.hasResult).toBe(true);
+    expect(settled.refining).toBe(false);
   });
 
   it('show-background keeps the current tab and result', () => {
@@ -154,6 +204,8 @@ describe('studio background inerting', () => {
     // close button hit-test through to the studio controls underneath, so a
     // dismissed error used to close the studio instead.
     expect(shouldInertSibling('toastHost', false)).toBe(false);
+    expect(shouldInertSibling('cmdPalette', false)).toBe(false);
+    expect(shouldInertSibling('qualityReportModal', false)).toBe(false);
     expect(shouldInertSibling('siteHeader', false)).toBe(true);
     expect(shouldInertSibling('studio', true)).toBe(false);
   });

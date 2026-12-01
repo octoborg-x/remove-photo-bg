@@ -94,6 +94,9 @@ behavior described below.
   dimensions, alpha composite, and a **format picker** for the download
   (PNG with transparency — the default — plus JPG on a white background and
   WebP when the browser can encode it).
+- **Smart Scenes** (non-AI product backgrounds): place the cut-out on any of the
+  twelve Free Pack environments, adjust position/scale/shadow, and export a
+  composited PNG, JPG or WebP. See [Smart Scenes](#smart-scenes-product-backgrounds).
 - Headless smoke harness (`run-smoke.mjs`) that records every network request
   (privacy check) and downloads the resulting PNG.
 - Native-CPU reference inference (`reference-inference.py`) that produces the
@@ -243,6 +246,30 @@ Choosing PNG or WebP therefore clears a solid colour — those formats exist to
 carry alpha — while a see-through colour (alpha below 100%) is kept, since it
 already carries alpha. The alpha slider only refines a chosen colour and is
 inert on a transparent background, so it can never silently flatten a cut-out.
+
+### Smart Scenes (product backgrounds)
+
+The **Scenes** tab turns a finished cut-out into a product shot. It composites
+the existing transparent result onto one of twelve static environments — beige
+stone, botanical, marble, desk, dark studio, concrete, urban, pedestal, wood,
+kitchen, fresh studio and a dark restaurant — grouped as Cosmetics, Electronics,
+Fashion and Food. No model runs here: switching scenes re-draws with Canvas 2D
+and never repeats background removal.
+
+Controls cover horizontal/vertical position, product scale, a reset, shadow
+on/off with opacity/blur/offset, background fit (cover or contain) and a backdrop
+colour. Exports use the chosen resolution preset (square, portrait, story,
+landscape, scene, print) in PNG (scene or transparent), JPG or WebP, encoded
+from the same render configuration as the preview.
+
+Premium collections (Luxury, Seasonal, Moroccan, Professional Studio, Lifestyle)
+are shown as locked cards with `PRO`/`SOON` labels for discoverability. Nothing
+about them is implemented: they are disabled, there is no checkout, and no
+premium artwork ships.
+
+Architecture, the scene schema and the asset pipeline are documented in
+[`docs/smart-scenes.md`](./docs/smart-scenes.md); the background files and their
+provenance are in [`docs/scenes-assets.md`](./docs/scenes-assets.md).
 
 ### If something goes wrong
 

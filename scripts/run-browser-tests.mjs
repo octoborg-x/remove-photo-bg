@@ -621,6 +621,11 @@ try {
       libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
       bulkEnabled: !document.getElementById('tabBulk')?.disabled,
       exportGone: !document.getElementById('exportBar'),
+      socialPresent: !!document.getElementById('tabSocial') && !!document.getElementById('panelSocial'),
+      socialSoon: document.querySelector('#tabSocial .editorTabBadge')?.textContent ?? '',
+      socialLocked: document.getElementById('panelSocial')?.dataset.locked,
+      socialPlatforms: document.querySelectorAll('#socialPlatform option').length,
+      socialCards: document.querySelectorAll('#socialGrid .socialCard').length,
       actionsInResult: !!document
         .getElementById('stepResult')
         ?.querySelector('.resultActions #downloadMenuBtn'),
@@ -634,40 +639,49 @@ try {
         tabsState.actionsInResult,
       `compareGone ${tabsState.compareGone} library ${tabsState.libraryPresent} bulk ${tabsState.bulkEnabled} exportGone ${tabsState.exportGone}`,
     );
+    record(
+      'the Social tab is a coming-soon preview with platform sizes and per-size checkboxes',
+      tabsState.socialPresent &&
+        tabsState.socialSoon === 'Soon' &&
+        tabsState.socialLocked === 'true' &&
+        tabsState.socialPlatforms >= 8 &&
+        tabsState.socialCards >= 1,
+      `present ${tabsState.socialPresent} badge "${tabsState.socialSoon}" locked ${tabsState.socialLocked} platforms ${tabsState.socialPlatforms} cards ${tabsState.socialCards}`,
+    );
 
-    // The Library tab lists this session's photo, keeps its cut-out and can
-    // re-open it. Switch back to Photo afterwards so the rest of the flow runs
-    // against the result editor.
+    // The Library tab is a navigable "coming soon" preview: its content is inert
+    // and the centre shows the history placeholder.
     await page.evaluate(() => document.getElementById('tabLibrary').click());
     await page.waitForFunction(
-      () => document.querySelectorAll('.libraryCard').length > 0 && document.querySelector('.libraryBadge'),
+      () => document.getElementById('panelLibrary')?.hidden === false,
       { timeout: 30000 },
     );
     const libraryState = await page.evaluate(() => {
       const panel = document.getElementById('panelLibrary');
-      const card = document.querySelector('.libraryCard');
-      const checked = card?.querySelector('.libraryCheck');
-      if (checked) {
-        checked.checked = true;
-        checked.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+      const empty = document.getElementById('libraryEmpty');
       return {
         open: !panel?.hidden,
-        cards: document.querySelectorAll('.libraryCard').length,
-        badge: card?.querySelector('.libraryBadge')?.textContent ?? '',
-        name: card?.querySelector('.libraryName')?.textContent ?? '',
-        exportLabel: document.getElementById('libraryExportSelected')?.getAttribute('aria-label') ?? '',
+        locked: panel?.dataset.locked,
+        soon: document.querySelector('#panelLibrary .libraryPanel')?.dataset.soon,
+        placeholder: empty && !empty.hidden,
+        text: document.getElementById('libraryEmptyText')?.textContent ?? '',
+        badge: document.querySelector('#libraryEmpty .librarySoonBadge')?.textContent ?? '',
         menu: !!document.getElementById('libraryMenuWrap') && !document.getElementById('libraryMenuWrap').hidden,
+        toolbar: !!document.querySelector('#panelLibrary .libraryToolbar') &&
+          getComputedStyle(document.querySelector('#panelLibrary .libraryToolbar')).display !== 'none',
       };
     });
     record(
-      'the Library tab shows the session cut-out with export and its options menu',
+      'the Library tab is a coming-soon preview with a history placeholder',
       libraryState.open &&
-        libraryState.cards >= 1 &&
-        libraryState.badge === 'Cut-out' &&
-        /Export 1 selected/.test(libraryState.exportLabel) &&
-        libraryState.menu,
-      `open ${libraryState.open} cards ${libraryState.cards} badge "${libraryState.badge}" name "${libraryState.name}" export "${libraryState.exportLabel}"`,
+        libraryState.locked === 'true' &&
+        libraryState.soon === 'true' &&
+        libraryState.placeholder &&
+        /history/i.test(libraryState.text) &&
+        libraryState.badge === 'Coming soon' &&
+        libraryState.menu === false &&
+        libraryState.toolbar === false,
+      `open ${libraryState.open} locked ${libraryState.locked} soon ${libraryState.soon} text "${libraryState.text}" badge "${libraryState.badge}" menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
     );
     await page.evaluate(() => document.getElementById('tabStep').click());
 
@@ -1689,12 +1703,21 @@ try {
     );
     const sceneTabBefore = await page.evaluate(() => {
       const tab = document.getElementById('tabScene');
-      return { exists: !!tab, disabled: tab ? tab.disabled : true };
+      const panel = document.getElementById('panelScene');
+      return {
+        exists: !!tab,
+        disabled: tab ? tab.disabled : true,
+        locked: panel?.dataset.locked,
+        lockNote: !!document.getElementById('sceneLocked') && !document.getElementById('sceneLocked').hidden,
+      };
     });
     record(
-      'the Scene tab waits for a cut-out before it can be opened',
-      sceneTabBefore.exists && sceneTabBefore.disabled,
-      `exists ${sceneTabBefore.exists} disabled ${sceneTabBefore.disabled}`,
+      'the Scene tab is navigable before a cut-out while its content stays locked',
+      sceneTabBefore.exists &&
+        sceneTabBefore.disabled === false &&
+        sceneTabBefore.locked === 'true' &&
+        sceneTabBefore.lockNote,
+      `exists ${sceneTabBefore.exists} disabled ${sceneTabBefore.disabled} locked ${sceneTabBefore.locked} note ${sceneTabBefore.lockNote}`,
     );
 
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });

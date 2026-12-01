@@ -1509,9 +1509,10 @@
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
-                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene" disabled>Scene</button>
+                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene">Scene</button>
                   <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
-                  <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
+                  <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library<span class="editorTabBadge" aria-hidden="true">Soon</span></button>
+                  <button id="tabSocial" class="editorTab" role="tab" data-tab="social" aria-selected="false" aria-controls="panelSocial">Social<span class="editorTabBadge" aria-hidden="true">Soon</span></button>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button
@@ -1976,7 +1977,10 @@
                         <div class="bulkActions">
                           <button id="bulkPick" type="button" class="bulkToolBtn" aria-label="Add images" title="Add images">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M12 5v14M5 12h14" />
+                              <rect x="3" y="3" width="6.5" height="6.5" rx="1.4" />
+                              <rect x="3" y="14.5" width="6.5" height="6.5" rx="1.4" />
+                              <rect x="14.5" y="3" width="6.5" height="6.5" rx="1.4" />
+                              <path d="M17.75 13.4v7M14.25 16.9h7" />
                             </svg>
                           </button>
                           <button id="bulkBgButton" type="button" class="bulkToolBtn bulkColorBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="Bulk background colour" title="Bulk background colour" disabled>
@@ -2010,21 +2014,55 @@
                       <p id="bulkStatus" class="bulkStatus" role="status" hidden></p>
                       <div id="bulkGrid" class="bulkGrid"></div>
                       <div id="bulkEmpty" class="emptyState">
-                        <button id="bulkEmptyPick" type="button" class="emptyStateFigure" aria-label="Add photos" title="Add photos">
-                          <svg class="emptyStateGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M18 22H4a2 2 0 0 1-2-2V6" />
-                            <path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18" />
-                            <circle cx="12" cy="8" r="2" />
-                            <rect width="16" height="16" x="6" y="2" rx="2" />
-                          </svg>
-                        </button>
-                        <p class="emptyStateText">Add 5 by 5 images</p>
+                        <div class="bulkSlotGrid" role="group" aria-label="Add photos">
+                          <button id="bulkEmptyPick" type="button" class="bulkSlot bulkSlot--add" aria-label="Add photos" title="Add photos">
+                            <svg class="bulkSlotGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <rect x="3" y="3" width="6.5" height="6.5" rx="1.4" />
+                              <rect x="3" y="14.5" width="6.5" height="6.5" rx="1.4" />
+                              <rect x="14.5" y="3" width="6.5" height="6.5" rx="1.4" />
+                              <path d="M17.75 13.4v7M14.25 16.9h7" />
+                            </svg>
+                          </button>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                          <span class="bulkSlot" aria-hidden="true"></span>
+                        </div>
                       </div>
                     </div>
                   </div>
 
                   <!-- Scene Tab: static environments over the existing cut-out -->
                   <div id="panelScene" class="editorPanel scenePanel" role="tabpanel" aria-labelledby="tabScene" hidden>
+                    <div id="sceneLocked" class="panelLockNote" hidden>
+                      <span class="panelLockIcon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                          <rect x="4" y="11" width="16" height="10" rx="2" />
+                          <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                        </svg>
+                      </span>
+                      <p>Process a photo first — the scene tools unlock with your cut-out.</p>
+                    </div>
                     <div class="sceneWorkspace">
                       <div class="scenePreviewCol">
                         <div class="sceneActionsBar">
@@ -2155,9 +2193,15 @@
                             <path d="M12 7v5l4 2" />
                           </svg>
                         </span>
-                        <p id="libraryEmptyText" class="emptyStateText" hidden></p>
+                        <p id="libraryEmptyText" class="emptyStateText">Your processed photos will appear here as history.</p>
+                        <span class="librarySoonBadge">Coming soon</span>
                       </div>
                     </div>
+                  </div>
+
+                  <!-- Social Tab: export the cut-out at platform-specific sizes -->
+                  <div id="panelSocial" class="editorPanel socialPanel" role="tabpanel" aria-labelledby="tabSocial" hidden>
+                    <div id="socialPanel"></div>
                   </div>
 
                   <!-- Manual Retouch Panel — floating, draggable icon toolbar over the photo -->

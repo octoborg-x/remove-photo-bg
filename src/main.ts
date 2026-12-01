@@ -163,8 +163,10 @@ import {
   stepPhase,
   stepTitle,
   STUDIO_TABS,
+  tabContentLocked,
   tabEnabled,
   tabHasEngineControls,
+  tabPreviewOnly,
   type StudioTab,
 } from './features/background-removal/studio-view';
 import {
@@ -195,6 +197,8 @@ import type {
   WorkerProgressMessage,
 } from './features/background-removal/types';
 import { createScenePanel } from './features/scenes/scene-panel';
+import { createSocialPanel } from './features/social/social-panel';
+import { createFilenamePrompt } from './features/background-removal/filename-prompt';
 import { createImageEditorDialog } from './features/background-removal/image-editor-dialog';
 import {
   alphaBytesFromCanvas,
@@ -252,12 +256,14 @@ const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   scene: document.getElementById('tabScene')! as HTMLButtonElement,
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
   library: document.getElementById('tabLibrary')! as HTMLButtonElement,
+  social: document.getElementById('tabSocial')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
   scene: document.getElementById('panelScene')!,
   bulk: document.getElementById('panelBulk')!,
   library: document.getElementById('panelLibrary')!,
+  social: document.getElementById('panelSocial')!,
 };
 
 // Session library controls. The kebab menu lives in the tab row, so it only
@@ -265,6 +271,7 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
 const libraryGridEl = document.getElementById('libraryGrid');
 const libraryEmptyEl = document.getElementById('libraryEmpty');
 const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
+const libraryPanelEl = document.querySelector<HTMLElement>('#panelLibrary .libraryPanel');
 const libraryClearBtn = document.getElementById('libraryClear') as HTMLButtonElement | null;
 const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
 const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
@@ -285,6 +292,7 @@ const libraryExportSelectedBtn = document.getElementById('libraryExportSelected'
 // result exists.
 const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
+const sceneLockedEl = document.getElementById('sceneLocked');
 const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
 const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
@@ -309,6 +317,16 @@ const scenePanel = createScenePanel({
   getProduct: () => lastResultCanvas,
   onCloseDrawer: () => setSceneDrawerOpen(false),
   onExit: () => setSceneMode(false),
+  log: (message) => log(message),
+});
+
+// The filename prompt lives inside the studio layer so it stays interactive
+// while the page behind the studio is inert.
+const promptFilename = createFilenamePrompt(studioEl);
+const socialPanel = createSocialPanel({
+  root: document.getElementById('socialPanel')!,
+  getProduct: () => lastResultCanvas,
+  promptFilename: (defaultName) => promptFilename({ defaultName }),
   log: (message) => log(message),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
@@ -506,16 +524,29 @@ limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
 function renderStudioView(): void {
   for (const tab of STUDIO_TABS) {
     const selected = studioView.tab === tab;
+    const locked = tabContentLocked(studioView, tab);
     tabButtons[tab].setAttribute('aria-selected', String(selected));
     tabButtons[tab].disabled = !tabEnabled(studioView, tab) && !selected;
+    tabButtons[tab].classList.toggle('editorTab--locked', locked);
+    tabButtons[tab].classList.toggle('editorTab--soon', tabPreviewOnly(tab));
     tabPanels[tab].hidden = !selected;
+    tabPanels[tab].inert = locked;
+    tabPanels[tab].dataset.locked = String(locked);
+    tabPanels[tab].setAttribute('aria-disabled', String(locked));
   }
   const phase = stepPhase(studioView);
   // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open.
-  if (libraryMenuWrapEl) libraryMenuWrapEl.hidden = studioView.tab !== 'library';
+  // which shares the tab row and only shows while that tab is open. The
+  // preview-only Library tab keeps the menu closed.
+  if (libraryMenuWrapEl) {
+    libraryMenuWrapEl.hidden = studioView.tab !== 'library' || tabPreviewOnly('library');
+  }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
+  // Scene is navigable before a cut-out, but the workspace stays locked and the
+  // title keeps its disabled colour until a result exists.
+  if (sceneLockedEl) sceneLockedEl.hidden = studioView.hasResult;
+  if (libraryPanelEl) libraryPanelEl.dataset.soon = String(tabPreviewOnly('library'));
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -561,6 +592,7 @@ function renderStudioView(): void {
     scenePanel.refreshProduct();
   }
   if (studioView.tab === 'library') renderLibrary();
+  if (studioView.tab === 'social') socialPanel.refreshSource();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
@@ -905,6 +937,9 @@ document.addEventListener('keydown', (e) => {
   // The quality-report modal closes itself and must not also close the studio.
   const reportDialog = document.getElementById('qualityReportModal');
   if (reportDialog && !reportDialog.hidden) return;
+  // The filename prompt closes itself and must not also close the studio.
+  const filenamePrompts = document.querySelectorAll<HTMLElement>('.filenamePrompt');
+  if (Array.from(filenamePrompts).some((el) => !el.hidden)) return;
   // Same for the crop/resize dialog.
   const imageEditor = document.getElementById('imageEditOverlay');
   if (imageEditor && !imageEditor.hidden) return;
@@ -2764,16 +2799,23 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
 
 function renderLibrary(): void {
   if (!libraryGridEl) return;
-  const visible = visibleLibraryEntries();
+  const soon = tabPreviewOnly('library');
+  const visible = soon ? [] : visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
-    libraryEmptyEl.hidden = visible.length > 0;
+    libraryEmptyEl.hidden = soon ? false : visible.length > 0;
     if (libraryEmptyTextEl) {
-      const noMatches = session.entries.length > 0 && visible.length === 0;
-      libraryEmptyTextEl.hidden = !noMatches;
-      libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
+      if (soon) {
+        libraryEmptyTextEl.hidden = false;
+        libraryEmptyTextEl.textContent = 'Your processed photos will appear here as history.';
+      } else {
+        const noMatches = session.entries.length > 0 && visible.length === 0;
+        libraryEmptyTextEl.hidden = !noMatches;
+        libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
+      }
     }
   }
+  if (soon) return;
   for (const entry of visible) {
     const checked = libraryChecked.has(entry.id);
     const card = document.createElement('div');

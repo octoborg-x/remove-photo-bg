@@ -100,6 +100,20 @@ function template(): string {
     <div id="sceneCategories" class="sceneCategories" role="group" aria-label="Filter scenes by category"></div>
     <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
 
+    <div class="sceneCustomUpload">
+      <input id="sceneCustomFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+      <button id="sceneCustomBtn" type="button" class="sceneCustomBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 16V4" />
+          <path d="m7 9 5-5 5 5" />
+          <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        </svg>
+        <span>Use a background from my device</span>
+      </button>
+      <button id="sceneCustomClear" type="button" class="sceneCustomClear" hidden>Remove custom background</button>
+      <p class="sceneCustomHint">PNG, JPG or WebP. The image stays in this browser session.</p>
+    </div>
+
     <div class="scenePremiumHead">
       <h4>Premium collections</h4>
       <span class="scenePremiumBadge">Locked</span>
@@ -215,6 +229,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const categoriesEl = must<HTMLElement>('sceneCategories');
   const galleryEl = must<HTMLElement>('sceneGallery');
   const premiumEl = must<HTMLElement>('scenePremium');
+  const customFileInput = must<HTMLInputElement>('sceneCustomFile');
+  const customBtn = must<HTMLButtonElement>('sceneCustomBtn');
+  const customClearBtn = must<HTMLButtonElement>('sceneCustomClear');
   const formatSelect = must<HTMLSelectElement>('sceneFormat');
   const sizeSelect = must<HTMLSelectElement>('sceneSize');
   const downloadBtn = must<HTMLButtonElement>('sceneDownload');
@@ -252,6 +269,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   let productRevision = 0;
   let previewProductBitmap: ImageBitmap | null = null;
   let previewProductRevision = -1;
+  let customBackground: SceneImage | null = null;
+  let customBackgroundUrl: string | null = null;
 
   const log = (message: string): void => options.log?.(message);
 
@@ -273,6 +292,44 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
 
   function setLoading(value: boolean): void {
     stageEl.dataset.loading = value ? 'true' : 'false';
+  }
+
+  function updateCustomUi(): void {
+    customClearBtn.hidden = !customBackground;
+    customBtn.dataset.active = String(Boolean(customBackground));
+    root.dataset.custom = String(Boolean(customBackground));
+  }
+
+  function clearCustomBackground(): void {
+    if (customBackgroundUrl) URL.revokeObjectURL(customBackgroundUrl);
+    customBackgroundUrl = null;
+    customBackground = null;
+    updateCustomUi();
+  }
+
+  async function useCustomBackground(file: File): Promise<void> {
+    if (customBackgroundUrl) URL.revokeObjectURL(customBackgroundUrl);
+    const url = URL.createObjectURL(file);
+    customBackgroundUrl = url;
+    try {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      await img.decode();
+      if (!img.naturalWidth || !img.naturalHeight) throw new Error('empty image');
+      customBackground = img;
+      lastKey = '';
+      updateCustomUi();
+      setStatus(`Custom background: ${file.name}`);
+      log(`Scene custom background: ${file.name}`);
+      scheduleRender(true);
+    } catch {
+      URL.revokeObjectURL(url);
+      customBackgroundUrl = null;
+      customBackground = null;
+      updateCustomUi();
+      setStatus('That image could not be used as a background.');
+    }
   }
 
   function updateStageMeta(): void {
@@ -455,6 +512,11 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   function chooseScene(sceneId: string): void {
     const next = selectScene(state, sceneId);
     if (next === state) return;
+    // Picking a library scene is an explicit choice, so drop a custom upload.
+    if (customBackground) {
+      clearCustomBackground();
+      lastKey = '';
+    }
     applyState(next, { sync: true, force: true });
     updateGallerySelection();
     const scene = sceneById(sceneId);
@@ -525,7 +587,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     setLoading(true);
 
     const scene = currentScene();
-    const background = await assets.get(scene.background);
+    const background = customBackground ?? (await assets.get(scene.background));
     if (token !== renderToken || disposed) return;
     if (!background) {
       setLoading(false);
@@ -569,7 +631,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       root.dataset.renderMs = result.ms.toFixed(1);
       updateRootData();
       const output = resolveOutputSize(state.sizePresetId);
-      setStatus(`${scene.name} · ${output.width} × ${output.height} export`);
+      setStatus(`${customBackground ? 'Custom background' : scene.name} · ${output.width} × ${output.height} export`);
     } catch (err) {
       showStageMessage('The scene preview could not be rendered.');
       setStatus(err instanceof Error ? err.message : 'Scene preview failed.');
@@ -644,7 +706,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     setStatus('Rendering export…');
     try {
       const transparent = isTransparentExport(format);
-      const background = transparent ? null : await assets.get(scene.background);
+      const background = transparent ? null : customBackground ?? (await assets.get(scene.background));
       if (!transparent && !background) {
         setStatus('This scene image is unavailable, so the export was cancelled.');
         renderGallery();
@@ -668,9 +730,10 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
           transparent,
         });
         const dataUrl = encodeSceneCanvas(target, format, state.backdrop);
-        triggerDownload(dataUrl, sceneExportFileName(state.sceneId, state.sizePresetId, format));
+        const exportBase = customBackground ? 'custom-background' : state.sceneId;
+        triggerDownload(dataUrl, sceneExportFileName(exportBase, state.sizePresetId, format));
         setStatus(`Exported ${info.label} at ${size.width} × ${size.height}.`);
-        log(`Scene export: ${scene.name} · ${info.label} · ${size.width}×${size.height}`);
+        log(`Scene export: ${customBackground ? 'Custom background' : scene.name} · ${info.label} · ${size.width}×${size.height}`);
       } finally {
         if (typeof ImageBitmap !== 'undefined' && productImage instanceof ImageBitmap) productImage.close();
       }
@@ -739,6 +802,18 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     applyState(setSceneFormat(state, formatSelect.value as SceneEditorState['format'], sceneFormatSupported('webp-scene')), { sync: true });
     setStatus(sceneFormatInfo(state.format).description);
   });
+  customBtn.addEventListener('click', () => customFileInput.click());
+  customFileInput.addEventListener('change', () => {
+    const file = customFileInput.files?.[0];
+    customFileInput.value = '';
+    if (file) void useCustomBackground(file);
+  });
+  customClearBtn.addEventListener('click', () => {
+    clearCustomBackground();
+    lastKey = '';
+    setStatus('Custom background removed.');
+    scheduleRender(true);
+  });
   downloadBtn.addEventListener('click', () => void exportScene());
   drawerCloseBtn.addEventListener('click', () => options.onCloseDrawer?.());
   clearBtn.addEventListener('click', () => options.onExit?.());
@@ -766,6 +841,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   updateRootData();
   syncControls();
   updateExportAvailability();
+  updateCustomUi();
 
   return {
     open(): void {
@@ -792,6 +868,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       open = false;
       if (rafId) cancelAnimationFrame(rafId);
       closePreviewProduct();
+      clearCustomBackground();
       assets.clear();
     },
   };

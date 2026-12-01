@@ -7,8 +7,10 @@ import {
   shouldInertSibling,
   stepPhase,
   stepTitle,
+  tabContentLocked,
   tabEnabled,
   tabHasEngineControls,
+  tabPreviewOnly,
   type StudioViewState,
 } from './studio-view';
 
@@ -94,8 +96,8 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
-  it('lists the tabs in Photo, Scene, Bulk, Library order', () => {
-    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library']);
+  it('lists the tabs in Photo, Scene, Bulk, Library, Social order', () => {
+    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social']);
   });
 
   it('the console and engine controls belong to the step tab only', () => {
@@ -103,6 +105,7 @@ describe('reduceStudio step transitions', () => {
     expect(tabHasEngineControls('bulk')).toBe(false);
     expect(tabHasEngineControls('scene')).toBe(false);
     expect(tabHasEngineControls('library')).toBe(false);
+    expect(tabHasEngineControls('social')).toBe(false);
   });
 
   it('the library tab is always available', () => {
@@ -111,16 +114,30 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(running, 'library')).toBe(true);
   });
 
-  it('the scene tab waits for a cut-out', () => {
-    expect(tabEnabled(initialStudioView(), 'scene')).toBe(false);
+  it('the scene tab is navigable before a cut-out but its content is locked', () => {
+    expect(tabEnabled(initialStudioView(), 'scene')).toBe(true);
+    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(true);
     const withResult = run([{ type: 'run-start' }, { type: 'result' }]);
     expect(tabEnabled(withResult, 'scene')).toBe(true);
+    expect(tabContentLocked(withResult, 'scene')).toBe(false);
     // A Stage-1 preview is already usable by the compositor.
     const preview = run([{ type: 'run-start' }, { type: 'preview' }]);
     expect(tabEnabled(preview, 'scene')).toBe(true);
-    // Selecting a new photo drops the result and the scene tab with it.
+    expect(tabContentLocked(preview, 'scene')).toBe(false);
+    // Selecting a new photo drops the result and locks the scene workspace.
     const cleared = reduceStudio(withResult, { type: 'select-image' });
-    expect(tabEnabled(cleared, 'scene')).toBe(false);
+    expect(tabContentLocked(cleared, 'scene')).toBe(true);
+  });
+
+  it('the Library and Social tabs are navigable previews with inert content', () => {
+    for (const tab of ['library', 'social'] as const) {
+      expect(tabPreviewOnly(tab)).toBe(true);
+      expect(tabEnabled(initialStudioView(), tab)).toBe(true);
+      expect(tabContentLocked(initialStudioView(), tab)).toBe(true);
+    }
+    expect(tabPreviewOnly('scene')).toBe(false);
+    expect(tabContentLocked(initialStudioView(), 'step')).toBe(false);
+    expect(tabContentLocked(initialStudioView(), 'bulk')).toBe(false);
   });
 
   it('a late result does not yank the user off the Bulk tab', () => {

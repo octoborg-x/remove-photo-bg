@@ -14,10 +14,10 @@ const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
     // The maps must cover the full tab set, or a tab click would throw.
-    for (const id of ['tabStep', 'tabScene', 'tabBulk', 'tabLibrary']) {
+    for (const id of ['tabStep', 'tabScene', 'tabBulk', 'tabLibrary', 'tabSocial']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    for (const id of ['panelStep', 'panelScene', 'panelBulk', 'panelLibrary']) {
+    for (const id of ['panelStep', 'panelScene', 'panelBulk', 'panelLibrary', 'panelSocial']) {
       expect(HTML).toContain(`id="${id}"`);
     }
     expect(MAIN).toMatch(/step:\s*document\.getElementById\('tabStep'\)/);
@@ -27,6 +27,8 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/scene:\s*document\.getElementById\('panelScene'\)/);
     expect(MAIN).toMatch(/library:\s*document\.getElementById\('tabLibrary'\)/);
     expect(MAIN).toMatch(/library:\s*document\.getElementById\('panelLibrary'\)/);
+    expect(MAIN).toMatch(/social:\s*document\.getElementById\('tabSocial'\)/);
+    expect(MAIN).toMatch(/social:\s*document\.getElementById\('panelSocial'\)/);
   });
 
   it('keeps one step tab whose title is always Photo', () => {
@@ -422,18 +424,21 @@ describe('studio UI refinements', () => {
     expect(head).not.toMatch(/>0 \/ 5</);
     expect(head).toContain('0 / 0');
     expect(MAIN).toMatch(/bulkSelectionCountEl\.textContent = `\$\{checked\} \/ \$\{total\}`/);
-    // The old paragraph placeholder is replaced by the photo-tab figure, with a
-    // multi-photo icon, that also opens the picker.
-    const empty = HTML.slice(HTML.indexOf('id="bulkEmpty"'), HTML.indexOf('id="retouchPanel"'));
+    // The old paragraph placeholder is replaced by a 5 × 5 slot grid; the first
+    // slot is the add-images button and carries a multi-plus glyph.
+    const empty = HTML.slice(HTML.indexOf('id="bulkEmpty"'), HTML.indexOf('id="panelScene"'));
     expect(empty).toContain('class="emptyState"');
+    expect(empty).toContain('class="bulkSlotGrid"');
     expect(empty).toContain('id="bulkEmptyPick"');
-    expect(empty).toContain('class="emptyStateFigure"');
-    // A multi-photo glyph with a caption underneath marks the placeholder as an
-    // add-images input; the plus badge is gone.
-    expect(empty).toContain('class="emptyStateGlyph"');
-    expect(empty).not.toContain('class="emptyStatePlus"');
-    expect(empty).toMatch(/class="emptyStateText">Add 5 by 5 images</);
-    expect(empty).not.toMatch(/Pick up to five photos/);
+    expect(empty).toContain('class="bulkSlot bulkSlot--add"');
+    expect(empty).toContain('class="bulkSlotGlyph"');
+    // 25 slots in total (the add button + 24 decorative cells).
+    expect((empty.match(/class="bulkSlot"/g) ?? []).length).toBe(24);
+    expect(empty).not.toContain('emptyStateText');
+    expect(empty).not.toContain('Add 5 by 5 images');
+    // The toolbar add icon is the multi-plus glyph too.
+    expect(head).not.toMatch(/<path d="M12 5v14M5 12h14" \/>/);
+    expect(head).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
     // The explanatory paragraph placeholder is gone; only the image placeholder remains.
     expect(HTML).not.toContain('bulkDefaultsHint');
     expect(HTML).not.toMatch(/Bulk always runs with the default engine settings/);

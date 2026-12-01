@@ -1,9 +1,17 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'scene' | 'bulk' | 'library';
+export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social';
 
-export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk', 'library'];
+export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk', 'library', 'social'];
+
+/**
+ * Tabs that are shown as a preview of a future feature: they stay navigable so
+ * the layout is visible, but every control inside is inert and the title carries
+ * a "Soon" badge. Removing an id here turns the feature back on without any
+ * other change.
+ */
+export const PREVIEW_ONLY_TABS: readonly StudioTab[] = ['library', 'social'];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -103,18 +111,33 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
   if (tab === 'step') return true;
   if (tab === 'scene') {
-    // Scenes composite an existing cut-out, so there is nothing to show before
-    // the first result. A run in flight that already painted a preview keeps the
-    // tab usable; the selected tab itself never becomes unclickable.
-    return state.hasResult || state.tab === 'scene';
+    // Scene stays navigable even before a cut-out exists: the tab opens on a
+    // disabled preview of the scene workspace (see `tabContentLocked`).
+    return true;
   }
-  if (tab === 'library') {
-    // The session library is always available — it is the user's own history.
+  if (tab === 'library' || tab === 'social') {
+    // Preview-only tabs are navigable so their layout can be inspected; the
+    // content itself is inert.
     return true;
   }
   // The bulk queue can be prepared while idle; a run in flight owns the engine,
   // so switching away then would only hide the progress the user needs.
   return !state.running || state.tab === 'bulk';
+}
+
+/** True when the tab is a navigable preview of an unfinished feature. */
+export function tabPreviewOnly(tab: StudioTab): boolean {
+  return PREVIEW_ONLY_TABS.includes(tab);
+}
+
+/**
+ * True when the tab's content must be inert. Scene unlocks once a cut-out
+ * exists; the preview-only tabs never unlock until they ship.
+ */
+export function tabContentLocked(state: StudioViewState, tab: StudioTab): boolean {
+  if (tab === 'scene') return !state.hasResult;
+  if (tab === 'library' || tab === 'social') return true;
+  return false;
 }
 
 /** The console and engine controls belong to the step editor, not the queues. */

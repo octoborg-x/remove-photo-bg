@@ -1,9 +1,17 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'bulk' | 'library';
+export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social';
 
-export const STUDIO_TABS: readonly StudioTab[] = ['step', 'bulk', 'library'];
+export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk', 'library', 'social'];
+
+/**
+ * Tabs that are shown as a preview of a future feature: they stay navigable so
+ * the layout is visible, but every control inside is inert and the title carries
+ * a "Soon" badge. Removing an id here turns the feature back on without any
+ * other change.
+ */
+export const PREVIEW_ONLY_TABS: readonly StudioTab[] = ['library', 'social'];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -14,20 +22,19 @@ export function stepPhase(state: StudioViewState): StepPhase {
   return state.running ? 'processing' : 'input';
 }
 
-/** The step tab's label follows the current step. */
-export function stepTitle(state: StudioViewState): string {
-  switch (stepPhase(state)) {
-    case 'processing':
-      return 'Processing';
-    case 'result':
-      return 'Result';
-    default:
-      return 'Photo';
-  }
+/** The step tab keeps one stable label: the photo editor. */
+export function stepTitle(_state: StudioViewState): string {
+  return 'Photo';
 }
 
 /** Floating overlays that stay interactive while the studio inerts the page. */
-export const STUDIO_KEEP_INTERACTIVE_IDS: readonly string[] = ['toastHost', 'cmdPalette'];
+export const STUDIO_KEEP_INTERACTIVE_IDS: readonly string[] = [
+  'toastHost',
+  'cmdPalette',
+  // The quality-report dialog lives beside the studio so `position: fixed` is
+  // viewport-based; it must stay clickable while the studio is open.
+  'qualityReportModal',
+];
 
 /** True when a sibling of the studio should be made inert while it is open. */
 export function shouldInertSibling(siblingId: string, isActiveSibling: boolean): boolean {
@@ -83,9 +90,11 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
       // result and marks it refining. The result is already exportable in this
       // state; `running` stays true so the console still shows the job as in
       // flight and a later `result` (or `error`) can settle it.
-      return { ...state, tab: 'step', hasResult: true, refining: true, percent: null };
+      // The tab is left alone: a late refinement must not yank a user who moved
+      // to the Bulk tab back to the photo editor.
+      return { ...state, hasResult: true, refining: true, percent: null };
     case 'result':
-      return { ...state, tab: 'step', running: false, hasResult: true, refining: false, percent: 100 };
+      return { ...state, running: false, hasResult: true, refining: false, percent: 100 };
     case 'show-background':
       // The user picked a new background colour. It changes the preview, the
       // export and the compare view, all of which belong to the step result, so
@@ -101,11 +110,34 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 
 export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
   if (tab === 'step') return true;
+  if (tab === 'scene') {
+    // Scene stays navigable even before a cut-out exists: the tab opens on a
+    // disabled preview of the scene workspace (see `tabContentLocked`).
+    return true;
+  }
+  if (tab === 'library' || tab === 'social') {
+    // Preview-only tabs are navigable so their layout can be inspected; the
+    // content itself is inert.
+    return true;
+  }
   // The bulk queue can be prepared while idle; a run in flight owns the engine,
   // so switching away then would only hide the progress the user needs.
-  if (tab === 'bulk') return !state.running || state.tab === 'bulk';
-  // The session library is always available — it is the user's own history.
-  return true;
+  return !state.running || state.tab === 'bulk';
+}
+
+/** True when the tab is a navigable preview of an unfinished feature. */
+export function tabPreviewOnly(tab: StudioTab): boolean {
+  return PREVIEW_ONLY_TABS.includes(tab);
+}
+
+/**
+ * True when the tab's content must be inert. Scene unlocks once a cut-out
+ * exists; the preview-only tabs never unlock until they ship.
+ */
+export function tabContentLocked(state: StudioViewState, tab: StudioTab): boolean {
+  if (tab === 'scene') return !state.hasResult;
+  if (tab === 'library' || tab === 'social') return true;
+  return false;
 }
 
 /** The console and engine controls belong to the step editor, not the queues. */

@@ -29,6 +29,86 @@ and the CSP stays `connect-src 'self'`. See `docs/analytics-architecture.md`,
 uploads everywhere except the text-only analytics module, which is separately
 asserted to contain no image code.
 
+## Smart Scenes (static product backgrounds)
+
+`src/features/scenes/` composites the existing cut-out onto static WebP
+environments with Canvas 2D — **no model, no API, no GPU**. Keep it that way: the
+feature must not import `features/background-removal` internals beyond the shared
+export helpers, and it must never touch the product canvas's alpha (it only draws
+it with `source-over`). Scene metadata lives in `catalog.ts`; positioning and
+shadow maths are pure (`placement.ts`, `shadow.ts`) and unit-tested; the worker
+is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
+`single-inference-worker` guard forbids a second `*.worker.ts`). Backgrounds are
+`public/scenes/free/<id>.webp` (1600 × 1200) with 480 × 360 thumbnails; see
+`docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
+`#tabScene`/`#panelScene`, enabled only when a result exists; `reduceStudio` no
+longer forces `tab: 'step'` on `preview`/`result` so a late refinement cannot
+yank the user out of Scenes. The Scene tab owns a two-column workspace: the
+composite stage on the left and the scene library beside it (a bottom sheet on
+phones), so the library never covers the product. `#sceneButton` in the Photo
+actions only opens the tab; `#sceneClear` returns to Photo. The `.sceneLoading`
+and `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
+compositing round-trip. Browser coverage lives in Scenario 1b of
+`scripts/run-browser-tests.mjs` (160 checks).
+
+Photography effects extend that same pipeline, never a second editor:
+`src/features/scenes/effects/` holds the typed state/presets/reducers
+(`effect-types.ts`, `effect-presets.ts`, `effect-state.ts`) and the pure RGBA
+transforms (`tone.ts`, `lighting.ts`, `finishing.ts`). `SceneEditorState.effects`
+is neutral by default (`enabled: true`, all values 0), and `sceneRenderKey`
+includes every pixel-affecting value. `drawScene` processes the product on a temp
+surface (tone → alpha-clipped lighting) and then applies vignette/grain to the
+finished frame; neutral effects take the direct-draw fast path. The source
+`lastResultCanvas` is read-only, alpha is preserved by every transform, and the
+worker request carries `effects` as plain data. `#sceneEffectsBtn` opens
+`#sceneMenuEffects`; `#sceneEffectsReset` resets effects only, and
+`#sceneEffectsCompare` is a hold-to-compare that bypasses effects without
+changing stored values. Do not add a model, API, dependency, or claim
+physically accurate relighting / depth-aware blur.
+
+## Crop & resize (Photo result)
+
+`#cropButton` / `#resizeButton` in the Photo result actions open
+`#imageEditOverlay`, a dialog built by
+`src/features/background-removal/image-editor-dialog.ts`. Crop is manual (drag a
+rect on the photo, drag the box to move, eight handles to resize) and numeric
+(X/Y/width/height inputs); resize offers width/height inputs, an aspect lock, a
+scale slider and a corner drag. Geometry lives in `image-edit.ts` (clamped to
+`MIN_CROP_SIDE`, max side 8192) and is unit-tested. Resize shows the downscaled
+result live in the dialog (`transform: scale()` about the image centre; upscale is
+capped at 100%) and a second corner drag continues from the current percentage,
+not from 100%. Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`,
+recomputes `lastResultAlpha` from the canvas (`alphaBytesFromCanvas`),
+crops/resizes `lastResultImageData` for the compare "before", bumps
+`resultRevision` and writes the edited PNG back to the library entry;
+`currentImageData` is never mutated, so re-processing stays non-destructive.
+
+## Session Library
+
+The tabs are **Photo, Scene, Bulk, Library** (`STUDIO_TABS` order and the markup
+order must match). The Library tab is session-only: `session-library.ts` holds a
+pure reducer over `SessionEntry` records (`add`, `set-result`, `add-version`,
+`activate`, `remove`; 12-entry budget), while `main.ts` owns the blobs and object
+URLs. Every loaded photo adds a placeholder, every inference result fills its
+cut-out (`storeLibraryResult`, serialised so a preview cannot land after its
+refined final), and a re-process adds a new version. Re-opening a completed entry
+restores the full-resolution PNG without inference; an unprocessed entry re-runs
+from its stored blob. The grid supports a name filter, per-card selection,
+select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
+the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
+The library is never persisted across reloads.
+
+## Retouch toolbar placement
+
+The manual retouch bar (`#retouchPanel`) is **fixed-positioned over the photo**, not a
+row in the tab body: opening it must not change `#outputFrame`'s box. `main.ts` places it
+over the brush canvas (`#retouchCanvas`), drags it from `#retouchGrip` (or the toolbar's
+empty space) with pointer capture, nudges it with the arrow keys, resets on double-click,
+and clamps it to `.studioTabBody` (re-clamped on resize/scroll via ResizeObserver). On
+phones (≤639px) the tool row is `nowrap` + `overflow-x: auto` and `#retouchSave` /
+`#retouchCancel` sit outside it in `.retouchActions` so Save never scrolls away. The brush
+popover lives outside `.retouchToolbar` so the scroll container cannot clip it.
+
 ## Seeing an attached image (there is no vision model)
 
 The default LLM profile here is **not vision-capable**, and every `inspect_image_with_vision`

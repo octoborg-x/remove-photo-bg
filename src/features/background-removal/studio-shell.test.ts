@@ -1,5 +1,5 @@
 // Source-level guards for the studio shell wired in main.ts: the shared settings
-// sidebar, the Library tab, the export bar, and the tiled-inference path. These
+// sidebar, the Bulk tab, the export bar, and the tiled-inference path. These
 // cannot be exercised in the sandbox (they need a DOM + a real model run), so
 // they are pinned at the source level, like single-inference-worker.test.ts.
 import { describe, it, expect } from 'vitest';
@@ -14,21 +14,26 @@ const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
     // The maps must cover the full tab set, or a tab click would throw.
-    for (const id of ['tabStep', 'tabBulk', 'tabLibrary']) {
+    for (const id of ['tabStep', 'tabScene', 'tabBulk', 'tabLibrary', 'tabSocial']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    for (const id of ['panelStep', 'panelBulk', 'panelLibrary']) {
+    for (const id of ['panelStep', 'panelScene', 'panelBulk', 'panelLibrary', 'panelSocial']) {
       expect(HTML).toContain(`id="${id}"`);
     }
     expect(MAIN).toMatch(/step:\s*document\.getElementById\('tabStep'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('tabBulk'\)/);
-    expect(MAIN).toMatch(/library:\s*document\.getElementById\('tabLibrary'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('panelBulk'\)/);
+    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('tabScene'\)/);
+    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('panelScene'\)/);
+    expect(MAIN).toMatch(/library:\s*document\.getElementById\('tabLibrary'\)/);
+    expect(MAIN).toMatch(/library:\s*document\.getElementById\('panelLibrary'\)/);
+    expect(MAIN).toMatch(/social:\s*document\.getElementById\('tabSocial'\)/);
+    expect(MAIN).toMatch(/social:\s*document\.getElementById\('panelSocial'\)/);
   });
 
-  it('keeps one step tab whose title follows the current step', () => {
-    // The old Photo/Processing/Result/Compare tabs are gone; one tab carries the
-    // step title from the pure state helper.
+  it('keeps one step tab whose title is always Photo', () => {
+    // The old Photo/Processing/Result/Compare tabs are gone; the single step tab
+    // keeps the stable Photo label while its view changes.
     expect(HTML).not.toContain('id="tabInput"');
     expect(HTML).not.toContain('id="tabProcessing"');
     expect(HTML).not.toContain('id="tabResult"');
@@ -45,11 +50,53 @@ describe('studio shell wiring (main.ts + index.html)', () => {
 
   it('shows the engine controls sidebar only on the step tab', () => {
     // The top-bar toggle is enabled on the step editor and disabled on the
-    // Bulk and Library tabs, where the sidebar is forced closed.
+    // Bulk tab, where the sidebar is forced closed.
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
     expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
     expect(MAIN).not.toMatch(/sidebarToggleBtn\.hidden = false/);
+  });
+
+  it('keeps Smart Scenes in its own tab beside the Photo result', () => {
+    // The scene stage, library, tools and dropdowns live in #panelScene, not
+    // overlaid on the Photo frame. The Photo action is only a launcher.
+    const scenePanel = HTML.slice(
+      HTML.indexOf('id="panelScene"'),
+      HTML.indexOf('id="retouchPanel"'),
+    );
+    for (const id of ['sceneFrame', 'sceneStage', 'sceneDrawer', 'sceneTools', 'sceneLibraryBtn']) {
+      expect(scenePanel).toContain(`id="${id}"`);
+    }
+    expect(scenePanel).toMatch(/id="sceneAdjustBtn"[\s\S]*id="sceneShadowBtn"[\s\S]*id="sceneBgBtn"/);
+    // The stage was moved out of the Photo frame.
+    const outputFrame = HTML.slice(HTML.indexOf('id="outputFrame"'), HTML.indexOf('id="panelBulk"'));
+    expect(outputFrame).not.toContain('id="sceneStage"');
+    // Leaving the tab returns to Photo, and the tab waits for a result.
+    expect(MAIN).toMatch(/const sceneActive = studioView\.tab === 'scene' && studioView\.hasResult/);
+    expect(MAIN).toMatch(/sceneStageEl\.hidden = !sceneActive/);
+    expect(MAIN).toMatch(/else if \(studioView\.tab === 'scene'\) \{\s*setStudioTab\('step', true\)/);
+    // The loading hint is a label, never a hit target, so dragging survives a
+    // compositing round-trip.
+    expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
+  });
+
+  it('offers manual and numeric crop and resize on the Photo result', () => {
+    const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelBulk"'));
+    expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
+    expect(HTML).toContain('id="imageEditOverlay"');
+    for (const id of ['imageEditCropBox', 'imageEditResizeHandle', 'imageEditX', 'imageEditY',
+      'imageEditW', 'imageEditH', 'imageEditWidth', 'imageEditHeight', 'imageEditScale',
+      'imageEditLockAspect', 'imageEditApply']) {
+      expect(HTML).not.toContain(`id="${id}"`); // built by the dialog component
+    }
+    expect(MAIN).toMatch(/createImageEditorDialog\(/);
+    expect(MAIN).toMatch(/function applyCropEdit\(/);
+    expect(MAIN).toMatch(/function applyResizeEdit\(/);
+    expect(MAIN).toMatch(/cropCanvas\(source, rect\)/);
+    expect(MAIN).toMatch(/resizeCanvas\(source, size\.width, size\.height\)/);
+    expect(MAIN).toMatch(/lastResultAlpha = alphaBytesFromCanvas\(canvas\)/);
+    expect(CSS).toMatch(/\.imageEditCropBox\s*\{/);
+    expect(CSS).toMatch(/\.imageEditHandle\[data-handle='se'\]\s*\{/);
   });
 
   it('hides the sidebar entirely when it is collapsed', () => {
@@ -254,15 +301,6 @@ describe('studio UI refinements', () => {
     expect(CSS).toMatch(/\.sidebarBadge\s*\{/);
   });
 
-  it('keeps every re-processed cut-out as its own library version', () => {
-    expect(MAIN).toMatch(/type: 'add-version'/);
-    expect(MAIN).toMatch(/libraryResultBlobs/);
-    expect(MAIN).toMatch(/function openLibraryResult\(/);
-    expect(MAIN).toMatch(/function beginLibraryRun\(/);
-    // A re-opened result loads the stored PNG instead of re-running inference.
-    expect(MAIN).toMatch(/entry\.resultUrl && libraryResultBlobs\.has\(id\)/);
-  });
-
   it('offers a reset-to-defaults control for every engine option', () => {
     expect(HTML).toContain('id="resetEngineBtn"');
     expect(MAIN).toMatch(/function resetEngineOptions\(/);
@@ -294,11 +332,6 @@ describe('studio UI refinements', () => {
     expect(CSS).toMatch(/\.downloadMenu\s*\{[^}]*position:\s*fixed/s);
   });
 
-  it('greys the Library tab title while library saving is off', () => {
-    expect(MAIN).toMatch(/tabButtons\.library\.dataset\.saving = librarySavingEnabled \? 'on' : 'off'/);
-    expect(CSS).toMatch(/\.editorTab\[data-saving='off'\]/);
-  });
-
   it('offers a Bulk tab for up to five photos', () => {
     expect(HTML).toContain('id="panelBulk"');
     expect(HTML).toContain('id="bulkPick"');
@@ -315,23 +348,25 @@ describe('studio UI refinements', () => {
     // bundled into one ZIP archive.
     expect(HTML).toContain('id="bulkDownloadAll"');
     expect(MAIN).toMatch(/function downloadAllBulk\(/);
-    expect(MAIN).toMatch(/canvasToDataUrl\(canvas, exportFormat, background\)/);
+    expect(MAIN).toMatch(/canvasToDataUrl\(canvas, exportFormat, item\.background \?\? background\)/);
     expect(MAIN).toMatch(/createZipBlob\(entries\)/);
     expect(MAIN).toMatch(/dataUrlToBytes\(dataUrl\)/);
     expect(MAIN).toMatch(/link\.download = `background-removed-\$\{entries\.length\}-photos\.zip`/);
   });
 
-  it('saves bulk cut-outs to the library and can stop saving or delete selected', () => {
-    // A bulk run goes through the same loader, so its result fills a library
-    // entry exactly like a single run.
-    expect(MAIN).toMatch(/await loadImageFromFile\(file, librarySavingEnabled\)/);
-    expect(MAIN).toMatch(/if \(!librarySavingEnabled \|\| token !== libraryRunToken\) return/);
-    expect(HTML).toContain('id="librarySaveToggle"');
-    expect(HTML).toContain('id="libraryClear"');
-    expect(MAIN).toMatch(/function applyLibrarySaveUi\(/);
-    expect(MAIN).toMatch(/function deleteSelectedLibrary\(/);
-    expect(MAIN).toMatch(/libraryClearBtn\.disabled = checkedCount === 0/);
-    expect(MAIN).toMatch(/LS_LIBRARY_SAVE/);
+  it('opens a clicked bulk image in the Photo tab instead of selecting it', () => {
+    expect(MAIN).toMatch(/async function openBulkItemInStep\(/);
+    expect(MAIN).toMatch(/const open = \(\): void => void openBulkItemInStep\(item\.id\)/);
+    expect(MAIN).toMatch(/setStudioTab\('step', true\)/);
+    expect(MAIN).not.toMatch(/await loadImageFromFile\(file, librarySavingEnabled\)/);
+  });
+
+  it('dims disabled top-bar buttons and keeps the bulk counter subtle', () => {
+    expect(CSS).toMatch(/\.studioBarBtn:disabled\s*\{[^}]*opacity:\s*0\.32/s);
+    expect(CSS).toMatch(/\.studioBarBtn:disabled\s*\{[^}]*cursor:\s*not-allowed/s);
+    expect(CSS).toMatch(/\.bulkCount\s*\{[^}]*color:\s*var\(--color-slate-400\)/s);
+    expect(CSS).toMatch(/\.bulkCount\s*\{[^}]*opacity:\s*0\.55/s);
+    expect(CSS).toMatch(/\[data-theme='dark'\] \.bulkCount\s*\{[^}]*opacity:\s*0\.5/s);
   });
 
   it('gives the editor the full width on mobile and keeps it scrollable', () => {
@@ -374,25 +409,6 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(/bulkBgButton\.disabled = checked === 0/);
   });
 
-  it('replaces the tab-row switch with a kebab menu holding the toggle and storage rows', () => {
-    const tabs = HTML.slice(HTML.indexOf('class="studioTabs"'), HTML.indexOf('id="studioWorkspace"'));
-    expect(tabs).toContain('id="libraryMenuBtn"');
-    expect(tabs).toContain('id="librarySaveToggle"');
-    expect(tabs).toContain('role="menuitemcheckbox"');
-    expect(tabs).toContain('class="saveSwitchTrack"');
-    // Storage rows sit flat inside the menu, under the saving toggle.
-    expect(tabs).toMatch(/id="librarySaveToggle"[\s\S]*id="libraryStats"[\s\S]*id="libraryStatUsed"/);
-    // The standalone donut icon and its popup are gone.
-    expect(HTML).not.toContain('id="libraryUsageChartBtn"');
-    expect(HTML).not.toContain('id="libraryUsagePopup"');
-    // It is not one of the Library toolbar icon buttons.
-    expect(HTML).not.toMatch(/libraryToolbarRight[\s\S]{0,400}?id="librarySaveToggle"/);
-    expect(CSS).toMatch(/\.libraryMenuWrap\s*\{[^}]*margin-left:\s*auto/s);
-    expect(MAIN).toMatch(/librarySaveToggleEl\.setAttribute\('aria-checked'/);
-    expect(MAIN).toMatch(/libraryMenuWrapEl\.hidden = studioView\.tab !== 'library'/);
-    expect(MAIN).toMatch(/function closeLibraryMenu\(/);
-  });
-
   it('puts the bulk icon toolbar in the title slot and a figure in the empty state', () => {
     const head = HTML.slice(HTML.indexOf('class="bulkHead"'), HTML.indexOf('id="bulkStatus"'));
     expect(head).toContain('class="bulkToolbar"');
@@ -406,45 +422,29 @@ describe('studio UI refinements', () => {
     // The old active/limit counter next to the add icon is gone.
     expect(head).not.toContain('id="bulkCount"');
     expect(head).not.toMatch(/>0 \/ 5</);
-    expect(head).toContain('0 selected / 0 total');
-    expect(MAIN).toMatch(/bulkSelectionCountEl\.textContent = `\$\{checked\} selected \/ \$\{total\} total`/);
-    // The old paragraph placeholder is replaced by the photo-tab figure, with a
-    // multi-photo icon, that also opens the picker.
-    const empty = HTML.slice(HTML.indexOf('id="bulkEmpty"'), HTML.indexOf('id="panelLibrary"'));
+    expect(head).toContain('0 / 0');
+    expect(MAIN).toMatch(/bulkSelectionCountEl\.textContent = `\$\{checked\} \/ \$\{total\}`/);
+    // The old paragraph placeholder is replaced by a 5 × 5 slot grid; the first
+    // slot is the add-images button and carries a multi-plus glyph.
+    const empty = HTML.slice(HTML.indexOf('id="bulkEmpty"'), HTML.indexOf('id="panelScene"'));
     expect(empty).toContain('class="emptyState"');
+    expect(empty).toContain('class="bulkSlotGrid"');
     expect(empty).toContain('id="bulkEmptyPick"');
-    expect(empty).toContain('class="emptyStateFigure"');
-    // A multi-photo glyph with a caption underneath marks the placeholder as an
-    // add-images input; the plus badge is gone.
-    expect(empty).toContain('class="emptyStateGlyph"');
-    expect(empty).not.toContain('class="emptyStatePlus"');
-    expect(empty).toMatch(/class="emptyStateText">Add 5 by 5 images</);
-    expect(empty).not.toMatch(/Pick up to five photos/);
+    expect(empty).toContain('class="bulkSlot bulkSlot--add"');
+    expect(empty).toContain('class="bulkSlotGlyph"');
+    // 25 slots in total (the add button + 24 decorative cells).
+    expect((empty.match(/class="bulkSlot"/g) ?? []).length).toBe(24);
+    expect(empty).not.toContain('emptyStateText');
+    expect(empty).not.toContain('Add 5 by 5 images');
+    // The toolbar add icon is the multi-plus glyph too.
+    expect(head).not.toMatch(/<path d="M12 5v14M5 12h14" \/>/);
+    expect(head).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
     // The explanatory paragraph placeholder is gone; only the image placeholder remains.
     expect(HTML).not.toContain('bulkDefaultsHint');
     expect(HTML).not.toMatch(/Bulk always runs with the default engine settings/);
     expect(MAIN).toMatch(/bulkEmptyPickBtn\?\.addEventListener\('click', pickBulkFiles\)/);
   });
 
-  it('uses a larger grey figure for the library placeholder and three storage rows', () => {
-    const empty = HTML.slice(HTML.indexOf('id="libraryEmpty"'), HTML.indexOf('id="retouchPanel"'));
-    expect(empty).toContain('class="emptyStateFigure"');
-    expect(empty).toContain('class="emptyStateGlyph"');
-    // The Library cannot add images, so its figure stays non-interactive with no plus badge.
-    expect(empty).not.toContain('id="libraryEmptyPick"');
-    expect(empty).not.toContain('class="emptyStatePlus"');
-    expect(empty).not.toMatch(/Photos you process stay on this device/);
-    expect(MAIN).toMatch(/libraryEmptyTextEl\.hidden = !noMatches/);
-    expect(MAIN).not.toMatch(/libraryEmptyPickBtn/);
-    const stats = HTML.slice(HTML.indexOf('id="libraryStats"'), HTML.indexOf('id="libraryClear"'));
-    expect(stats).toMatch(/>Used<[\s\S]*id="libraryStatUsed"/);
-    expect(stats).toMatch(/>Left<[\s\S]*id="libraryStatLeft"/);
-    expect(stats).toMatch(/>Total<[\s\S]*id="libraryStatTotal"/);
-    expect(stats).not.toMatch(/Types PNG/);
-    expect(MAIN).toMatch(/libraryStatUsedEl\.textContent = formatBytes\(usage\.usedBytes\)/);
-    expect(MAIN).toMatch(/libraryStatLeftEl\.textContent = formatBytes\(usage\.leftBytes\)/);
-    expect(MAIN).toMatch(/libraryStatTotalEl\.textContent = formatBytes\(usage\.budgetBytes\)/);
-  });
 });
 
 describe('floating notifications', () => {
@@ -497,5 +497,55 @@ describe('floating notifications', () => {
     expect(MAIN).toMatch(/function requestDownloadConfirmation\(\): Promise<boolean>/);
     // A dismissed prompt cancels the run instead of leaving it waiting forever.
     expect(MAIN).toMatch(/if \(!canDownload\)\s*\{/);
+  });
+});
+
+describe('result toolbar, compare, and quality report', () => {
+  it('puts compare and retouch beside choose-another-photo, without a Compare label', () => {
+    expect(HTML).toMatch(
+      /class="resultActions"[\s\S]*?id="newPhotoBtn"[\s\S]*?id="resultCompareToggle"[\s\S]*?id="resultEditToggle"/,
+    );
+    expect(HTML).not.toMatch(/<span>Compare<\/span>/);
+    // The old floating corner buttons are gone.
+    expect(CSS).not.toMatch(/\.resultCompareToggle\s*\{[^}]*position:\s*absolute/s);
+    expect(CSS).not.toMatch(/\.resultEditToggle\s*\{[^}]*position:\s*absolute/s);
+  });
+
+  it('drops the horizontal slider in the result editor', () => {
+    expect(CSS).toMatch(/\.resultCompare \.compareRange\s*\{[^}]*clip-path:\s*inset\(50%\)/s);
+  });
+
+  it('strengthens the divider and fades the grip when the pointer leaves', () => {
+    expect(CSS).toMatch(/\.resultCompare \.compareGrip\s*\{[^}]*opacity:\s*0/s);
+    expect(CSS).toMatch(/\.resultCompare\[data-hover='true'\] \.compareGrip\s*\{[^}]*opacity:\s*1/s);
+    expect(CSS).toMatch(/\.resultCompare\[data-hover='true'\] \.compareDivider\s*\{[^}]*opacity:\s*0\.72/s);
+    expect(readFileSync(resolve(ROOT, 'src/features/compare-slider.ts'), 'utf8')).toMatch(
+      /pointerleave[\s\S]*?dataset\.hover = 'false'/,
+    );
+  });
+
+  it('fades the Photo view when a bulk image is opened', () => {
+    expect(MAIN).toMatch(/function replayStepFade\(/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file\);\s*replayStepFade\(\)/);
+    expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
+  });
+
+  it('fades every appearing button and respects reduced motion', () => {
+    expect(CSS).toMatch(/button\s*\{\s*animation:\s*buttonFadeIn/s);
+    expect(CSS).toMatch(/prefers-reduced-motion[\s\S]*?button,[\s\S]*?animation:\s*none/s);
+  });
+
+  it('shows the runtime chip the provider the user just picked', () => {
+    // Both the manual selector and Reset must clear the old reported provider.
+    expect(MAIN).toMatch(/selectedProvider = providerToggle\.value;[\s\S]*?actualProvider = 'none';/);
+    expect(MAIN).toMatch(/selectedProvider = defaultProvider;[\s\S]*?actualProvider = 'none';/);
+  });
+
+  it('keeps the report trigger in the Console heading and opens it as a modal', () => {
+    expect(HTML).toMatch(/id="privacyToggle"[\s\S]*?id="reportProblemBtn"/);
+    expect(HTML).toMatch(/id="qualityReportModal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+    expect(HTML).not.toMatch(/class="qualityReport"/);
+    expect(CSS).toMatch(/\.reportModal\s*\{[^}]*position:\s*fixed/s);
+    expect(CSS).toMatch(/\.qualityReportForm\s*\{[^}]*overflow-y:\s*auto/s);
   });
 });

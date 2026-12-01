@@ -5,7 +5,7 @@
 export type CommandCategory = 'Studio' | 'Samples' | 'Navigation' | 'Appearance';
 
 export type CommandAction =
-  | { type: 'open-studio'; tab?: 'step' | 'bulk' | 'library' }
+  | { type: 'open-studio'; tab?: 'step' | 'bulk' }
   | { type: 'load-sample'; url: string; filename: string }
   | { type: 'scroll-to'; selector: string }
   | { type: 'set-theme'; mode: 'light' | 'dark' | 'system' };
@@ -38,15 +38,6 @@ export const COMMAND_ITEMS: readonly CommandItem[] = [
     shortcut: 'B',
     keywords: ['bulk', 'batch', 'zip', 'multiple', 'five', 'ecommerce'],
     action: { type: 'open-studio', tab: 'bulk' },
-  },
-  {
-    id: 'studio-library',
-    label: 'Open Session Library',
-    description: 'Inspect cut-outs created during this browser session',
-    category: 'Studio',
-    shortcut: 'L',
-    keywords: ['library', 'history', 'session', 'versions', 'recent'],
-    action: { type: 'open-studio', tab: 'library' },
   },
   {
     id: 'sample-perfume',

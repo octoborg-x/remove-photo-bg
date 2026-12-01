@@ -550,6 +550,13 @@
     accent-color: var(--color-blue-600);
   }
 
+  /* Sections animate in from the side; before they assemble their translate
+     widens the page on a phone. `clip` trims that overflow without creating a
+     scroll container, so the sticky header and vertical scrolling are untouched. */
+  main {
+    overflow-x: clip;
+  }
+
   /* ——— Showcase gallery: one comparison at a time + a thumb rail ———
      The examples are all in the DOM; only the selected panel is visible, so the
      stage can never overflow the card. The rail is a horizontally scrollable
@@ -1477,8 +1484,10 @@
     position: fixed;
     inset: 0;
     margin: 0;
-    width: 100vw;
+    width: 100%;
     height: 100dvh;
+    max-height: 100dvh;
+    overscroll-behavior: none;
     z-index: 60;
     display: flex;
     flex-direction: column;
@@ -1499,8 +1508,15 @@
   html.ui-ready .studio-layer.is-open {
     transition: opacity 0.28s ease-in-out, transform 0.28s ease-in-out;
   }
+  /* The studio is a full-screen layer. Locking the root as well as the body
+     keeps the landing page from widening the layout viewport (which made the
+     studio look shifted on phones) and from showing through at the bottom or
+     the right edge when the page rubber-bands. */
+  html.studio-open,
   body.studio-open {
     overflow: hidden;
+    height: 100%;
+    overscroll-behavior: none;
   }
 
   /* ——— Studio opening scene ———
@@ -1615,9 +1631,15 @@
   .studioBarBtn[hidden] {
     display: none;
   }
-  .studioBarBtn:hover {
+  .studioBarBtn:hover:not(:disabled) {
     background: var(--color-slate-200);
     color: var(--color-slate-900);
+  }
+  .studioBarBtn:disabled {
+    opacity: 0.32;
+    background: transparent;
+    color: var(--color-slate-400);
+    cursor: not-allowed;
   }
   .studioBarBtn svg {
     width: 1.15rem;
@@ -1719,8 +1741,8 @@
     background: transparent;
   }
   #panelStep,
-  #panelBulk,
-  #panelLibrary {
+  #panelScene,
+  #panelBulk {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
@@ -1730,8 +1752,8 @@
     overflow-y: auto;
   }
   #panelStep[hidden],
-  #panelBulk[hidden],
-  #panelLibrary[hidden] {
+  #panelScene[hidden],
+  #panelBulk[hidden] {
     display: none;
   }
   /* The step tab is one panel holding the current step's view: the drop zone,
@@ -1988,6 +2010,7 @@
      wiring as the Compare tab. The composite is the full-size layer; the
      original sits on top, clipped to the left of the divider. */
   .resultCompare {
+    position: relative;
     width: auto;
     max-width: 100%;
     height: 100%;
@@ -2028,8 +2051,33 @@
     clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
   }
   .resultCompare .compareRange {
-    flex: none;
-    margin-top: 0.5rem;
+    /* The vertical divider is the only visible control in the result editor.
+       Keep the range in the DOM for keyboard users, but out of sight. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  /* The divider is fully opaque while the pointer is away; hovering the photo
+     dims it and fades the centre grip in. */
+  .resultCompare .compareDivider {
+    opacity: 1;
+    transition: opacity 0.24s ease;
+  }
+  .resultCompare[data-hover='true'] .compareDivider {
+    opacity: 0.72;
+  }
+  .resultCompare .compareGrip {
+    opacity: 0;
+    transition: opacity 0.24s ease;
+  }
+  .resultCompare[data-hover='true'] .compareGrip {
+    opacity: 1;
   }
   /* The slider is opt-in: the Result tab shows only the cut-out until the
      compare button is pressed. */
@@ -2038,66 +2086,19 @@
   .resultCompare[data-compare-on='false'] .compareRange {
     display: none;
   }
-  /* Floats over the image's top-right corner, independent of the slider. */
-  .resultCompareToggle {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    z-index: 3;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.32rem 0.65rem;
-    border: 0;
-    border-radius: 999px;
-    background: rgb(15 23 42 / 0.72);
-    color: #f8fafc;
-    font-size: 0.7rem;
-    font-weight: 600;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    transition: background 0.15s ease;
+  /* Compare and retouch sit in the result action row beside "choose another
+     photo". Both use the shared round icon-button shell; only the pressed state
+     differs. */
+  #studio .resultCompareToggle[aria-pressed='true'] {
+    background: color-mix(in oklab, var(--color-blue-500) 22%, transparent);
+    border-color: color-mix(in oklab, var(--color-blue-400) 40%, transparent);
+    color: #ffffff;
   }
-  .resultCompareToggle[hidden] {
-    display: none;
-  }
-  .resultCompareToggle:hover {
-    background: rgb(15 23 42 / 0.88);
-  }
-  .resultCompareToggle[aria-pressed='true'] {
-    background: var(--color-blue-600);
-    color: var(--color-white);
-  }
-  .resultCompareToggle svg {
-    width: 0.95rem;
-    height: 0.95rem;
-  }
-  /* Manual retouch: a circular pencil button in the image's top-left corner. */
-  .resultEditToggle {
-    position: absolute;
-    top: 0.6rem;
-    left: 0.6rem;
-    z-index: 4;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    border: 0;
-    border-radius: 999px;
-    background: rgb(15 23 42 / 0.72);
-    color: #f8fafc;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    transition: background 0.15s ease;
-  }
+  .resultCompareToggle[hidden],
   .resultEditToggle[hidden] {
     display: none;
   }
-  .resultEditToggle:hover {
-    background: rgb(15 23 42 / 0.88);
-  }
+  .resultCompareToggle svg,
   .resultEditToggle svg {
     width: 1rem;
     height: 1rem;
@@ -2109,12 +2110,18 @@
   .resultCompare.retouchOn .compareRange {
     display: none;
   }
+  /* The brush canvas is a replaced element with the photo's intrinsic pixel
+     size; constraining both axes (never forcing width AND height to 100%) keeps
+     the photo's aspect ratio when the retouch toolbar changes the stage height. */
   .retouchCanvas {
     position: absolute;
     inset: 0;
+    margin: auto;
     z-index: 2;
-    width: 100%;
-    height: 100%;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
     touch-action: none;
     cursor: crosshair;
   }
@@ -2158,6 +2165,26 @@
     min-height: 0;
     overflow-y: auto;
     padding: 0.75rem;
+    display: flex;
+    flex-direction: column;
+  }
+  /* The commit actions never scroll out of reach: on short screens the settings
+     above them scroll and this footer stays pinned to the bottom of the panel. */
+  .sidebarFooter {
+    position: sticky;
+    bottom: 0;
+    margin: auto -0.75rem -0.75rem;
+    padding: 0.55rem 0.75rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    background: color-mix(in srgb, var(--color-slate-50) 92%, transparent);
+    backdrop-filter: blur(10px);
+    border-top: 1px solid var(--color-slate-200);
+    z-index: 2;
+  }
+  .sidebarFooter > * {
+    margin: 0;
   }
   .sidebarHead {
     display: flex;
@@ -2457,21 +2484,95 @@
     }
   }
 
-  /* ——— Manual retouch panel: compact icon-only toolbar ——— */
+  /* ——— Manual retouch panel: a floating, draggable icon toolbar ———
+     It used to sit in the tab body under the image, which stole height from the
+     stage the user is painting on. It is now fixed-positioned over the image
+     frame (main.ts computes the start point and clamps drags to the editor) and
+     takes no layout space at all. */
   .retouchPanel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 50;
     flex: none;
+    width: max-content;
+    max-width: calc(100vw - 1.5rem);
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    padding: 0.3rem 0.5rem;
+    justify-content: flex-start;
+    gap: 0.45rem;
+    padding: 0.3rem 0.5rem 0.3rem 0.3rem;
     border: 1px solid var(--color-slate-200);
     border-radius: 999px;
-    background: var(--color-slate-50);
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow:
+      0 18px 40px -18px rgb(9 9 11 / 0.45),
+      0 2px 8px rgb(9 9 11 / 0.1);
+    cursor: grab;
+    user-select: none;
+    animation: retouchPanelIn 0.18s ease;
+  }
+  .retouchPanel.is-dragging {
+    cursor: grabbing;
+    box-shadow:
+      0 24px 48px -18px rgb(9 9 11 / 0.5),
+      0 3px 10px rgb(9 9 11 / 0.14);
   }
   .retouchPanel[hidden] {
     display: none;
   }
+  @keyframes retouchPanelIn {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .retouchPanel {
+      animation: none;
+    }
+  }
+
+  /* Explicit drag handle: a real button so it is focusable and the arrow keys
+     can nudge the bar (main.ts handles both pointer and keyboard movement). */
+  .retouchGrip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 2.25rem;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 0.6rem;
+    background: transparent;
+    color: var(--color-slate-400);
+    cursor: grab;
+    touch-action: none;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .retouchGrip:hover,
+  .retouchPanel.is-dragging .retouchGrip {
+    background: var(--color-slate-100);
+    color: var(--color-slate-600);
+  }
+  .retouchGrip:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .retouchGripDots {
+    width: 0.4rem;
+    height: 1.15rem;
+    background-image: radial-gradient(currentColor 1.2px, transparent 1.3px);
+    background-size: 0.4rem 0.4rem;
+    background-position: 0 0;
+  }
+
 
   .retouchToolbar {
     display: flex;
@@ -2483,6 +2584,12 @@
     display: inline-flex;
     gap: 0.1rem;
     position: relative;
+  }
+  .retouchActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex: none;
   }
   .retouchDivider {
     width: 1px;
@@ -2546,6 +2653,7 @@
 
   .retouchHint {
     display: none;
+    margin-left: auto;
     font-size: 0.64rem;
     font-weight: 500;
     color: var(--color-slate-400);
@@ -2555,6 +2663,44 @@
   @media (min-width: 860px) {
     .retouchHint {
       display: inline;
+    }
+  }
+
+  /* Phones: keep the bar to one compact row that is narrower than the stage.
+     The buttons scroll horizontally instead of wrapping, so the bar never
+     covers a third of the photo. The grip and the hint stay in place. */
+  @media (max-width: 639px) {
+    .retouchPanel {
+      max-width: min(calc(100vw - 3rem), 19rem);
+      gap: 0.3rem;
+      padding: 0.22rem 0.35rem 0.22rem 0.22rem;
+    }
+    .retouchGrip {
+      width: 1.35rem;
+      height: 2rem;
+    }
+    .retouchIconBtn {
+      width: 2rem;
+      height: 2rem;
+    }
+    .retouchIconBtn svg {
+      width: 1rem;
+      height: 1rem;
+    }
+    .retouchDivider {
+      height: 1.1rem;
+      margin: 0 0.1rem;
+    }
+    .retouchToolbar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      touch-action: pan-x;
+      -webkit-overflow-scrolling: touch;
+    }
+    .retouchToolbar::-webkit-scrollbar {
+      display: none;
     }
   }
 
@@ -2616,156 +2762,7 @@
     background: var(--color-blue-50);
   }
 
-  /* ——— Library tab: this session's images ——— */
-  .libraryPanel {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-  }
-  .libraryHead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.35rem;
-    flex-wrap: wrap;
-  }
-  .libraryActions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-  }
-  .librarySaveToggle {
-    padding: 0.3rem 0.7rem;
-    border-radius: 0.6rem;
-    border: 1px solid var(--color-emerald-200, #a7f3d0);
-    background: var(--color-emerald-50, #ecfdf5);
-    color: var(--color-emerald-700, #047857);
-    font-size: 0.7rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .librarySaveToggle[data-off='true'] {
-    border-color: var(--color-slate-300);
-    background: var(--color-white);
-    color: var(--color-slate-500);
-  }
-  .libraryTitle {
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: var(--color-slate-900);
-  }
-  .libraryClear {
-    padding: 0.3rem 0.7rem;
-    border-radius: 0.6rem;
-    border: 1px solid var(--color-slate-200);
-    background: var(--color-white);
-    color: var(--color-slate-600);
-    font-size: 0.7rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .libraryClear:hover {
-    background: var(--color-slate-100);
-  }
-  .libraryHint {
-    font-size: 0.7rem;
-    color: var(--color-slate-400);
-    margin-bottom: 0.75rem;
-  }
-  .libraryGrid {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-    gap: 0.75rem;
-    align-content: start;
-  }
-  .libraryCard {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.5rem;
-    border-radius: 0.8rem;
-    border: 1px solid var(--color-slate-200);
-    background: var(--color-white);
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-  .libraryCard:hover {
-    border-color: var(--color-blue-300, #93c5fd);
-  }
-  .libraryCard[data-active='true'] {
-    border-color: var(--color-blue-500);
-    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 22%, transparent);
-  }
-  .libraryThumb {
-    width: 100%;
-    aspect-ratio: 1;
-    object-fit: contain;
-    border-radius: 0.55rem;
-    background-color: var(--color-slate-100);
-    background-image:
-      linear-gradient(45deg, var(--color-slate-200) 25%, transparent 25%),
-      linear-gradient(-45deg, var(--color-slate-200) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, var(--color-slate-200) 75%),
-      linear-gradient(-45deg, transparent 75%, var(--color-slate-200) 75%);
-    background-size: 0.75rem 0.75rem;
-    background-position: 0 0, 0 0.375rem, 0.375rem -0.375rem, -0.375rem 0;
-  }
-  .libraryMeta {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    min-width: 0;
-  }
-  .libraryName {
-    font-size: 0.7rem;
-    font-weight: 600;
-    color: var(--color-slate-800);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .libraryDims {
-    font-size: 0.62rem;
-    color: var(--color-slate-400);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .libraryBadge {
-    align-self: flex-start;
-    padding: 0.05rem 0.4rem;
-    border-radius: 9999px;
-    background: var(--color-blue-50);
-    color: var(--color-blue-700);
-    font-size: 0.58rem;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-  }
-  .libraryRemove {
-    position: absolute;
-    top: 0.3rem;
-    right: 0.3rem;
-    width: 1.2rem;
-    height: 1.2rem;
-    border-radius: 9999px;
-    border: 0;
-    background: rgb(15 23 42 / 0.6);
-    color: #fff;
-    font-size: 0.75rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-  .libraryRemove:hover {
-    background: rgb(15 23 42 / 0.85);
-  }
-  /* ——— Empty-state figure (shared by the Bulk and Library tabs) ——— */
+  /* ——— Empty-state figure (shared by the Bulk tab) ——— */
   .emptyState {
     display: flex;
     flex-direction: column;
@@ -2801,15 +2798,6 @@
     outline: 2px solid var(--color-blue-600);
     outline-offset: 2px;
   }
-  /* The Library figure is informational only: that tab has no add-image flow. */
-  span.emptyStateFigure {
-    cursor: default;
-  }
-  span.emptyStateFigure:hover {
-    border-color: var(--color-slate-200);
-    background: var(--color-slate-100);
-    color: var(--color-slate-400);
-  }
   .emptyStateGlyph {
     width: 2.75rem;
     height: 2.75rem;
@@ -2832,209 +2820,6 @@
   .libraryPanel > .emptyState {
     flex: 1;
   }
-  /* ——— Library tab icon toolbar & storage chart ——— */
-  .libraryToolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding-bottom: 0.65rem;
-    margin-bottom: 0.65rem;
-    border-bottom: 1px solid var(--color-slate-200);
-  }
-  .libraryToolbarLeft {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    min-width: 0;
-    flex: 1;
-  }
-  .libraryToolbarRight {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    flex: none;
-  }
-  .librarySelectAll {
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-  }
-  .librarySelectAll input[type='checkbox'] {
-    width: 1.05rem;
-    height: 1.05rem;
-    accent-color: var(--color-blue-600);
-    cursor: pointer;
-  }
-  .libraryFilterWrap {
-    position: relative;
-    display: flex;
-    align-items: center;
-    flex: 1;
-    max-width: 16rem;
-  }
-  .libraryFilterIcon {
-    position: absolute;
-    left: 0.6rem;
-    width: 0.95rem;
-    height: 0.95rem;
-    color: var(--color-slate-400);
-    pointer-events: none;
-  }
-  .libraryFilterWrap input {
-    width: 100%;
-    height: 2.2rem;
-    padding-left: 2rem;
-    padding-right: 0.75rem;
-    border-radius: 0.65rem;
-    border: 1px solid var(--color-slate-200);
-    background: var(--color-white);
-    color: var(--color-slate-900);
-    font-size: 0.78rem;
-    outline: none;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  }
-  .libraryFilterWrap input:focus {
-    border-color: var(--color-blue-600);
-    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-600) 20%, transparent);
-  }
-  .libraryIconBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.2rem;
-    height: 2.2rem;
-    border-radius: 0.65rem;
-    border: 1px solid var(--color-slate-200);
-    background: var(--color-white);
-    color: var(--color-slate-700);
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-  }
-  .libraryIconBtn:hover {
-    background: var(--color-slate-100);
-    color: var(--color-slate-900);
-    border-color: var(--color-slate-300);
-  }
-  .libraryIconBtn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .libraryIconBtn[data-off='true'] {
-    color: var(--color-slate-400);
-    background: var(--color-slate-100);
-    border-color: var(--color-slate-200);
-  }
-  .libraryIconBtn svg {
-    width: 1.05rem;
-    height: 1.05rem;
-  }
-  .libraryMenuWrap {
-    position: relative;
-    display: inline-flex;
-    margin-left: auto;
-  }
-  .libraryMenuWrap[hidden] {
-    display: none;
-  }
-  .libraryMenuBtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: 0.6rem;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--color-slate-500);
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-  .libraryMenuBtn:hover {
-    background: var(--color-slate-100);
-    color: var(--color-slate-900);
-  }
-  .libraryMenuBtn:focus-visible {
-    outline: 2px solid var(--color-blue-600);
-    outline-offset: 2px;
-  }
-  .libraryMenuBtn svg {
-    width: 1.1rem;
-    height: 1.1rem;
-  }
-  .libraryMenu {
-    position: absolute;
-    top: calc(100% + 0.4rem);
-    right: 0;
-    z-index: 30;
-    width: 15rem;
-    padding: 0.35rem;
-    border-radius: 0.75rem;
-    background: var(--color-white);
-    border: 1px solid var(--color-slate-200);
-    box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
-  }
-  .libraryMenu[hidden] {
-    display: none;
-  }
-  .libraryMenuItem {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    width: 100%;
-    padding: 0.5rem 0.55rem;
-    border: 0;
-    border-radius: 0.55rem;
-    background: transparent;
-    text-align: left;
-    cursor: pointer;
-  }
-  .libraryMenuItem:hover {
-    background: var(--color-slate-50);
-  }
-  .libraryMenuItem:focus-visible {
-    outline: 2px solid var(--color-blue-600);
-    outline-offset: -2px;
-  }
-  .libraryMenuLabel {
-    flex: 1;
-    min-width: 0;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--color-slate-800);
-  }
-  .libraryMenuState {
-    font-size: 0.65rem;
-    font-weight: 700;
-    color: var(--color-slate-500);
-  }
-  .libraryStats {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.7rem;
-    line-height: 1.4;
-    color: var(--color-slate-600);
-    margin-top: 0.25rem;
-    padding: 0.5rem 0.55rem 0.35rem;
-    border-top: 1px solid var(--color-slate-100);
-  }
-  .libraryStatRow {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 1rem;
-    font-variant-numeric: tabular-nums;
-  }
-  .libraryStatLabel {
-    color: var(--color-slate-500);
-  }
-  .libraryStatValue {
-    color: var(--color-slate-900);
-    font-weight: 700;
-  }
-
-  .libraryCheck,
   .bulkCheck {
     position: absolute;
     top: 0.35rem;
@@ -3045,7 +2830,6 @@
     accent-color: var(--color-blue-600);
     cursor: pointer;
   }
-  .libraryCard[data-checked='true'],
   .bulkCard[data-checked='true'] {
     border-color: var(--color-blue-400, #60a5fa);
     box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 16%, transparent);
@@ -3068,8 +2852,14 @@
   }
   .bulkCount {
     font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--color-slate-500);
+    font-weight: 500;
+    color: var(--color-slate-400);
+    opacity: 0.55;
+    font-variant-numeric: tabular-nums;
+  }
+  [data-theme='dark'] .bulkCount {
+    color: var(--color-slate-600);
+    opacity: 0.5;
   }
   .bulkActions {
     display: flex;
@@ -3288,42 +3078,9 @@
     color: var(--color-blue-700);
     background: var(--color-blue-50);
   }
-  /* Library saving off greys the Library title, mirroring a disabled tab. */
-  .editorTab[data-saving='off'],
-  .editorTab[data-saving='off'][aria-selected='true'] {
-    color: var(--color-slate-400);
-  }
   .editorTab:disabled {
     opacity: 0.4;
     cursor: not-allowed;
-  }
-  /* Library saving switch inside the Library kebab menu. The track and knob are
-     the icon; the menu row carries the text label. */
-  .saveSwitchTrack {
-    position: relative;
-    flex: none;
-    width: 2.15rem;
-    height: 1.2rem;
-    border-radius: 9999px;
-    background: var(--color-blue-600);
-    transition: background 0.18s ease;
-  }
-  .saveSwitchKnob {
-    position: absolute;
-    top: 0.15rem;
-    left: 1.1rem;
-    width: 0.9rem;
-    height: 0.9rem;
-    border-radius: 50%;
-    background: var(--color-white);
-    box-shadow: 0 1px 2px rgb(15 23 42 / 0.35);
-    transition: left 0.18s ease;
-  }
-  .libraryMenuItem[data-off='true'] .saveSwitchTrack {
-    background: var(--color-slate-300);
-  }
-  .libraryMenuItem[data-off='true'] .saveSwitchKnob {
-    left: 0.15rem;
   }
   .editorPanel[hidden] {
     display: none;
@@ -3829,47 +3586,119 @@
     color: var(--color-blue-600);
   }
 
-  /* ——— Report a quality problem ——— */
-  .qualityReport {
-    margin-top: 1.25rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--color-slate-100);
+  /* ——— Report a quality problem (modal) ——— */
+  .reportModal {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+  .reportModal[hidden] {
+    display: none;
+  }
+  .reportModalBackdrop {
+    position: fixed;
+    inset: 0;
+    background: rgb(9 9 11 / 0.42);
+    backdrop-filter: blur(4px);
+    animation: reportFade 0.2s ease;
   }
   .reportProblemBtn {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    flex: none;
     border: 1px solid var(--color-slate-200);
     background: var(--color-slate-50);
     color: var(--color-slate-600);
-    border-radius: 10px;
-    padding: 0.5rem 0.85rem;
-    font-size: 0.78rem;
+    border-radius: 999px;
+    padding: 0.28rem 0.6rem;
+    font-size: 0.72rem;
     font-weight: 600;
     cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
   }
   .reportProblemBtn svg {
-    width: 1rem;
-    height: 1rem;
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
   }
   .reportProblemBtn:hover {
     background: var(--color-amber-50);
     color: var(--color-amber-900);
     border-color: var(--color-amber-100);
   }
+  .reportProblemLabel {
+    white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    .reportProblemLabel {
+      display: none;
+    }
+  }
   .qualityReportForm {
-    margin-top: 0.9rem;
+    position: relative;
+    z-index: 1;
+    width: min(30rem, 100%);
+    max-height: min(40rem, calc(100dvh - 2rem));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
-    padding: 1rem;
-    background: var(--color-slate-50);
+    padding: 1.15rem;
+    background: var(--color-white);
     border: 1px solid var(--color-slate-200);
-    border-radius: 12px;
+    border-radius: 16px;
+    box-shadow: 0 24px 60px -20px rgb(15 23 42 / 0.45);
+    animation: reportDialogIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .qualityReportForm[hidden] {
     display: none;
+  }
+  .reportModalHead {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+  .reportModalHeadText {
+    min-width: 0;
+  }
+  .reportModalTitle {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .reportModalSub {
+    margin-top: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--color-slate-500);
+  }
+  .reportCloseBtn {
+    flex: none;
+    width: 1.75rem;
+    height: 1.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 999px;
+    background: var(--color-slate-100);
+    color: var(--color-slate-600);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .reportCloseBtn:hover {
+    background: var(--color-slate-200);
+    color: var(--color-slate-900);
   }
   .reportField {
     display: flex;
@@ -3994,6 +3823,42 @@
   from {
     opacity: 0;
     transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes reportFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes reportDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes buttonFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes stepMediaFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.99);
   }
   to {
     opacity: 1;
@@ -4187,3 +4052,2060 @@ html.assemble-ready [data-assemble].is-assembled {
     transition: none !important;
   }
 }
+
+/* Every button eases in instead of popping. The animation restarts whenever the
+   element goes from `display:none` (its `hidden` attribute) back to rendered, so
+   controls revealed by a tab change or a completed run fade in too. */
+button {
+  animation: buttonFadeIn 0.18s ease;
+}
+
+/* The Photo view's media fades in when a bulk image hands the editor back. */
+.stepView.stepFadeIn {
+  animation: stepMediaFadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .stepView.stepFadeIn {
+    animation: none;
+  }
+}
+
+/* ——— Smart Scenes: static product environments ———
+   Scene mode lives inside the Photo view: the composite paints over the photo
+   frame, the library is a drawer over the stage, and the controls are dropdown
+   menus next to the photo actions. Everything is token-driven. */
+@layer components {
+  .sceneDrawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(23rem, 100%);
+    display: flex;
+    flex-direction: column;
+    background: color-mix(in srgb, var(--color-white) 94%, transparent);
+    backdrop-filter: blur(14px);
+    border-left: 1px solid var(--color-slate-200);
+    box-shadow: -18px 0 40px -26px rgb(15 23 42 / 0.45);
+    overflow: hidden;
+    z-index: 4;
+    animation: sceneDrawerIn 0.2s ease;
+  }
+  .sceneDrawer[hidden] {
+    display: none;
+  }
+  @keyframes sceneDrawerIn {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  /* Only the list scrolls; the export footer stays pinned and never covers a
+     card, so every scene stays clickable. */
+  .sceneEditor {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.7rem;
+  }
+  .sceneDrawerHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .sceneDrawerTitle {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .sceneDrawerTitle h4 {
+    margin: 0;
+    font-size: 0.82rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--color-slate-900);
+  }
+  .sceneDrawerClose {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    border-radius: 9999px;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    cursor: pointer;
+  }
+  .sceneDrawerClose:hover {
+    color: var(--color-slate-900);
+  }
+  .sceneDrawerClose svg {
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+  /* The export row never scrolls away with the gallery. */
+  .sceneDrawerFoot {
+    flex: 0 0 auto;
+    padding: 0.55rem 0.7rem 0.7rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    border-top: 1px solid var(--color-slate-200);
+  }
+  .scenePremiumHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: 0.2rem;
+  }
+  .scenePremiumHead h4 {
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--color-slate-900);
+  }
+  .sceneCatalogBadge,
+  .scenePremiumBadge {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 0.64rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-slate-500);
+    border: 1px solid var(--color-slate-200);
+    border-radius: 9999px;
+    padding: 0.12rem 0.5rem;
+    white-space: nowrap;
+  }
+  /* The composite fills the Scene tab's stage. */
+  .sceneStage {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    z-index: 3;
+  }
+  .sceneStage[hidden] {
+    display: none;
+  }
+  .sceneCanvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 0.35rem;
+    cursor: grab;
+    touch-action: none;
+    box-shadow: 0 22px 44px -30px rgb(15 23 42 / 0.6);
+  }
+  .sceneCanvas[data-dragging='true'] {
+    cursor: grabbing;
+  }
+  .sceneLoading,
+  .sceneEmpty {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-align: center;
+    padding: 1.25rem;
+    font-size: 0.75rem;
+    color: var(--color-slate-600);
+    background: color-mix(in srgb, var(--color-white) 72%, transparent);
+    backdrop-filter: blur(3px);
+  }
+  .sceneEmpty[hidden] {
+    display: none;
+  }
+  /* A compact frame in the middle of the stage — not a full-stage sheet — so
+     the product stays visible and a drag that starts under it still reaches the
+     canvas. Pointer events are explicitly off. */
+  .sceneLoading {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: max-content;
+    max-width: calc(100% - 2rem);
+    padding: 0.45rem 0.7rem;
+    border-radius: 0.7rem;
+    border: 1px solid var(--color-slate-200);
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    box-shadow: 0 10px 24px -14px rgb(15 23 42 / 0.5);
+    backdrop-filter: blur(4px);
+    z-index: 4;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.18s ease 0.12s, visibility 0s linear 0.3s;
+    pointer-events: none;
+  }
+  .sceneStage[data-loading='true'] .sceneLoading {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0.12s, 0s;
+  }
+  .sceneSpinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    border: 2px solid var(--color-slate-300);
+    border-top-color: var(--color-blue-600);
+    animation: sceneSpin 0.7s linear infinite;
+    flex: none;
+  }
+  @keyframes sceneSpin {
+    to { transform: rotate(360deg); }
+  }
+  .sceneStatus {
+    margin: 0;
+    min-height: 1rem;
+    font-size: 0.68rem;
+    color: var(--color-slate-500);
+    font-variant-numeric: tabular-nums;
+  }
+  .sceneExportBar {
+    display: flex;
+    align-items: end;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  .sceneField {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-slate-500);
+    min-width: 0;
+    flex: 1 1 9rem;
+  }
+  .sceneField--color {
+    flex: 0 0 auto;
+  }
+  .sceneSelect {
+    width: 100%;
+    appearance: none;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-800);
+    border-radius: 0.5rem;
+    padding: 0.42rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  .sceneSelect:focus-visible,
+  .sceneCategory:focus-visible,
+  .sceneCard:focus-visible,
+  .sceneResetBtn:focus-visible,
+  .sceneDownload:focus-visible,
+  .sceneField--color input:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .sceneField--color input[type='color'] {
+    width: 3rem;
+    height: 2rem;
+    padding: 0.15rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.5rem;
+    background: var(--color-white);
+    cursor: pointer;
+  }
+  .sceneDownload {
+    flex: 0 0 auto;
+    padding: 0.55rem 1rem;
+    border-radius: 0.55rem;
+    font-size: 0.74rem;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .sceneDownload:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .sceneResetBtn {
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    border-radius: 0.5rem;
+    padding: 0.25rem 0.55rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+  }
+  .sceneResetBtn:hover {
+    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+  }
+  .sceneControlGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 0.7rem 0.9rem;
+  }
+  .sceneControl {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .sceneControlLabel {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--color-slate-700);
+  }
+  .sceneControlValue {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 0.64rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-blue-600);
+  }
+  .sceneControl input[type='range'] {
+    width: 100%;
+    accent-color: var(--color-blue-600);
+  }
+  .sceneControl input[type='range']:disabled {
+    opacity: 0.4;
+  }
+  .sceneControlDivider {
+    height: 1px;
+    background: var(--color-slate-100);
+  }
+  .sceneSwitch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--color-slate-600);
+    cursor: pointer;
+    user-select: none;
+  }
+  .sceneSwitch input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sceneSwitchTrack {
+    position: relative;
+    width: 1.7rem;
+    height: 0.95rem;
+    border-radius: 9999px;
+    background: var(--color-slate-300);
+    transition: background 0.15s ease;
+    flex: none;
+  }
+  .sceneSwitchTrack::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: calc(0.95rem - 4px);
+    height: calc(0.95rem - 4px);
+    border-radius: 9999px;
+    background: var(--color-white);
+    box-shadow: 0 1px 2px rgb(9 9 11 / 0.25);
+    transition: transform 0.15s ease;
+  }
+  .sceneSwitch input:checked + .sceneSwitchTrack {
+    background: var(--color-blue-600);
+  }
+  .sceneSwitch input:checked + .sceneSwitchTrack::after {
+    transform: translateX(0.75rem);
+  }
+  .sceneSwitch input:focus-visible + .sceneSwitchTrack {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
+  /* ——— Scene library ——— */
+  .sceneCategories {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .sceneCategory {
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    border-radius: 9999px;
+    padding: 0.22rem 0.6rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .sceneCategory:hover {
+    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+  }
+  .sceneCategory[aria-pressed='true'] {
+    background: var(--color-blue-600);
+    border-color: var(--color-blue-600);
+    color: var(--color-white);
+  }
+  .sceneGallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.55rem;
+  }
+  .sceneCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.7rem;
+    overflow: hidden;
+    background: var(--color-white);
+    padding: 0;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .sceneCard:hover:not(:disabled) {
+    border-color: var(--color-slate-300);
+    box-shadow: var(--shadow-float);
+    transform: translateY(-1px);
+  }
+  .sceneCard.is-selected {
+    border-color: var(--color-blue-600);
+    box-shadow: 0 0 0 1px var(--color-blue-600);
+  }
+  .sceneCard:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .sceneCardThumb {
+    position: relative;
+    display: block;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    background: var(--color-slate-100);
+  }
+  .sceneCardThumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .sceneCardChip {
+    position: absolute;
+    left: 0.3rem;
+    bottom: 0.3rem;
+    font-size: 0.56rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.1rem 0.35rem;
+    border-radius: 0.3rem;
+    background: rgb(9 9 11 / 0.7);
+    color: #fff;
+  }
+  .sceneCardBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+    padding: 0.4rem 0.5rem 0.45rem;
+    min-width: 0;
+  }
+  .sceneCardName {
+    font-size: 0.7rem;
+    font-weight: 650;
+    color: var(--color-slate-900);
+    line-height: 1.2;
+  }
+  .sceneCardCategory {
+    font-size: 0.58rem;
+    color: var(--color-slate-500);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sceneCardCheck {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 9999px;
+    background: var(--color-blue-600);
+    color: #fff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.7);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+  }
+  .sceneCard.is-selected .sceneCardCheck {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* Locked premium packs: a representative gradient, never a fake photo. */
+  .scenePremiumHead {
+    margin-top: 0.35rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  .scenePremiumNote {
+    margin: 0;
+    font-size: 0.62rem;
+    line-height: 1.35;
+    color: var(--color-slate-500);
+  }
+  .scenePremium {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.45rem;
+  }
+  .scenePackCard {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    text-align: left;
+    border: 1px dashed var(--color-slate-300);
+    border-radius: 0.7rem;
+    background: var(--color-slate-50);
+    padding: 0.4rem;
+    cursor: not-allowed;
+  }
+  .scenePackCard:disabled {
+    opacity: 1;
+  }
+  .scenePackThumb {
+    position: relative;
+    flex: none;
+    width: 4.2rem;
+    aspect-ratio: 4 / 3;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--pack-a), var(--pack-b));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .scenePackThumb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgb(9 9 11 / 0.05), rgb(9 9 11 / 0.35));
+  }
+  .scenePackLock {
+    position: relative;
+    z-index: 1;
+    width: 1.15rem;
+    height: 1.15rem;
+    color: rgb(255 255 255 / 0.92);
+    filter: drop-shadow(0 1px 2px rgb(9 9 11 / 0.45));
+  }
+  .scenePackLock svg {
+    width: 100%;
+    height: 100%;
+  }
+  .scenePackBadge {
+    position: absolute;
+    z-index: 1;
+    top: 0.2rem;
+    right: 0.2rem;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    padding: 0.08rem 0.28rem;
+    border-radius: 0.25rem;
+    color: #fff;
+  }
+  .scenePackBadge--pro {
+    background: rgb(9 9 11 / 0.8);
+  }
+  .scenePackBadge--soon {
+    background: rgb(37 99 235 / 0.9);
+  }
+  .scenePackBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .scenePackName {
+    font-size: 0.7rem;
+    font-weight: 650;
+    color: var(--color-slate-800);
+    line-height: 1.2;
+  }
+  .scenePackDesc {
+    font-size: 0.6rem;
+    line-height: 1.3;
+    color: var(--color-slate-500);
+  }
+
+    /* Dropdown menus for adjust / shadow / background, anchored under their
+     trigger in the photo actions. */
+  .sceneMenu {
+    position: fixed;
+    z-index: 80;
+    width: min(17rem, calc(100vw - 1.5rem));
+    max-height: min(70vh, 26rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.7rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.85rem;
+    background: var(--color-white);
+    box-shadow: 0 24px 48px -24px rgb(15 23 42 / 0.45);
+  }
+  .sceneMenu[hidden] {
+    display: none;
+  }
+  .sceneMenuHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .sceneMenuHead h5 {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+    color: var(--color-slate-600);
+  }
+  .sceneMenuHint {
+    margin: 0;
+    font-size: 0.66rem;
+    color: var(--color-slate-500);
+  }
+
+  /* ——— Photography effects menu ——— */
+  .sceneMenuEffects {
+    gap: 0.6rem;
+  }
+  .sceneEffectsHeadText {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .sceneEffectsToolbar,
+  .sceneEffectsCompareRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .sceneEffectsGroupTitle {
+    margin: 0.15rem 0 0;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-slate-500);
+  }
+  .sceneEffectsGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .sceneControlValueWrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .sceneEffectReset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.1rem;
+    height: 1.1rem;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--color-slate-400);
+    cursor: pointer;
+  }
+  .sceneEffectReset svg {
+    width: 0.7rem;
+    height: 0.7rem;
+  }
+  .sceneEffectReset:hover {
+    color: var(--color-blue-600);
+    background: var(--color-slate-100);
+  }
+  .sceneEffectReset:focus-visible,
+  .sceneCompareBtn:focus-visible,
+  .sceneLookBtn:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .sceneLooks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .sceneLookBtn {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+    text-align: left;
+    padding: 0.45rem 0.5rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.55rem;
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    cursor: pointer;
+  }
+  .sceneLookBtn:hover {
+    border-color: var(--color-slate-300);
+  }
+  .sceneLookBtn.is-selected {
+    border-color: var(--color-blue-600);
+    background: color-mix(in srgb, var(--color-blue-600) 8%, var(--color-white));
+    color: var(--color-slate-900);
+    box-shadow: inset 0 0 0 1px var(--color-blue-600);
+  }
+  .sceneLookName {
+    font-size: 0.68rem;
+    font-weight: 650;
+    line-height: 1.2;
+  }
+  .sceneLookDesc {
+    font-size: 0.58rem;
+    line-height: 1.25;
+    color: var(--color-slate-500);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .sceneCompareBtn {
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    border-radius: 0.5rem;
+    padding: 0.28rem 0.6rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    touch-action: none;
+  }
+  .sceneCompareBtn:hover {
+    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+  }
+  .sceneCompareBtn.is-active,
+  .sceneCompareBtn[aria-pressed='true'] {
+    border-color: var(--color-blue-600);
+    color: var(--color-blue-600);
+    background: color-mix(in srgb, var(--color-blue-600) 8%, var(--color-white));
+  }
+  .sceneEffectsLookState {
+    font-size: 0.62rem;
+    font-weight: 600;
+    color: var(--color-slate-500);
+    font-variant-numeric: tabular-nums;
+  }
+  .sceneMenuEffects[data-enabled='false'] .sceneEffectsGroup {
+    opacity: 0.55;
+  }
+  .sceneTools {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+  }
+  .sceneTools[hidden] {
+    display: none;
+  }
+  .sceneClearBtn {
+    align-self: flex-start;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.5rem;
+    background: var(--color-white);
+    padding: 0.35rem 0.6rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-slate-700);
+    cursor: pointer;
+  }
+  .sceneClearBtn:hover {
+    color: var(--color-red-600, #dc2626);
+    border-color: currentColor;
+  }
+  @media (max-width: 639px) {
+    /* On a phone the library becomes a bottom sheet pinned to the viewport, so
+       scrolling the photo never drags the sheet off screen. */
+    .sceneDrawer {
+      position: fixed;
+      top: auto;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: auto;
+      max-height: 64%;
+      border-left: 0;
+      border-top: 1px solid var(--color-slate-200);
+      border-radius: 1rem 1rem 0 0;
+      box-shadow: 0 -18px 40px -26px rgb(15 23 42 / 0.45);
+      animation: sceneSheetIn 0.2s ease;
+    }
+    @keyframes sceneSheetIn {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+    /* Two fields side by side, then a full-width button: the sheet is short. */
+    .sceneExportBar {
+      flex-wrap: wrap;
+    }
+    .sceneField,
+    .sceneField--color {
+      flex: 1 1 7rem;
+    }
+    .sceneDownload {
+      width: 100%;
+    }
+    .sceneGallery {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .sceneStage {
+      padding: 0.75rem;
+    }
+  }
+}
+
+/* ——— Scene tab ———
+   The Smart Scenes editor is its own tab: the composite owns a stage on the
+   left and the scene library sits beside it. The stage is never covered by the
+   library on desktop, so dragging the product never fights an overlay. */
+.scenePanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sceneWorkspace {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 0.85rem;
+}
+.scenePreviewCol {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.sceneActionsBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+.sceneFrame {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 18rem;
+  overflow: hidden;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.9rem;
+  background: var(--color-slate-100);
+}
+.sceneFrame .sceneStage {
+  padding: 1rem;
+}
+/* The loading hint and the empty message are labels, never hit targets: the
+   product canvas underneath must stay draggable while a scene is compositing. */
+.sceneLoading,
+.sceneEmpty {
+  pointer-events: none;
+}
+@media (min-width: 640px) {
+  .scenePanel .sceneDrawer {
+    position: relative;
+    inset: auto;
+    width: min(22rem, 42%);
+    height: auto;
+    max-height: none;
+    align-self: stretch;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.9rem;
+    box-shadow: none;
+    animation: none;
+  }
+}
+
+/* ——— Crop / resize dialog ——— */
+.imageEditOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgb(15 23 42 / 0.6);
+  backdrop-filter: blur(4px);
+}
+.imageEditOverlay[hidden] {
+  display: none;
+}
+.imageEditDialog {
+  width: min(56rem, 100%);
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 1rem;
+  background: var(--color-white);
+  box-shadow: 0 32px 72px -28px rgb(15 23 42 / 0.6);
+}
+.imageEditHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-slate-200);
+}
+.imageEditHead h4 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--color-slate-900);
+}
+.imageEditClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 9999px;
+  border: 1px solid var(--color-slate-200);
+  background: var(--color-white);
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.imageEditClose:hover {
+  color: var(--color-slate-900);
+  background: var(--color-slate-100);
+}
+.imageEditClose svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.imageEditBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16rem;
+  gap: 1rem;
+  padding: 1rem;
+  overflow-y: auto;
+}
+.imageEditStage {
+  position: relative;
+  min-height: 18rem;
+  max-height: 55dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  touch-action: none;
+  user-select: none;
+}
+.imageEditCanvasWrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: 100%;
+  line-height: 0;
+}
+.imageEditImage {
+  display: block;
+  max-width: 100%;
+  max-height: 55dvh;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+.imageEditCropBox {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--color-blue-600);
+  box-shadow: 0 0 0 9999px rgb(15 23 42 / 0.45);
+  cursor: move;
+  touch-action: none;
+}
+.imageEditCropBox[data-active='false'] {
+  display: none;
+}
+.imageEditGrid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.55) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.55) 1px, transparent 1px);
+  background-size: 33.333% 33.333%;
+}
+.imageEditHandle {
+  position: absolute;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  border: 1.5px solid var(--color-blue-600);
+  background: var(--color-white);
+}
+.imageEditHandle[data-handle='nw'] { left: -0.3rem; top: -0.3rem; cursor: nwse-resize; }
+.imageEditHandle[data-handle='n'] { left: 50%; top: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='ne'] { right: -0.3rem; top: -0.3rem; cursor: nesw-resize; }
+.imageEditHandle[data-handle='e'] { right: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditHandle[data-handle='se'] { right: -0.3rem; bottom: -0.3rem; cursor: nwse-resize; }
+.imageEditHandle[data-handle='s'] { left: 50%; bottom: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='sw'] { left: -0.3rem; bottom: -0.3rem; cursor: nesw-resize; }
+.imageEditHandle[data-handle='w'] { left: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditResizeHandle {
+  position: absolute;
+  width: 1rem;
+  height: 1rem;
+  margin: -0.5rem 0 0 -0.5rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-white);
+  background: var(--color-blue-600);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.35);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.imageEditResizeHandle[hidden] {
+  display: none;
+}
+.imageEditFields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.imageEditFieldGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.imageEditField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.imageEditField input {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.imageEditField input:focus-visible {
+  outline: 2px solid var(--color-blue-600);
+  outline-offset: 1px;
+}
+.imageEditLock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  color: var(--color-slate-700);
+}
+.imageEditScale {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--color-slate-600);
+}
+.imageEditScaleHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.imageEditScale input[type='range'] {
+  width: 100%;
+  accent-color: var(--color-blue-600);
+}
+.imageEditHint {
+  margin: 0;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  color: var(--color-slate-500);
+}
+.imageEditActions {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--color-slate-200);
+}
+.imageEditCancel {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.55rem;
+  background: var(--color-white);
+  color: var(--color-slate-700);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.imageEditApply {
+  padding: 0.5rem 0.95rem;
+  border-radius: 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+@media (max-width: 639px) {
+  .imageEditBody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .imageEditStage {
+    min-height: 12rem;
+    max-height: 42dvh;
+  }
+  .imageEditImage {
+    max-height: 42dvh;
+  }
+}
+
+/* ——— Library tab (restored) ———
+   The session library keeps its grid, filter, selection, ZIP export and the
+   kebab menu with the save toggle and byte budget. */
+  /* ——— Library tab: this session's images ——— */
+  .libraryPanel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .libraryHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .libraryActions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .librarySaveToggle {
+    padding: 0.3rem 0.7rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-emerald-200, #a7f3d0);
+    background: var(--color-emerald-50, #ecfdf5);
+    color: var(--color-emerald-700, #047857);
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .librarySaveToggle[data-off='true'] {
+    border-color: var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-500);
+  }
+  .libraryTitle {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .libraryClear {
+    padding: 0.3rem 0.7rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .libraryClear:hover {
+    background: var(--color-slate-100);
+  }
+  .libraryHint {
+    font-size: 0.7rem;
+    color: var(--color-slate-400);
+    margin-bottom: 0.75rem;
+  }
+  .libraryGrid {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.75rem;
+    align-content: start;
+  }
+  .libraryCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.5rem;
+    border-radius: 0.8rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .libraryCard:hover {
+    border-color: var(--color-blue-300, #93c5fd);
+  }
+  .libraryCard[data-active='true'] {
+    border-color: var(--color-blue-500);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 22%, transparent);
+  }
+  .libraryThumb {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: contain;
+    border-radius: 0.55rem;
+    background-color: var(--color-slate-100);
+    background-image:
+      linear-gradient(45deg, var(--color-slate-200) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--color-slate-200) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--color-slate-200) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--color-slate-200) 75%);
+    background-size: 0.75rem 0.75rem;
+    background-position: 0 0, 0 0.375rem, 0.375rem -0.375rem, -0.375rem 0;
+  }
+  .libraryMeta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .libraryName {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-slate-800);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .libraryDims {
+    font-size: 0.62rem;
+    color: var(--color-slate-400);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .libraryBadge {
+    align-self: flex-start;
+    padding: 0.05rem 0.4rem;
+    border-radius: 9999px;
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .libraryRemove {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 9999px;
+    border: 0;
+    background: rgb(15 23 42 / 0.6);
+    color: #fff;
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .libraryRemove:hover {
+    background: rgb(15 23 42 / 0.85);
+  }
+  .libraryToolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.65rem;
+    border-bottom: 1px solid var(--color-slate-200);
+  }
+  .libraryToolbarLeft {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    flex: 1;
+  }
+  .libraryToolbarRight {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: none;
+  }
+  .librarySelectAll {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .librarySelectAll input[type='checkbox'] {
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--color-blue-600);
+    cursor: pointer;
+  }
+  .libraryFilterWrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    max-width: 16rem;
+  }
+  .libraryFilterIcon {
+    position: absolute;
+    left: 0.6rem;
+    width: 0.95rem;
+    height: 0.95rem;
+    color: var(--color-slate-400);
+    pointer-events: none;
+  }
+  .libraryFilterWrap input {
+    width: 100%;
+    height: 2.2rem;
+    padding-left: 2rem;
+    padding-right: 0.75rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-900);
+    font-size: 0.78rem;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .libraryFilterWrap input:focus {
+    border-color: var(--color-blue-600);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-600) 20%, transparent);
+  }
+  .libraryIconBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .libraryIconBtn:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+    border-color: var(--color-slate-300);
+  }
+  .libraryIconBtn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .libraryIconBtn[data-off='true'] {
+    color: var(--color-slate-400);
+    background: var(--color-slate-100);
+    border-color: var(--color-slate-200);
+  }
+  .libraryIconBtn svg {
+    width: 1.05rem;
+    height: 1.05rem;
+  }
+  .libraryMenuWrap {
+    position: relative;
+    display: inline-flex;
+    margin-left: auto;
+  }
+  .libraryMenuWrap[hidden] {
+    display: none;
+  }
+  .libraryMenuBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.6rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-slate-500);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .libraryMenuBtn:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .libraryMenuBtn:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .libraryMenuBtn svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+  .libraryMenu {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 30;
+    width: 15rem;
+    padding: 0.35rem;
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    border: 1px solid var(--color-slate-200);
+    box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
+  }
+  .libraryMenu[hidden] {
+    display: none;
+  }
+  .libraryMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.55rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+  .libraryMenuItem:hover {
+    background: var(--color-slate-50);
+  }
+  .libraryMenuItem:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: -2px;
+  }
+  .libraryMenuLabel {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-slate-800);
+  }
+  .libraryMenuState {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--color-slate-500);
+  }
+  .libraryStats {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--color-slate-600);
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.55rem 0.35rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  .libraryStatRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .libraryStatLabel {
+    color: var(--color-slate-500);
+  }
+  .libraryStatValue {
+    color: var(--color-slate-900);
+    font-weight: 700;
+  }
+
+  .libraryCheck,
+  .bulkCheck {
+    position: absolute;
+    top: 0.35rem;
+    left: 0.35rem;
+    z-index: 2;
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--color-blue-600);
+    cursor: pointer;
+  }
+  .libraryCard[data-checked='true'],
+  .bulkCard[data-checked='true'] {
+    border-color: var(--color-blue-400, #60a5fa);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 16%, transparent);
+  }
+  /* Library saving switch inside the Library kebab menu. The track and knob are
+     the icon; the menu row carries the text label. */
+  .saveSwitchTrack {
+    position: relative;
+    flex: none;
+    width: 2.15rem;
+    height: 1.2rem;
+    border-radius: 9999px;
+    background: var(--color-blue-600);
+    transition: background 0.18s ease;
+  }
+  .saveSwitchKnob {
+    position: absolute;
+    top: 0.15rem;
+    left: 1.1rem;
+    width: 0.9rem;
+    height: 0.9rem;
+    border-radius: 50%;
+    background: var(--color-white);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.35);
+    transition: left 0.18s ease;
+  }
+  .libraryMenuItem[data-off='true'] .saveSwitchTrack {
+    background: var(--color-slate-300);
+  }
+  .libraryMenuItem[data-off='true'] .saveSwitchKnob {
+    left: 0.15rem;
+  }
+
+  /* ——— Preview-only tabs (Scene lock, Library, Social) ——— */
+  .editorTabBadge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.3rem;
+    border-radius: 9999px;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-blue-700);
+    background: color-mix(in oklab, var(--color-blue-500) 16%, transparent);
+  }
+  .editorTab--soon {
+    color: var(--color-slate-400);
+  }
+  .editorTab--soon[aria-selected='true'] {
+    color: var(--color-blue-700);
+  }
+  /* Navigable but its contents are locked: keep the disabled colour. */
+  .editorTab--locked {
+    opacity: 0.55;
+  }
+  .editorTab--locked[aria-selected='true'] {
+    opacity: 0.8;
+  }
+  .panelLockNote {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0 0.75rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.75rem;
+    border: 1px dashed var(--color-slate-300);
+    background: var(--color-slate-50);
+    color: var(--color-slate-500);
+    font-size: 0.75rem;
+  }
+  .panelLockNote[hidden] {
+    display: none;
+  }
+  .panelLockIcon {
+    display: inline-flex;
+    width: 1.1rem;
+    height: 1.1rem;
+    flex: none;
+    color: var(--color-slate-400);
+  }
+  .panelLockIcon svg {
+    width: 100%;
+    height: 100%;
+  }
+  .scenePanel[data-locked='true'] {
+    justify-content: center;
+    align-items: center;
+  }
+  .scenePanel[data-locked='true'] .panelLockNote {
+    width: min(28rem, 100%);
+    margin: 0;
+  }
+  .scenePanel[data-locked='true'] .sceneWorkspace {
+    display: none;
+  }
+  .editorPanel[data-locked='true'] :is(button, select, input, textarea, label) {
+    cursor: not-allowed;
+  }
+
+  /* ——— Bulk empty state: a 5 × 5 slot grid ——— */
+  .bulkSlotGrid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.45rem;
+    width: min(22rem, 100%);
+  }
+  .bulkSlot {
+    aspect-ratio: 1;
+    border-radius: 0.6rem;
+    border: 1px dashed var(--color-slate-200);
+    background: color-mix(in oklab, var(--color-slate-100) 60%, transparent);
+  }
+  .bulkSlot--add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-style: solid;
+    border-color: var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-500);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+  .bulkSlot--add:hover {
+    border-color: var(--color-blue-500);
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
+  }
+  .bulkSlot--add:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .bulkSlotGlyph {
+    width: 1.4rem;
+    height: 1.4rem;
+  }
+
+  /* ——— Library: preview-only placeholder ——— */
+  .librarySoonBadge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-blue-700);
+    background: color-mix(in oklab, var(--color-blue-500) 14%, transparent);
+  }
+  .libraryPanel[data-soon='true'] .libraryToolbar,
+  .libraryPanel[data-soon='true'] .libraryGrid {
+    display: none;
+  }
+
+  /* ——— Scene: custom background upload ——— */
+  .sceneCustomUpload {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.35rem 0 0.75rem;
+    padding: 0.65rem;
+    border-radius: 0.75rem;
+    border: 1px dashed var(--color-slate-300);
+    background: var(--color-slate-50);
+  }
+  .sceneCustomBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    font-size: 0.72rem;
+    font-weight: 650;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  }
+  .sceneCustomBtn svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .sceneCustomBtn:hover {
+    border-color: var(--color-blue-500);
+    color: var(--color-blue-700);
+    background: var(--color-blue-50);
+  }
+  .sceneCustomBtn[data-active='true'] {
+    border-color: var(--color-blue-500);
+    color: var(--color-blue-700);
+  }
+  .sceneCustomClear {
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-500);
+    font-size: 0.66rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .sceneCustomHint {
+    font-size: 0.62rem;
+    line-height: 1.35;
+    color: var(--color-slate-400);
+  }
+
+  /* ——— Social tab ——— */
+  .socialPanel {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .socialPanelInner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  .socialPanel[data-locked='true'] .socialPanelInner {
+    opacity: 0.62;
+  }
+  .socialSoonBar {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-blue-500) 28%, transparent);
+    background: color-mix(in oklab, var(--color-blue-500) 8%, transparent);
+    color: var(--color-slate-600);
+    font-size: 0.72rem;
+  }
+  .socialSoonBadge {
+    flex: none;
+    padding: 0.15rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #fff;
+    background: var(--color-blue-600);
+  }
+  .socialSection {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .socialSectionTitle {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--color-slate-800);
+  }
+  .socialRequired {
+    padding: 0.05rem 0.35rem;
+    border-radius: 9999px;
+    font-size: 0.55rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-amber-700, #b45309);
+    background: color-mix(in oklab, var(--color-amber-400, #fbbf24) 22%, transparent);
+  }
+  .socialSourceCard {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem;
+    border-radius: 0.8rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+  }
+  .socialSourceCard[data-ready='true'] {
+    border-color: color-mix(in oklab, var(--color-blue-500) 40%, transparent);
+  }
+  .socialSourceThumb {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3.5rem;
+    height: 3.5rem;
+    flex: none;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-slate-200);
+    background:
+      linear-gradient(45deg, var(--color-slate-100) 25%, transparent 25%, transparent 75%, var(--color-slate-100) 75%),
+      linear-gradient(45deg, var(--color-slate-100) 25%, transparent 25%, transparent 75%, var(--color-slate-100) 75%);
+    background-size: 0.75rem 0.75rem;
+    background-position: 0 0, 0.375rem 0.375rem;
+    overflow: hidden;
+  }
+  .socialSourceThumb canvas {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .socialSourceBody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+  }
+  .socialSourceTitle {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--color-slate-800);
+  }
+  .socialSourceHint {
+    font-size: 0.68rem;
+    color: var(--color-slate-500);
+  }
+  .socialSelectors {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 0.75rem;
+  }
+  .socialField {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-slate-600);
+  }
+  .socialSelect {
+    padding: 0.5rem 0.6rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-800);
+    font-size: 0.75rem;
+  }
+  .socialSizesHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .socialSizesTools {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.7rem;
+    color: var(--color-slate-500);
+  }
+  .socialSelectAll {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+  }
+  .socialSelectionCount {
+    font-variant-numeric: tabular-nums;
+    color: var(--color-slate-400);
+  }
+  .socialGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+    gap: 0.6rem;
+  }
+  .socialCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .socialCard[data-checked='true'] {
+    border-color: var(--color-blue-500);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 20%, transparent);
+  }
+  .socialCardCheck {
+    position: absolute;
+    top: 0.4rem;
+    left: 0.4rem;
+    z-index: 1;
+    accent-color: var(--color-blue-600);
+  }
+  .socialCardThumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-height: 6.5rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--color-slate-200);
+    background:
+      linear-gradient(45deg, var(--color-slate-100) 25%, transparent 25%, transparent 75%, var(--color-slate-100) 75%),
+      linear-gradient(45deg, var(--color-slate-100) 25%, transparent 25%, transparent 75%, var(--color-slate-100) 75%);
+    background-size: 0.75rem 0.75rem;
+    background-position: 0 0, 0.375rem 0.375rem;
+    overflow: hidden;
+  }
+  .socialCardCanvas {
+    max-width: 100%;
+    max-height: 6.5rem;
+  }
+  .socialCardMeta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+  }
+  .socialCardName {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--color-slate-800);
+  }
+  .socialCardDims {
+    font-size: 0.62rem;
+    color: var(--color-slate-400);
+    font-variant-numeric: tabular-nums;
+  }
+  .socialActions {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .socialExportBtn {
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .socialExportBtn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  /* ——— Filename prompt (downloads that ask before saving) ——— */
+  .filenamePrompt {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgb(9 9 11 / 0.45);
+    backdrop-filter: blur(2px);
+  }
+  .filenamePrompt[hidden] {
+    display: none;
+  }
+  .filenamePromptCard {
+    width: min(24rem, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 1.1rem;
+    border-radius: 1rem;
+    background: var(--color-white);
+    border: 1px solid var(--color-slate-200);
+    box-shadow: 0 24px 60px -20px rgb(9 9 11 / 0.4);
+  }
+  .filenamePromptTitle {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: 750;
+    color: var(--color-slate-900);
+  }
+  .filenamePromptField {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-slate-600);
+  }
+  .filenamePromptField input {
+    padding: 0.5rem 0.6rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-900);
+    font-size: 0.8rem;
+  }
+  .filenamePromptHint {
+    margin: 0;
+    font-size: 0.66rem;
+    color: var(--color-slate-400);
+  }
+  .filenamePromptActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .filenamePromptCancel,
+  .filenamePromptConfirm {
+    padding: 0.45rem 0.8rem;
+    border-radius: 0.6rem;
+    font-size: 0.72rem;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  .filenamePromptCancel {
+    border: 1px solid var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+  }
+  .filenamePromptConfirm {
+    border: 0;
+  }

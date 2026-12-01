@@ -172,13 +172,15 @@
     --color-blue-700: #a8c7fa;
   }
 
-  /* ——— Engine / runtime pill in the studio header ——— */
+  /* ——— Engine / runtime status chip in the studio header ———
+     Read-only: it reports the provider actually in use (CPU or GPU) and never
+     opens the engine sidebar. */
   .aiModelPill {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
     height: 2.1rem;
-    padding: 0 0.7rem 0 0.75rem;
+    padding: 0 0.8rem;
     border-radius: 9999px;
     border: 1px solid var(--studio-hairline);
     background: color-mix(in oklab, var(--studio-surface-raised) 94%, transparent);
@@ -186,24 +188,8 @@
     font-size: 0.72rem;
     font-weight: 600;
     letter-spacing: 0.01em;
-    cursor: pointer;
-    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-  }
-
-  .aiModelPill:hover {
-    background: #2c2d30;
-    border-color: rgb(255 255 255 / 0.16);
-    color: #ffffff;
-  }
-
-  .aiModelPill[aria-expanded='true'] {
-    border-color: rgb(138 180 248 / 0.55);
-    box-shadow: 0 0 0 3px rgb(138 180 248 / 0.14);
-  }
-
-  .aiModelPill:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+    cursor: default;
+    user-select: none;
   }
 
   .aiModelPillDot {
@@ -220,11 +206,12 @@
     box-shadow: 0 0 8px rgb(138 180 248 / 0.7);
   }
 
-  .aiModelPillChevron {
-    width: 0.8rem;
-    height: 0.8rem;
-    flex: none;
-    opacity: 0.65;
+  .aiModelPill[data-busy='true'] .aiModelPillDot {
+    animation: aiPillPulse 1.1s ease-in-out infinite;
+  }
+
+  @keyframes aiPillPulse {
+    50% { opacity: 0.35; }
   }
 
   /* ——— Processing stage: iridescent sweep, breathing aura, spark pill ——— */
@@ -298,33 +285,13 @@
     animation: aiShimmerSweep 2.6s linear infinite;
   }
 
-  /* ——— Quality report: a discreet 30%-opacity flag that expands on intent ——— */
+  /* ——— Quality report: a compact flag beside the Console privacy icon ——— */
   #studio .reportProblemBtn {
-    opacity: 0.3;
     border-radius: 9999px;
-    transition: opacity 0.22s ease, background 0.15s, color 0.15s, border-color 0.15s;
   }
 
   #studio .reportProblemLabel {
-    max-width: 0;
-    overflow: hidden;
     white-space: nowrap;
-    opacity: 0;
-    transition: max-width 0.26s ease, opacity 0.26s ease;
-  }
-
-  #studio .qualityReport:hover .reportProblemBtn,
-  #studio .qualityReport:focus-within .reportProblemBtn,
-  #studio .reportProblemBtn:hover,
-  #studio .reportProblemBtn:focus-visible {
-    opacity: 1;
-  }
-
-  #studio .qualityReport:hover .reportProblemLabel,
-  #studio .qualityReport:focus-within .reportProblemLabel,
-  #studio .reportProblemBtn:focus-visible .reportProblemLabel {
-    max-width: 14rem;
-    opacity: 1;
   }
 
   /* ——— Mobile: floating engine sheet over the stage, bottom command dock ——— */

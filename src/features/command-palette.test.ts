@@ -18,6 +18,11 @@ describe('command-palette pure logic', () => {
     expect(light.map((item) => item.id)).toEqual(['theme-light']);
   });
 
+  it('no longer offers the removed Library workspace', () => {
+    expect(COMMAND_ITEMS.some((item) => item.id === 'studio-library')).toBe(false);
+    expect(COMMAND_ITEMS.some((item) => item.action.type === 'open-studio' && item.action.tab === 'bulk')).toBe(true);
+  });
+
   it('returns empty array when no command matches', () => {
     expect(filterCommands(COMMAND_ITEMS, 'nonexistent-xyz-term')).toEqual([]);
   });

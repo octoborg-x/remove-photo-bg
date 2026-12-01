@@ -113,6 +113,7 @@ export function initAnalyticsUi(opts: AnalyticsUiOptions): AnalyticsUi {
 
 function setupReportForm(opts: AnalyticsUiOptions, client: AnalyticsClient): void {
   const openBtn = byId<HTMLButtonElement>('reportProblemBtn');
+  const modal = byId<HTMLElement>('qualityReportModal');
   const form = byId<HTMLFormElement>('qualityReportForm');
   const categorySel = byId<HTMLSelectElement>('reportCategory');
   const descInput = byId<HTMLTextAreaElement>('reportDescription');
@@ -124,7 +125,7 @@ function setupReportForm(opts: AnalyticsUiOptions, client: AnalyticsClient): voi
   const submitBtn = byId<HTMLButtonElement>('reportSubmit');
   const cancelBtn = byId<HTMLButtonElement>('reportCancel');
 
-  if (!openBtn || !form || !categorySel || !descInput) return;
+  if (!openBtn || !modal || !form || !categorySel || !descInput) return;
 
   // Populate the categories from the single source of truth.
   for (const cat of REPORT_CATEGORIES) {
@@ -155,6 +156,7 @@ function setupReportForm(opts: AnalyticsUiOptions, client: AnalyticsClient): voi
   };
 
   const open = (): void => {
+    modal.hidden = false;
     form.hidden = false;
     openBtn.setAttribute('aria-expanded', 'true');
     setError(null);
@@ -162,15 +164,24 @@ function setupReportForm(opts: AnalyticsUiOptions, client: AnalyticsClient): voi
     categorySel.focus();
   };
   const close = (): void => {
+    modal.hidden = true;
     form.hidden = true;
     openBtn.setAttribute('aria-expanded', 'false');
     setError(null);
     if (attachBox) attachBox.checked = false;
     if (preview) preview.hidden = true;
+    openBtn.focus();
   };
 
-  openBtn.addEventListener('click', () => (form.hidden ? open() : close()));
+  openBtn.addEventListener('click', () => (modal.hidden ? open() : close()));
   cancelBtn?.addEventListener('click', close);
+  // The backdrop is a click target; Escape closes the modal like any dialog.
+  modal.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).hasAttribute('data-report-close')) close();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !modal.hidden) close();
+  });
 
   descInput.addEventListener('input', () => {
     if (descCount) descCount.textContent = `${descInput.value.length} / ${REPORT_DESCRIPTION_MAX}`;

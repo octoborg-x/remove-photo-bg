@@ -103,13 +103,18 @@ import {
   onAssetCacheMessage,
   ASSET_BASE,
 } from './features/background-removal/asset-cache';
-import { describeProgress, phaseForStage, PHASE_LABELS } from './features/background-removal/load-progress';
+import { describeProgress, phaseForStage } from './features/background-removal/load-progress';
 import {
   estimateInferenceMs,
   overallPercent,
   phaseExpectedMs,
+  stepForPhase,
+  stepState,
   timeFraction,
+  PROC_STEP_LABELS,
+  PROC_STEP_ORDER,
   type ProcPhase,
+  type ProcStep,
 } from './features/background-removal/processing-progress';
 import {
   shouldConfirmDownload,
@@ -252,6 +257,9 @@ const studioCloseBtn = document.getElementById('studioClose')! as HTMLButtonElem
 const studioSplashEl = document.getElementById('studioSplash');
 const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
+const procStepEls = Array.from(
+  document.querySelectorAll<HTMLElement>('#procSteps .procStep'),
+);
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
   scene: document.getElementById('tabScene')! as HTMLButtonElement,
@@ -525,6 +533,12 @@ let currentImageName = 'Photo';
 let actualProvider: 'webgpu' | 'wasm' | 'none' = 'none';
 let selectedProvider: 'webgpu' | 'wasm' = 'wasm';
 
+// True between posting a set-model and the worker's load-time/error reply, so a
+// second caller (e.g. Remove background after a paused download) never
+// double-posts the load. Declared before renderStudioView() so the console icon
+// can read it at first paint.
+let modelLoadInFlight = false;
+
 // Disclose the real limits in the UI (MVP §6) rather than hardcoding them in the
 // markup, so a changed limit never leaves stale copy on the page.
 limitBytesEl.textContent = `${Math.round(DEFAULT_UPLOAD_LIMITS.maxBytes / 1048576)} MB`;
@@ -571,6 +585,7 @@ function renderStudioView(): void {
   // While a run is in flight, the console is marked busy so the status label
   // animates. (The console is a flat terminal — no thread labels to sweep.)
   consoleCardEl.dataset.running = String(studioView.running);
+  updateConsoleBusy();
   // The refinement banner sits over the already-usable preview while the edge
   // stage runs, and disappears the instant the refined result is swapped in.
   refineNoticeEl.hidden = !studioView.refining;
@@ -1234,10 +1249,6 @@ let protectedObjectUrl: string | null = null;
 let worker: Worker | null = null;
 let modelReady = false;
 let modelError: string | null = null;
-// True between posting a set-model and the worker's load-time/error reply, so a
-// second caller (e.g. Remove background after a paused download) never
-// double-posts the load.
-let modelLoadInFlight = false;
 // Set as soon as the worker posts anything at all; distinguishes "never started"
 // from "working on a long download".
 let workerResponded = false;
@@ -2662,6 +2673,13 @@ function setConsoleStatus(text: string, working: boolean): void {
   processingLabel.classList.remove('is-error');
 }
 
+/** The console glyphs sweep a light while a model load or run is active. */
+function updateConsoleBusy(): void {
+  const busy = String(modelLoadInFlight || studioView.running);
+  consoleCardEl.dataset.busy = busy;
+  studioEl.dataset.busy = busy;
+}
+
 function setStage(s: string): void {
   // A stage line shows the animated "working" treatment while a model load or a
   // run is in flight, so the ticker that keeps the elapsed time climbing does not
@@ -3470,6 +3488,7 @@ function waitForModel(): Promise<void> {
 
 function settleModel(error: string | null): void {
   modelLoadInFlight = false;
+  updateConsoleBusy();
   if (error) {
     modelError = error;
   } else {
@@ -3493,6 +3512,7 @@ function settleModel(error: string | null): void {
 // for Wi-Fi, which the periodic loop handles).
 function handleModelCancel(): void {
   modelLoadInFlight = false;
+  updateConsoleBusy();
   window.smokeModelPaused = true;
   for (const w of modelWaiters.splice(0)) w.reject(new MeteredPauseError());
   setSelectorsDisabled(false);
@@ -4162,6 +4182,7 @@ function loadSelectedModel(): void {
   if (workerFailed) return;
   if (modelLoadInFlight) return;
   modelLoadInFlight = true;
+  updateConsoleBusy();
   modelReady = false;
   modelError = null;
   window.smokeModelReady = false;
@@ -5813,8 +5834,38 @@ function currentProcPercent(downloadPercent = 0): number | null {
   return overallPercent(activeProcPhase, downloadPercent, fraction);
 }
 
+function updateProcSteps(
+  phase: ProcPhase | null,
+  downloadPercent: number,
+  percent: number | null,
+): void {
+  const activeStep = phase ? stepForPhase(phase) : null;
+  const activeIndex = activeStep ? PROC_STEP_ORDER.indexOf(activeStep) : -1;
+  procStepEls.forEach((el) => {
+    const step = el.dataset.step as ProcStep;
+    const state = stepState(PROC_STEP_ORDER.indexOf(step), activeIndex);
+    el.dataset.state = state;
+    const meta = el.querySelector<HTMLElement>('.procStepMeta');
+    if (!meta) return;
+    if (state === 'done') {
+      meta.textContent = '✓';
+    } else if (state === 'active' && step === 'download') {
+      meta.textContent = `${Math.round(Math.max(0, Math.min(100, downloadPercent)))}%`;
+    } else if (state === 'active' && step === 'remove' && percent !== null) {
+      meta.textContent = `${percent}%`;
+    } else if (state === 'active') {
+      meta.textContent = '…';
+    } else {
+      meta.textContent = '';
+    }
+  });
+  if (activeStep) procStageLabelEl.textContent = PROC_STEP_LABELS[activeStep];
+}
+
 function refreshProcPercent(downloadPercent = 0): void {
-  studioProgress(currentProcPercent(downloadPercent));
+  const percent = currentProcPercent(downloadPercent);
+  studioProgress(percent);
+  updateProcSteps(activeProcPhase, downloadPercent, percent);
 }
 
 let lastLoadStage: LoadStage | null = null;
@@ -5857,17 +5908,15 @@ function updateLoadProgress(msg: {
   const pct = Math.max(0, Math.min(100, Math.round(msg.percent)));
   if (phase === 'download') {
     // Only the download has a real, measurable percentage; the panel maps it into
-    // its band of the run.
-    studioProgress(currentProcPercent(pct));
-    procStageLabelEl.textContent = 'Downloading model';
+    // its band of the run and shows the byte-level percentage on its step.
+    refreshProcPercent(pct);
   } else {
     // Everything else (runtime, session creation) is not a measurable
     // percentage, so the panel stays indeterminate rather than lying.
     // A cached model reports its download stage during the run; once it is past
     // that, move the panel from the download band into the prepare band.
     if (activeProcPhase === 'download') beginProcPhase('prepare', phaseExpectedMs('prepare', 0));
-    studioProgress(currentProcPercent());
-    procStageLabelEl.textContent = PHASE_LABELS[phase];
+    refreshProcPercent();
   }
 
   if (msg.stage !== lastLoadStage) {

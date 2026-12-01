@@ -2027,6 +2027,44 @@ try {
     });
     record('the step tab shows only the drop-zone placeholder before a photo is chosen', initial.dropZone && !initial.preview);
 
+    const steps = await page.evaluate(() =>
+      [...document.querySelectorAll('#procSteps .procStep')].map((el) => ({
+        step: el.getAttribute('data-step'),
+        state: el.getAttribute('data-state'),
+        label: el.querySelector('.procStepLabel')?.textContent ?? '',
+      })),
+    );
+    record(
+      'the processing panel lists the download, build and remove steps',
+      steps.length === 3 &&
+        steps.map((s) => s.label).join('|') ===
+          'Download model|Build inference files|Remove background' &&
+        steps.every((s) => s.state === 'pending'),
+      steps.map((s) => `${s.label}:${s.state}`).join(', '),
+    );
+
+    // Watch the studio's busy flag for the whole run so the console glyph's
+    // animated state is proven even though the run can be faster than a poll.
+    await page.evaluate(() => {
+      window.__consoleBusySeen = false;
+      const studio = document.getElementById('studio');
+      const mark = () => {
+        if (studio.dataset.busy === 'true') window.__consoleBusySeen = true;
+      };
+      mark();
+      new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          if (mutation.target.dataset.busy === 'true' || mutation.oldValue === 'true') {
+            window.__consoleBusySeen = true;
+          }
+        }
+      }).observe(studio, {
+        attributes: true,
+        attributeFilter: ['data-busy'],
+        attributeOldValue: true,
+      });
+    });
+
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
     await page.waitForFunction(
       () => document.getElementById('stepInput')?.classList.contains('has-preview') === true,
@@ -2052,6 +2090,7 @@ try {
         previewSrc: preview?.querySelector('img')?.getAttribute('src') ?? '',
         photoViewHidden: stepInput?.hidden ?? false,
         dropZoneInPhotoView: !!stepInput?.contains(document.getElementById('dropZone')),
+        consoleBusySeen: window.__consoleBusySeen === true,
       };
     });
     record(
@@ -2060,6 +2099,10 @@ try {
         afterSelect.previewSrc.length > 0 &&
         afterSelect.photoViewHidden &&
         afterSelect.dropZoneInPhotoView,
+    );
+    record(
+      'the console glyph is marked busy while the run is in flight',
+      afterSelect.consoleBusySeen,
     );
 
     // The Result step offers "Choose another photo" as the picker target.

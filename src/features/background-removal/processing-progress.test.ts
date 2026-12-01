@@ -5,7 +5,10 @@ import {
   estimateInferenceMs,
   overallPercent,
   phaseExpectedMs,
+  stepForPhase,
+  stepState,
   timeFraction,
+  PROC_STEP_ORDER,
   type ProcPhase,
 } from './processing-progress';
 
@@ -93,5 +96,28 @@ describe('phaseExpectedMs', () => {
     expect(phaseExpectedMs('inference', 4321)).toBe(4321);
     expect(phaseExpectedMs('prepare', 4321)).toBeGreaterThan(0);
     expect(phaseExpectedMs('finalize', 4321)).toBeGreaterThan(0);
+  });
+});
+
+describe('processing steps', () => {
+  it('maps each phase onto the step the user watches', () => {
+    expect(stepForPhase('download')).toBe('download');
+    expect(stepForPhase('prepare')).toBe('build');
+    expect(stepForPhase('inference')).toBe('remove');
+    expect(stepForPhase('finalize')).toBe('remove');
+  });
+
+  it('orders the steps download → build → remove', () => {
+    expect(PROC_STEP_ORDER).toEqual(['download', 'build', 'remove']);
+  });
+
+  it('marks earlier steps done, the current one active and later ones pending', () => {
+    expect([0, 1, 2].map((i) => stepState(i, 1))).toEqual(['done', 'active', 'pending']);
+    expect([0, 1, 2].map((i) => stepState(i, -1))).toEqual([
+      'pending',
+      'pending',
+      'pending',
+    ]);
+    expect([0, 1, 2].map((i) => stepState(i, 2))).toEqual(['done', 'done', 'active']);
   });
 });

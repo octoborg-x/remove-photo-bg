@@ -6,12 +6,11 @@ export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social';
 export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk', 'library', 'social'];
 
 /**
- * Tabs that are shown as a preview of a future feature: they stay navigable so
- * the layout is visible, but every control inside is inert and the title carries
- * a "Soon" badge. Removing an id here turns the feature back on without any
- * other change.
+ * Tabs that are locked while a future feature is unfinished: they stay
+ * navigable so the layout is visible, but every control inside is inert. Every
+ * tab is live now; add an id here to lock one again.
  */
-export const PREVIEW_ONLY_TABS: readonly StudioTab[] = ['scene', 'library', 'social'];
+export const PREVIEW_ONLY_TABS: readonly StudioTab[] = [];
 
 /** The single step editor shows one of these views at a time. */
 export type StepPhase = 'input' | 'processing' | 'result';
@@ -109,17 +108,7 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 }
 
 export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
-  if (tab === 'step') return true;
-  if (tab === 'scene') {
-    // Scene stays navigable as a preview of the upcoming feature; every control
-    // inside is inert until the feature ships (see `tabContentLocked`).
-    return true;
-  }
-  if (tab === 'library' || tab === 'social') {
-    // Preview-only tabs are navigable so their layout can be inspected; the
-    // content itself is inert.
-    return true;
-  }
+  if (tab !== 'bulk') return true;
   // The bulk queue can be prepared while idle; a run in flight owns the engine,
   // so switching away then would only hide the progress the user needs.
   return !state.running || state.tab === 'bulk';
@@ -130,13 +119,9 @@ export function tabPreviewOnly(tab: StudioTab): boolean {
   return PREVIEW_ONLY_TABS.includes(tab);
 }
 
-/**
- * True when the tab's content must be inert. The preview-only tabs (Scene,
- * Library, Social) never unlock until they ship.
- */
+/** True when the tab's content must be inert (only while listed in `PREVIEW_ONLY_TABS`). */
 export function tabContentLocked(_state: StudioViewState, tab: StudioTab): boolean {
-  if (tab === 'scene' || tab === 'library' || tab === 'social') return true;
-  return false;
+  return tabPreviewOnly(tab);
 }
 
 /** The console and engine controls belong to the step editor, not the queues. */

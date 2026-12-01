@@ -599,7 +599,8 @@ try {
       bulkEnabled: !document.getElementById('tabBulk')?.disabled,
       exportGone: !document.getElementById('exportBar'),
       socialPresent: !!document.getElementById('tabSocial') && !!document.getElementById('panelSocial'),
-      socialSoon: document.querySelector('#tabSocial .editorTabBadge')?.textContent ?? '',
+      socialBadge: document.querySelector('#tabSocial .editorTabBadge')?.textContent ?? '',
+      socialSoonBar: !!document.querySelector('#socialPanel .socialSoonBar'),
       socialLocked: document.getElementById('panelSocial')?.dataset.locked,
       socialPlatforms: document.querySelectorAll('#socialPlatform option').length,
       socialCards: document.querySelectorAll('#socialGrid .socialCard').length,
@@ -617,17 +618,18 @@ try {
       `compareGone ${tabsState.compareGone} library ${tabsState.libraryPresent} bulk ${tabsState.bulkEnabled} exportGone ${tabsState.exportGone}`,
     );
     record(
-      'the Social tab is a coming-soon preview with platform sizes and per-size checkboxes',
+      'the Social tab is live with platform sizes and per-size checkboxes',
       tabsState.socialPresent &&
-        tabsState.socialSoon === 'Soon' &&
-        tabsState.socialLocked === 'true' &&
+        tabsState.socialBadge === '' &&
+        !tabsState.socialSoonBar &&
+        tabsState.socialLocked === 'false' &&
         tabsState.socialPlatforms >= 8 &&
         tabsState.socialCards >= 1,
-      `present ${tabsState.socialPresent} badge "${tabsState.socialSoon}" locked ${tabsState.socialLocked} platforms ${tabsState.socialPlatforms} cards ${tabsState.socialCards}`,
+      `present ${tabsState.socialPresent} badge "${tabsState.socialBadge}" soonBar ${tabsState.socialSoonBar} locked ${tabsState.socialLocked} platforms ${tabsState.socialPlatforms} cards ${tabsState.socialCards}`,
     );
 
-    // The Library tab is a navigable "coming soon" preview: its content is inert
-    // and the centre shows the history placeholder.
+    // The Library tab is live: it lists the photo just processed, its toolbar
+    // and kebab menu are usable, and there is no "coming soon" placeholder.
     await page.evaluate(() => document.getElementById('tabLibrary').click());
     await page.waitForFunction(
       () => document.getElementById('panelLibrary')?.hidden === false,
@@ -639,26 +641,28 @@ try {
       return {
         open: !panel?.hidden,
         locked: panel?.dataset.locked,
-        soon: document.querySelector('#panelLibrary .libraryPanel')?.dataset.soon,
-        placeholder: empty && !empty.hidden,
-        text: document.getElementById('libraryEmptyText')?.textContent ?? '',
-        badge: document.querySelector('#libraryEmpty .librarySoonBadge')?.textContent ?? '',
+        inert: panel?.inert === true,
+        cards: document.querySelectorAll('#libraryGrid .libraryCard').length,
+        emptyHidden: empty?.hidden === true,
+        badge: !!document.querySelector('#libraryEmpty .librarySoonBadge'),
+        tabBadge: document.querySelector('#tabLibrary .editorTabBadge')?.textContent ?? '',
         menu: !!document.getElementById('libraryMenuWrap') && !document.getElementById('libraryMenuWrap').hidden,
         toolbar: !!document.querySelector('#panelLibrary .libraryToolbar') &&
           getComputedStyle(document.querySelector('#panelLibrary .libraryToolbar')).display !== 'none',
       };
     });
     record(
-      'the Library tab is a coming-soon preview with a history placeholder',
+      'the Library tab is live and lists the processed photo',
       libraryState.open &&
-        libraryState.locked === 'true' &&
-        libraryState.soon === 'true' &&
-        libraryState.placeholder &&
-        /history/i.test(libraryState.text) &&
-        libraryState.badge === 'Coming soon' &&
-        libraryState.menu === false &&
-        libraryState.toolbar === false,
-      `open ${libraryState.open} locked ${libraryState.locked} soon ${libraryState.soon} text "${libraryState.text}" badge "${libraryState.badge}" menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
+        libraryState.locked === 'false' &&
+        !libraryState.inert &&
+        libraryState.cards >= 1 &&
+        libraryState.emptyHidden &&
+        !libraryState.badge &&
+        libraryState.tabBadge === '' &&
+        libraryState.menu === true &&
+        libraryState.toolbar === true,
+      `open ${libraryState.open} locked ${libraryState.locked} cards ${libraryState.cards} emptyHidden ${libraryState.emptyHidden} badge ${libraryState.badge} menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
     );
     await page.evaluate(() => document.getElementById('tabStep').click());
 
@@ -1633,38 +1637,40 @@ try {
     await page.close();
   }
 
-  // ——— Scenario 1b: the Scene tab is a locked preview ———
+  // ——— Scenario 1b: the Scene tab is live ———
   {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
-    const lockedBefore = await page.evaluate(() => {
+    const sceneBefore = await page.evaluate(() => {
       const tab = document.getElementById('tabScene');
       const panel = document.getElementById('panelScene');
       return {
         tab: !!tab,
-        soon: tab?.querySelector('.editorTabBadge')?.textContent?.trim() ?? '',
+        badge: tab?.querySelector('.editorTabBadge')?.textContent?.trim() ?? '',
         locked: panel?.dataset.locked,
         inert: panel?.inert === true,
         sceneAction: !!document.getElementById('sceneButton'),
         note: document.getElementById('sceneLockedText')?.textContent ?? '',
+        noteHidden: document.getElementById('sceneLocked')?.hidden,
         inspector: !!document.getElementById('sceneInspector'),
         dockButtons: document.querySelectorAll('#sceneInspector .sceneDockBtn').length,
       };
     });
     record(
-      'the Scene tab is tagged Soon, stays locked and keeps its dockable tool sidebar',
-      lockedBefore.tab &&
-        /soon/i.test(lockedBefore.soon) &&
-        lockedBefore.locked === 'true' &&
-        lockedBefore.inert &&
-        !lockedBefore.sceneAction &&
-        /coming soon/i.test(lockedBefore.note) &&
-        lockedBefore.inspector &&
-        lockedBefore.dockButtons === 3,
-      `soon ${lockedBefore.soon} locked ${lockedBefore.locked} inert ${lockedBefore.inert} action ${lockedBefore.sceneAction} docks ${lockedBefore.dockButtons}`,
+      'the Scene tab is live, unlocked and asks for a photo before it has a cut-out',
+      sceneBefore.tab &&
+        sceneBefore.badge === '' &&
+        sceneBefore.locked === 'false' &&
+        !sceneBefore.inert &&
+        !sceneBefore.sceneAction &&
+        sceneBefore.noteHidden === false &&
+        /process a photo/i.test(sceneBefore.note) &&
+        sceneBefore.inspector &&
+        sceneBefore.dockButtons === 3,
+      `badge "${sceneBefore.badge}" locked ${sceneBefore.locked} inert ${sceneBefore.inert} noteHidden ${sceneBefore.noteHidden} docks ${sceneBefore.dockButtons}`,
     );
 
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
@@ -1693,7 +1699,7 @@ try {
       `scene ${photoActions.sceneAction} crop ${photoActions.crop} resize ${photoActions.resize} hint ${photoActions.dragHint}`,
     );
 
-    // Phones: the locked scene library is a bottom sheet with two horizontal rows.
+    // Phones: the scene library is a bottom sheet with two horizontal rows.
     await page.setViewport({ width: 390, height: 844 });
     await page.click('#tabScene');
     await page.waitForFunction(
@@ -1718,6 +1724,7 @@ try {
       return {
         inert: panel.inert === true,
         locked: panel.dataset.locked,
+        lockNoteHidden: document.getElementById('sceneLocked')?.hidden,
         pinBottom: Math.abs(dr.bottom - innerHeight) < 2,
         rows: rows.length,
         rowHeight: Math.round(parseFloat(rows[0] || '0')),
@@ -1731,9 +1738,10 @@ try {
       };
     });
     record(
-      'the locked scene library is a bottom sheet with two rows and pinned chrome',
-      sheet.inert &&
-        sheet.locked === 'true' &&
+      'the scene library is an interactive bottom sheet with two rows and pinned chrome',
+      !sheet.inert &&
+        sheet.locked === 'false' &&
+        sheet.lockNoteHidden &&
         sheet.pinBottom &&
         sheet.rows === 2 &&
         sheet.rowHeight > 80 &&
@@ -1742,7 +1750,7 @@ try {
         sheet.scrolls &&
         sheet.headPinned &&
         sheet.uploadPinned,
-      `rows ${sheet.rows}@${sheet.rowHeight}px horizontal ${sheet.horizontal} scroll ${sheet.scrolls}`,
+      `locked ${sheet.locked} inert ${sheet.inert} rows ${sheet.rows}@${sheet.rowHeight}px horizontal ${sheet.horizontal} scroll ${sheet.scrolls}`,
     );
 
     await page.setViewport({ width: 1280, height: 900 });

@@ -166,7 +166,6 @@ import {
   tabContentLocked,
   tabEnabled,
   tabHasEngineControls,
-  tabPreviewOnly,
   type StudioTab,
 } from './features/background-removal/studio-view';
 import {
@@ -273,7 +272,6 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
 const libraryGridEl = document.getElementById('libraryGrid');
 const libraryEmptyEl = document.getElementById('libraryEmpty');
 const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
-const libraryPanelEl = document.querySelector<HTMLElement>('#panelLibrary .libraryPanel');
 const libraryClearBtn = document.getElementById('libraryClear') as HTMLButtonElement | null;
 const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
 const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
@@ -542,7 +540,6 @@ function renderStudioView(): void {
     tabButtons[tab].setAttribute('aria-selected', String(selected));
     tabButtons[tab].disabled = !tabEnabled(studioView, tab) && !selected;
     tabButtons[tab].classList.toggle('editorTab--locked', locked);
-    tabButtons[tab].classList.toggle('editorTab--soon', tabPreviewOnly(tab));
     tabPanels[tab].hidden = !selected;
     tabPanels[tab].inert = locked;
     tabPanels[tab].dataset.locked = String(locked);
@@ -550,24 +547,19 @@ function renderStudioView(): void {
   }
   const phase = stepPhase(studioView);
   // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open. The
-  // preview-only Library tab keeps the menu closed.
+  // which shares the tab row and only shows while that tab is open.
   if (libraryMenuWrapEl) {
-    libraryMenuWrapEl.hidden = studioView.tab !== 'library' || tabPreviewOnly('library');
+    libraryMenuWrapEl.hidden = studioView.tab !== 'library';
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
-  // Scene is preview-only: its layout stays visible but every control inside is
-  // inert and the tab carries the "Soon" badge.
-  const sceneSoon = tabPreviewOnly('scene');
-  if (sceneLockedEl) sceneLockedEl.hidden = sceneSoon ? false : studioView.hasResult;
+  // The Scene tab needs a cut-out; until one exists the lock note explains why
+  // the workspace is empty.
+  if (sceneLockedEl) sceneLockedEl.hidden = studioView.hasResult;
   if (sceneLockedTextEl) {
-    sceneLockedTextEl.textContent = sceneSoon
-      ? 'Scenes are coming soon — this is a preview. Every control is disabled for now.'
-      : 'Process a photo first — the scene tools unlock with your cut-out.';
+    sceneLockedTextEl.textContent =
+      'Process a photo first — the scene tools unlock with your cut-out.';
   }
-  tabPanels.scene.dataset.soon = String(sceneSoon);
-  if (libraryPanelEl) libraryPanelEl.dataset.soon = String(tabPreviewOnly('library'));
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -2996,23 +2988,18 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
 
 function renderLibrary(): void {
   if (!libraryGridEl) return;
-  const soon = tabPreviewOnly('library');
-  const visible = soon ? [] : visibleLibraryEntries();
+  const visible = visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
-    libraryEmptyEl.hidden = soon ? false : visible.length > 0;
+    libraryEmptyEl.hidden = visible.length > 0;
     if (libraryEmptyTextEl) {
-      if (soon) {
-        libraryEmptyTextEl.hidden = false;
-        libraryEmptyTextEl.textContent = 'Your processed photos will appear here as history.';
-      } else {
-        const noMatches = session.entries.length > 0 && visible.length === 0;
-        libraryEmptyTextEl.hidden = !noMatches;
-        libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
-      }
+      const noMatches = session.entries.length > 0 && visible.length === 0;
+      libraryEmptyTextEl.hidden = false;
+      libraryEmptyTextEl.textContent = noMatches
+        ? 'No images match that name.'
+        : 'Photos you process will appear here.';
     }
   }
-  if (soon) return;
   for (const entry of visible) {
     const checked = libraryChecked.has(entry.id);
     const card = document.createElement('div');

@@ -114,25 +114,23 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(running, 'library')).toBe(true);
   });
 
-  it('the scene tab is a navigable preview whose content is always inert', () => {
+  it('the scene tab is live and only asks for a photo while there is no result', () => {
     expect(tabEnabled(initialStudioView(), 'scene')).toBe(true);
-    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(true);
+    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(false);
     const withResult = run([{ type: 'run-start' }, { type: 'result' }]);
     expect(tabEnabled(withResult, 'scene')).toBe(true);
-    expect(tabContentLocked(withResult, 'scene')).toBe(true);
+    expect(tabContentLocked(withResult, 'scene')).toBe(false);
     const preview = run([{ type: 'run-start' }, { type: 'preview' }]);
     expect(tabEnabled(preview, 'scene')).toBe(true);
-    expect(tabContentLocked(preview, 'scene')).toBe(true);
+    expect(tabContentLocked(preview, 'scene')).toBe(false);
   });
 
-  it('the Scene, Library and Social tabs are navigable previews with inert content', () => {
-    for (const tab of ['scene', 'library', 'social'] as const) {
-      expect(tabPreviewOnly(tab)).toBe(true);
+  it('every studio tab is live and unlocked', () => {
+    for (const tab of STUDIO_TABS) {
+      expect(tabPreviewOnly(tab)).toBe(false);
+      expect(tabContentLocked(initialStudioView(), tab)).toBe(false);
       expect(tabEnabled(initialStudioView(), tab)).toBe(true);
-      expect(tabContentLocked(initialStudioView(), tab)).toBe(true);
     }
-    expect(tabContentLocked(initialStudioView(), 'step')).toBe(false);
-    expect(tabContentLocked(initialStudioView(), 'bulk')).toBe(false);
   });
 
   it('a late result does not yank the user off the Bulk tab', () => {

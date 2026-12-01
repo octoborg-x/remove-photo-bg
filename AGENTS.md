@@ -41,11 +41,12 @@ is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
 `single-inference-worker` guard forbids a second `*.worker.ts`). Backgrounds are
 `public/scenes/free/<id>.webp` (1600 × 1200) with 480 × 360 thumbnails; see
 `docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
-`#tabScene`/`#panelScene`, now a **preview-only** tab: it is navigable so the
-layout can be inspected, but `PREVIEW_ONLY_TABS` includes `scene`, so the panel is
-`inert`/`data-locked`, its title carries the "Soon" badge, and the lock note
-says scenes are coming soon. There is no Scene action in the Photo result bar.
-Remove `scene` from `PREVIEW_ONLY_TABS` to turn the feature back on. The Scene
+`#tabScene`/`#panelScene`, and it is **live**: `PREVIEW_ONLY_TABS` is empty, so
+the panel is interactive and its title carries no badge. Before the first
+cut-out exists the panel shows the lock note ("Process a photo first"), and the
+scene tools unlock with a result. There is no Scene action in the Photo result
+bar. Adding `scene` back to `PREVIEW_ONLY_TABS` turns the preview lock back on.
+The Scene
 tab owns a two-column workspace: the composite stage on the left and the scene
 library beside it. On phones the library is a bottom sheet pinned to the
 viewport bottom; only its items scroll (gallery + premium), while the title,
@@ -55,8 +56,8 @@ adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom
 and its edge handle resizes it (persisted as `remove-bg:scene-inspector`).
 Opening a tool yields the library's space, and `#sceneLibraryBtn` brings the
-gallery back. The sidebar and the synchronous drag renderer stay wired for when
-the feature ships, but the whole panel is inert while preview-only.
+gallery back. The sidebar and the synchronous drag renderer are wired and
+interactive.
 `reduceStudio` no longer forces `tab: 'step'` on `preview`/`result` so a late
 refinement cannot yank the user out of Scenes. The `.sceneLoading` and
 `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a

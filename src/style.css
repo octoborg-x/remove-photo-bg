@@ -5845,25 +5845,7 @@ button {
     left: 0.15rem;
   }
 
-  /* ——— Preview-only tabs (Scene lock, Library, Social) ——— */
-  .editorTabBadge {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.05rem 0.3rem;
-    border-radius: 9999px;
-    font-size: 0.5rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--color-blue-700);
-    background: color-mix(in oklab, var(--color-blue-500) 16%, transparent);
-  }
-  .editorTab--soon {
-    color: var(--color-slate-400);
-  }
-  .editorTab--soon[aria-selected='true'] {
-    color: var(--color-blue-700);
-  }
+  /* ——— Locked tabs (see `PREVIEW_ONLY_TABS`) ——— */
   /* Navigable but its contents are locked: keep the disabled colour. */
   .editorTab--locked {
     opacity: 0.55;
@@ -5908,20 +5890,6 @@ button {
   .scenePanel[data-locked='true'] .sceneWorkspace {
     display: none;
   }
-  /* Preview-only Scene keeps its workspace on screen (dimmed and inert) so the
-     upcoming layout can be inspected; the lock note stays above it. */
-  .scenePanel[data-locked='true'][data-soon='true'] {
-    justify-content: flex-start;
-    align-items: stretch;
-  }
-  .scenePanel[data-locked='true'][data-soon='true'] .panelLockNote {
-    width: 100%;
-    margin: 0 0 0.6rem;
-  }
-  .scenePanel[data-locked='true'][data-soon='true'] .sceneWorkspace {
-    display: flex;
-    opacity: 0.55;
-  }
   .editorPanel[data-locked='true'] :is(button, select, input, textarea, label) {
     cursor: not-allowed;
   }
@@ -5963,24 +5931,6 @@ button {
   .bulkSlotGlyph {
     width: 1.4rem;
     height: 1.4rem;
-  }
-
-  /* ——— Library: preview-only placeholder ——— */
-  .librarySoonBadge {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.15rem 0.5rem;
-    border-radius: 9999px;
-    font-size: 0.6rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--color-blue-700);
-    background: color-mix(in oklab, var(--color-blue-500) 14%, transparent);
-  }
-  .libraryPanel[data-soon='true'] .libraryToolbar,
-  .libraryPanel[data-soon='true'] .libraryGrid {
-    display: none;
   }
 
   /* ——— Scene: custom background upload ——— */
@@ -6048,31 +5998,6 @@ button {
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
-  }
-  .socialPanel[data-locked='true'] .socialPanelInner {
-    opacity: 0.62;
-  }
-  .socialSoonBar {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.55rem 0.75rem;
-    border-radius: 0.75rem;
-    border: 1px solid color-mix(in oklab, var(--color-blue-500) 28%, transparent);
-    background: color-mix(in oklab, var(--color-blue-500) 8%, transparent);
-    color: var(--color-slate-600);
-    font-size: 0.72rem;
-  }
-  .socialSoonBadge {
-    flex: none;
-    padding: 0.15rem 0.5rem;
-    border-radius: 9999px;
-    font-size: 0.6rem;
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: #fff;
-    background: var(--color-blue-600);
   }
   .socialSection {
     display: flex;

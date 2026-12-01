@@ -300,11 +300,13 @@ const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
   background: document.getElementById('sceneMenuBg')! as HTMLElement,
+  effects: document.getElementById('sceneMenuEffects')! as HTMLElement,
 };
 const sceneMenuButtons = {
   adjust: document.getElementById('sceneAdjustBtn') as HTMLButtonElement | null,
   shadow: document.getElementById('sceneShadowBtn') as HTMLButtonElement | null,
   background: document.getElementById('sceneBgBtn') as HTMLButtonElement | null,
+  effects: document.getElementById('sceneEffectsBtn') as HTMLButtonElement | null,
 };
 
 let sceneMode = false;

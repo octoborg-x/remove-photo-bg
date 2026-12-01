@@ -14,6 +14,24 @@ import {
   type SceneAdjustments,
   type ShadowAdjustments,
 } from './placement';
+import {
+  applyLook,
+  clampEffects,
+  effectsRenderKey,
+  resetAllEffects,
+  resetEffect,
+  setEffectsEnabled,
+  setFinishing,
+  setLighting,
+  setTone,
+} from './effects/effect-state';
+import {
+  defaultEffects,
+  type FinishingControls,
+  type LightingControls,
+  type SceneEffectsState,
+  type ToneControls,
+} from './effects/effect-types';
 
 export type SceneExportFormat = 'png-scene' | 'png-transparent' | 'jpeg-scene' | 'webp-scene';
 
@@ -80,6 +98,8 @@ export interface SceneEditorState {
   backdrop: string;
   sizePresetId: string;
   format: SceneExportFormat;
+  /** Non-destructive photography effects; neutral by default. */
+  effects: SceneEffectsState;
 }
 
 export function initialSceneState(sceneId: string = defaultScene().id): SceneEditorState {
@@ -90,6 +110,7 @@ export function initialSceneState(sceneId: string = defaultScene().id): SceneEdi
     backdrop: DEFAULT_SCENE_BACKDROP,
     sizePresetId: DEFAULT_SIZE_PRESET_ID,
     format: DEFAULT_SCENE_FORMAT,
+    effects: defaultEffects(),
   };
 }
 
@@ -131,6 +152,63 @@ export function resetAdjustments(state: SceneEditorState): SceneEditorState {
     ...state,
     adjustments: { ...DEFAULT_ADJUSTMENTS, shadow: { ...DEFAULT_ADJUSTMENTS.shadow } },
   };
+}
+
+// ——— Photography effects ———
+// The pure reducers live in effects/effect-state.ts; these wrappers keep the
+// scene editor's public surface consistent and guarantee only `effects` changes.
+
+export function setSceneEffects(
+  state: SceneEditorState,
+  effects: SceneEffectsState,
+): SceneEditorState {
+  return state.effects === effects ? state : { ...state, effects };
+}
+
+export function updateEffectsEnabled(
+  state: SceneEditorState,
+  enabled: boolean,
+): SceneEditorState {
+  return setSceneEffects(state, setEffectsEnabled(state.effects, enabled));
+}
+
+export function applyEffectsLook(state: SceneEditorState, lookId: string): SceneEditorState {
+  return setSceneEffects(state, applyLook(state.effects, lookId));
+}
+
+export function updateEffectsTone(
+  state: SceneEditorState,
+  patch: Partial<ToneControls>,
+): SceneEditorState {
+  return setSceneEffects(state, setTone(state.effects, patch));
+}
+
+export function updateEffectsLighting(
+  state: SceneEditorState,
+  patch: Partial<LightingControls>,
+): SceneEditorState {
+  return setSceneEffects(state, setLighting(state.effects, patch));
+}
+
+export function updateEffectsFinishing(
+  state: SceneEditorState,
+  patch: Partial<FinishingControls>,
+): SceneEditorState {
+  return setSceneEffects(state, setFinishing(state.effects, patch));
+}
+
+export function resetSceneEffect(state: SceneEditorState, id: string): SceneEditorState {
+  return setSceneEffects(state, resetEffect(state.effects, id));
+}
+
+/** Resets effects only; placement, shadow, scene and export stay untouched. */
+export function resetSceneEffects(state: SceneEditorState): SceneEditorState {
+  return setSceneEffects(state, resetAllEffects());
+}
+
+/** Re-validates a stored effect payload (e.g. a future persisted preference). */
+export function normalizeSceneEffects(input: Partial<SceneEffectsState> | undefined): SceneEffectsState {
+  return clampEffects(input);
 }
 
 export function setBackdrop(state: SceneEditorState, backdrop: string): SceneEditorState {
@@ -203,5 +281,6 @@ export function sceneRenderKey(
     state.adjustments.shadow.offset.toFixed(2),
     state.backdrop,
     productRevision,
+    effectsRenderKey(state.effects),
   ].join('|');
 }

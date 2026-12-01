@@ -26,6 +26,7 @@ self.onmessage = (event: MessageEvent<SceneWorkerRequest>) => {
         shadow: msg.shadow,
         backdrop: msg.backdrop,
         transparent: msg.transparent,
+        effects: msg.effects,
       },
       createOffscreenSurface,
     );

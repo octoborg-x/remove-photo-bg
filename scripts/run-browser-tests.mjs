@@ -2077,6 +2077,225 @@ try {
       `hash ${withoutShadow.hash} → ${strongShadow.hash}`,
     );
 
+    // ——— Photography effects ———
+    await page.click('#sceneEffectsBtn');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const effectsMenu = await page.evaluate(() => {
+      const menu = document.getElementById('sceneMenuEffects');
+      const rect = menu.getBoundingClientRect();
+      return {
+        open: menu.hidden === false,
+        inViewport:
+          rect.left >= 0 &&
+          rect.top >= 0 &&
+          rect.right <= window.innerWidth + 1 &&
+          rect.bottom <= window.innerHeight + 1,
+        looks: menu.querySelectorAll('.sceneLookBtn').length,
+        sliders: menu.querySelectorAll('input[type="range"]').length,
+        toggle: !!document.getElementById('sceneEffectsToggle'),
+        reset: !!document.getElementById('sceneEffectsReset'),
+        compare: !!document.getElementById('sceneEffectsCompare'),
+      };
+    });
+    record(
+      'the Photography effects menu opens with eight looks, a master switch and 14 sliders',
+      effectsMenu.open &&
+        effectsMenu.inViewport &&
+        effectsMenu.looks === 8 &&
+        effectsMenu.sliders === 14 &&
+        effectsMenu.toggle &&
+        effectsMenu.reset &&
+        effectsMenu.compare,
+      `looks ${effectsMenu.looks} sliders ${effectsMenu.sliders} open ${effectsMenu.open}`,
+    );
+
+    const beforeLookRenders = await sceneRenders(page);
+    await page.evaluate(() =>
+      document.querySelector('#sceneLooks .sceneLookBtn[data-look-id="clean-studio"]').click(),
+    );
+    await waitForSceneRender(page, beforeLookRenders + 1);
+    const cleanStudioHash = await hashPreview();
+    const lookApplied = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor')?.dataset.look,
+      selected: document.querySelector('#sceneLooks .sceneLookBtn[aria-pressed="true"]')?.dataset
+        .lookId,
+      label: document.getElementById('sceneEffectsLookState')?.textContent,
+      vignette: document.getElementById('sceneEffectVignette')?.value,
+    }));
+    record(
+      'applying Clean Studio selects the look and re-renders the scene',
+      lookApplied.look === 'clean-studio' &&
+        lookApplied.selected === 'clean-studio' &&
+        lookApplied.label === 'Clean Studio' &&
+        lookApplied.vignette === '8' &&
+        cleanStudioHash.hash !== strongShadow.hash,
+      `look ${lookApplied.look} hash ${strongShadow.hash} → ${cleanStudioHash.hash}`,
+    );
+
+    const beforeToneRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const exposure = document.getElementById('sceneEffectExposure');
+      exposure.value = '45';
+      exposure.dispatchEvent(new Event('input', { bubbles: true }));
+      const temperature = document.getElementById('sceneEffectTemperature');
+      temperature.value = '35';
+      temperature.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeToneRenders + 1);
+    const toneHash = await hashPreview();
+    const toneChanged = await page.evaluate(() => ({
+      exposure: document.getElementById('sceneEffectExposureValue')?.textContent,
+      temperature: document.getElementById('sceneEffectTemperatureValue')?.textContent,
+      look: document.getElementById('sceneEditor')?.dataset.look,
+      label: document.getElementById('sceneEffectsLookState')?.textContent,
+    }));
+    record(
+      'exposure and temperature sliders re-render and mark the look custom',
+      toneChanged.exposure === '+45' &&
+        toneChanged.temperature === '+35' &&
+        toneChanged.look === 'custom' &&
+        toneChanged.label === 'Custom' &&
+        toneHash.hash !== cleanStudioHash.hash,
+      `exposure ${toneChanged.exposure} temperature ${toneChanged.temperature} look ${toneChanged.look}`,
+    );
+
+    const beforeOffRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const toggle = document.getElementById('sceneEffectsToggle');
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeOffRenders + 1);
+    const offHash = await hashPreview();
+    const offState = await page.evaluate(() => ({
+      enabled: document.getElementById('sceneEditor')?.dataset.effects,
+      exposure: document.getElementById('sceneEffectExposure')?.value,
+      switchText: document.getElementById('sceneEffectsSwitchText')?.textContent,
+      runs: window.__inferenceRuns,
+    }));
+    const beforeOnRenders = await sceneRenders(page);
+    await page.evaluate(() => {
+      const toggle = document.getElementById('sceneEffectsToggle');
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForSceneRender(page, beforeOnRenders + 1);
+    const onHash = await hashPreview();
+    record(
+      'the master switch bypasses every effect and preserves the slider values',
+      offState.enabled === 'off' &&
+        offState.exposure === '45' &&
+        offState.switchText === 'Effects off' &&
+        offHash.hash === strongShadow.hash &&
+        onHash.hash === toneHash.hash &&
+        offState.runs === runsAfterResult,
+      `off ${offHash.hash} on ${onHash.hash} exposure ${offState.exposure}`,
+    );
+
+    const comparePoint = await page.evaluate(() => {
+      const rect = document.getElementById('sceneEffectsCompare').getBoundingClientRect();
+      return {
+        x: Math.round(rect.left + rect.width / 2),
+        y: Math.round(rect.top + rect.height / 2),
+      };
+    });
+    const beforeCompareRenders = await sceneRenders(page);
+    await page.mouse.move(comparePoint.x, comparePoint.y);
+    await page.mouse.down();
+    const comparePressed = await page.evaluate(() =>
+      document.getElementById('sceneEffectsCompare').getAttribute('aria-pressed'),
+    );
+    await waitForSceneRender(page, beforeCompareRenders + 1);
+    const compareHash = await hashPreview();
+    await page.mouse.up();
+    await waitForSceneRender(page, beforeCompareRenders + 2);
+    const compareReleasedHash = await hashPreview();
+    record(
+      'hold-to-compare shows the effects-off frame and returns to the edit on release',
+      comparePressed === 'true' &&
+        compareHash.hash === offHash.hash &&
+        compareReleasedHash.hash === toneHash.hash,
+      `pressed ${comparePressed} hold ${compareHash.hash} release ${compareReleasedHash.hash}`,
+    );
+
+    const placementBeforeReset = await page.evaluate(() => ({
+      posX: document.getElementById('scenePosX').value,
+      scale: document.getElementById('sceneScale').value,
+      shadowOn: document.getElementById('sceneShadowToggle').checked,
+      shadowOpacity: document.getElementById('sceneShadowOpacity').value,
+      scene: document.getElementById('sceneEditor').dataset.sceneId,
+      size: document.getElementById('sceneSize').value,
+      format: document.getElementById('sceneFormat').value,
+    }));
+    const beforeResetRenders = await sceneRenders(page);
+    await page.evaluate(() => document.getElementById('sceneEffectsReset').click());
+    await waitForSceneRender(page, beforeResetRenders + 1);
+    const resetHash = await hashPreview();
+    const afterReset = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor').dataset.look,
+      label: document.getElementById('sceneEffectsLookState').textContent,
+      exposure: document.getElementById('sceneEffectExposure').value,
+      temperature: document.getElementById('sceneEffectTemperature').value,
+      enabled: document.getElementById('sceneEffectsToggle').checked,
+      posX: document.getElementById('scenePosX').value,
+      scale: document.getElementById('sceneScale').value,
+      shadowOn: document.getElementById('sceneShadowToggle').checked,
+      shadowOpacity: document.getElementById('sceneShadowOpacity').value,
+      scene: document.getElementById('sceneEditor').dataset.sceneId,
+      size: document.getElementById('sceneSize').value,
+      format: document.getElementById('sceneFormat').value,
+    }));
+    record(
+      'Reset effects clears only the effects and keeps scene, placement, shadow and export',
+      afterReset.look === 'custom' &&
+        afterReset.label === 'Custom' &&
+        afterReset.exposure === '0' &&
+        afterReset.temperature === '0' &&
+        afterReset.enabled === true &&
+        afterReset.posX === placementBeforeReset.posX &&
+        afterReset.scale === placementBeforeReset.scale &&
+        afterReset.shadowOn === placementBeforeReset.shadowOn &&
+        afterReset.shadowOpacity === placementBeforeReset.shadowOpacity &&
+        afterReset.scene === placementBeforeReset.scene &&
+        afterReset.size === placementBeforeReset.size &&
+        afterReset.format === placementBeforeReset.format &&
+        resetHash.hash === strongShadow.hash,
+      `look ${afterReset.look} pos ${afterReset.posX} shadow ${afterReset.shadowOn}/${afterReset.shadowOpacity}`,
+    );
+
+    const beforeLookSceneRenders = await sceneRenders(page);
+    await page.evaluate(() =>
+      document.querySelector('#sceneLooks .sceneLookBtn[data-look-id="cinematic"]').click(),
+    );
+    await waitForSceneRender(page, beforeLookSceneRenders + 1);
+    const effectsBeforeScene = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor').dataset.look,
+      exposure: document.getElementById('sceneEffectExposure').value,
+      contrast: document.getElementById('sceneEffectContrast').value,
+    }));
+    const beforeSceneSwitchRenders = await sceneRenders(page);
+    await page.evaluate(() =>
+      document.querySelector('#sceneGallery .sceneCard[data-scene-id="free-cosmetics-botanical"]').click(),
+    );
+    await waitForSceneRender(page, beforeSceneSwitchRenders + 1);
+    const effectsAfterScene = await page.evaluate(() => ({
+      look: document.getElementById('sceneEditor').dataset.look,
+      exposure: document.getElementById('sceneEffectExposure').value,
+      contrast: document.getElementById('sceneEffectContrast').value,
+      scene: document.getElementById('sceneEditor').dataset.sceneId,
+      runs: window.__inferenceRuns,
+    }));
+    record(
+      'selecting another scene keeps the photography effects and never re-runs inference',
+      effectsAfterScene.scene === 'free-cosmetics-botanical' &&
+        effectsAfterScene.look === 'cinematic' &&
+        effectsAfterScene.look === effectsBeforeScene.look &&
+        effectsAfterScene.exposure === effectsBeforeScene.exposure &&
+        effectsAfterScene.contrast === effectsBeforeScene.contrast &&
+        effectsAfterScene.runs === runsAfterResult,
+      `scene ${effectsAfterScene.scene} look ${effectsAfterScene.look} runs ${effectsAfterScene.runs}`,
+    );
+
     const runSceneExport = async (format, size) =>
       page.evaluate(
         async (nextFormat, nextSize) => {
@@ -2126,6 +2345,45 @@ try {
         pngInfo.height === 1080 &&
         pngInfo.cornerAlpha === 255,
       `${pngExport?.download} ${pngInfo?.width}×${pngInfo?.height}`,
+    );
+
+    // Preview/export parity: the exported frame carries the same vignette the
+    // preview shows. Effects are on (Cinematic) for this export; resetting them
+    // and exporting again must produce a lighter corner at the same size.
+    const sampleCorner = (href) =>
+      page.evaluate(async (dataUrl) => {
+        const img = new Image();
+        img.src = dataUrl;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const x = Math.max(1, Math.round(canvas.width * 0.03));
+        const y = Math.max(1, Math.round(canvas.height * 0.03));
+        const px = ctx.getImageData(x, y, 1, 1).data;
+        return {
+          pixel: [px[0], px[1], px[2], px[3]],
+          width: canvas.width,
+          height: canvas.height,
+        };
+      }, href);
+    const luminance = (pixel) => 0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2];
+    const effectsCorner = pngExport ? await sampleCorner(pngExport.href) : null;
+    const beforeParityRenders = await sceneRenders(page);
+    await page.evaluate(() => document.getElementById('sceneEffectsReset').click());
+    await waitForSceneRender(page, beforeParityRenders + 1);
+    const plainPng = await runSceneExport('png-scene', 'square');
+    const plainCorner = plainPng ? await sampleCorner(plainPng.href) : null;
+    record(
+      'the export applies the same effects as the preview at the chosen resolution',
+      !!effectsCorner &&
+        !!plainCorner &&
+        effectsCorner.width === 1080 &&
+        plainCorner.width === 1080 &&
+        luminance(effectsCorner.pixel) < luminance(plainCorner.pixel) - 3,
+      `effects ${effectsCorner ? luminance(effectsCorner.pixel).toFixed(1) : 'n/a'} plain ${plainCorner ? luminance(plainCorner.pixel).toFixed(1) : 'n/a'}`,
     );
 
     const jpegExport = await runSceneExport('jpeg-scene', 'story');
@@ -2232,6 +2490,35 @@ try {
         mobile.docWidth === mobile.viewportWidth,
       `sheet bottom ${mobile.sheetBottom}/${mobile.viewportHeight}, doc ${mobile.docWidth}/${mobile.viewportWidth}, clipped ${mobile.clipped}`,
     );
+
+    await page.evaluate(() => document.getElementById('sceneEffectsBtn').click());
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const mobileEffects = await page.evaluate(() => {
+      const menu = document.getElementById('sceneMenuEffects');
+      const rect = menu.getBoundingClientRect();
+      const clipped = Array.from(menu.querySelectorAll('*')).filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && (r.right > window.innerWidth + 1 || r.left < -1);
+      }).length;
+      return {
+        open: menu.hidden === false,
+        left: Math.round(rect.left),
+        right: Math.round(rect.right),
+        clipped,
+        docWidth: document.documentElement.scrollWidth,
+        viewportWidth: document.documentElement.clientWidth,
+      };
+    });
+    record(
+      'the effects menu stays inside a phone viewport without horizontal overflow',
+      mobileEffects.open &&
+        mobileEffects.left >= -1 &&
+        mobileEffects.right <= mobileEffects.viewportWidth + 1 &&
+        mobileEffects.clipped === 0 &&
+        mobileEffects.docWidth === mobileEffects.viewportWidth,
+      `left ${mobileEffects.left} right ${mobileEffects.right}/${mobileEffects.viewportWidth} clipped ${mobileEffects.clipped}`,
+    );
+    await page.evaluate(() => document.getElementById('sceneEffectsBtn').click());
     await page.setViewport({ width: 1280, height: 900 });
     await new Promise((resolve) => setTimeout(resolve, 350));
 

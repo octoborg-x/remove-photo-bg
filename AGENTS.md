@@ -51,6 +51,21 @@ and `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
 compositing round-trip. Browser coverage lives in Scenario 1b of
 `scripts/run-browser-tests.mjs` (160 checks).
 
+Photography effects extend that same pipeline, never a second editor:
+`src/features/scenes/effects/` holds the typed state/presets/reducers
+(`effect-types.ts`, `effect-presets.ts`, `effect-state.ts`) and the pure RGBA
+transforms (`tone.ts`, `lighting.ts`, `finishing.ts`). `SceneEditorState.effects`
+is neutral by default (`enabled: true`, all values 0), and `sceneRenderKey`
+includes every pixel-affecting value. `drawScene` processes the product on a temp
+surface (tone → alpha-clipped lighting) and then applies vignette/grain to the
+finished frame; neutral effects take the direct-draw fast path. The source
+`lastResultCanvas` is read-only, alpha is preserved by every transform, and the
+worker request carries `effects` as plain data. `#sceneEffectsBtn` opens
+`#sceneMenuEffects`; `#sceneEffectsReset` resets effects only, and
+`#sceneEffectsCompare` is a hold-to-compare that bypasses effects without
+changing stored values. Do not add a model, API, dependency, or claim
+physically accurate relighting / depth-aware blur.
+
 ## Crop & resize (Photo result)
 
 `#cropButton` / `#resizeButton` in the Photo result actions open

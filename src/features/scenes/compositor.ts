@@ -7,6 +7,7 @@
 
 import type { ScenePlacement, SceneShadow } from './catalog';
 import type { SceneAdjustments } from './placement';
+import type { SceneEffectsState } from './effects/effect-types';
 import { createCanvasSurface, drawScene } from './scene-render';
 
 export type SceneImage = ImageBitmap | HTMLImageElement | HTMLCanvasElement | OffscreenCanvas;
@@ -22,6 +23,7 @@ export interface SceneComposeRequest {
   shadow: SceneShadow;
   backdrop: string;
   transparent: boolean;
+  effects: SceneEffectsState;
 }
 
 export interface SceneComposeResult {
@@ -42,6 +44,7 @@ export interface SceneWorkerRequest {
   shadow: SceneShadow;
   backdrop: string;
   transparent: boolean;
+  effects: SceneEffectsState;
 }
 
 /** How long a worker render gets before the main thread takes over. */
@@ -199,6 +202,7 @@ export async function composeScene(
         shadow: request.shadow,
         backdrop: request.backdrop,
         transparent: request.transparent,
+        effects: request.effects,
       });
       const ctx = target.getContext('2d');
       if (!ctx) throw new Error('Could not create a 2D canvas context');
@@ -232,6 +236,7 @@ export async function composeScene(
       shadow: request.shadow,
       backdrop: request.backdrop,
       transparent: request.transparent,
+      effects: request.effects,
     },
     createCanvasSurface,
   );

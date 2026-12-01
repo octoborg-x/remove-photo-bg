@@ -2,7 +2,8 @@
 // worker (OffscreenCanvas) and on the main thread (fallback), so the preview and
 // the export are pixel-identical apart from their size.
 //
-// Order: backdrop → background → ambient shadow → contact shadow → product.
+// Order: backdrop → background → ambient shadow → contact shadow → product
+// (tone + lighting on a temp surface) → global vignette/grain.
 // Shadows are built from the product's own alpha silhouette (see shadow.ts),
 // never from a rectangle around the image.
 
@@ -15,6 +16,14 @@ import {
   type ShadowLayer,
 } from './placement';
 import { shadowMaskRgba, shadowMaskScale } from './shadow';
+import { applyTone } from './effects/tone';
+import { applyLighting } from './effects/lighting';
+import { GRAIN_SEED, applyGrain, applyVignette } from './effects/finishing';
+import {
+  lightingIsNeutral,
+  toneIsNeutral,
+  type SceneEffectsState,
+} from './effects/effect-types';
 
 export interface SceneSurface {
   canvas: OffscreenCanvas | HTMLCanvasElement;
@@ -39,6 +48,8 @@ export interface SceneDrawInput {
   backdrop: string;
   /** True to leave the scene out entirely and keep the cut-out's alpha. */
   transparent: boolean;
+  /** Non-destructive photography effects applied to the product and frame. */
+  effects: SceneEffectsState;
 }
 
 export function createCanvasSurface(width: number, height: number): SceneSurface {
@@ -96,6 +107,61 @@ function drawShadowLayer(
   ctx.restore();
 }
 
+/**
+ * Draws the cut-out, applying tone and lighting on a temporary surface first.
+ * The source product canvas is only ever read, so its pixels and alpha are
+ * untouched; with neutral effects the product is drawn directly (fast path).
+ */
+function drawProduct(
+  ctx: SceneSurface['ctx'],
+  makeSurface: SurfaceFactory,
+  input: SceneDrawInput,
+  rect: { x: number; y: number; width: number; height: number },
+): void {
+  const effects = input.effects;
+  const toneOn = effects.enabled && !toneIsNeutral(effects.tone);
+  const lightOn = effects.enabled && !lightingIsNeutral(effects.lighting);
+  if (!toneOn && !lightOn) {
+    ctx.drawImage(input.product, rect.x, rect.y, rect.width, rect.height);
+    return;
+  }
+
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  const surface = makeSurface(width, height);
+  surface.ctx.clearRect(0, 0, width, height);
+  surface.ctx.imageSmoothingEnabled = true;
+  surface.ctx.imageSmoothingQuality = 'high';
+  surface.ctx.drawImage(input.product, 0, 0, width, height);
+
+  const image = surface.ctx.getImageData(0, 0, width, height);
+  const data = image.data;
+  if (toneOn) applyTone(data, effects.tone, data);
+  if (lightOn) applyLighting(data, width, height, effects.lighting, data);
+  surface.ctx.putImageData(image, 0, 0);
+
+  ctx.drawImage(surface.canvas, rect.x, rect.y, rect.width, rect.height);
+}
+
+/** Vignette and grain act on the finished composite; both preserve alpha. */
+function drawFinishing(
+  ctx: SceneSurface['ctx'],
+  width: number,
+  height: number,
+  effects: SceneEffectsState,
+): void {
+  const { vignette, grain, vignetteCenterX, vignetteCenterY } = effects.finishing;
+  if (!effects.enabled || (vignette <= 0 && grain <= 0)) return;
+
+  const image = ctx.getImageData(0, 0, width, height);
+  const data = image.data;
+  if (vignette > 0) {
+    applyVignette(data, width, height, vignette, vignetteCenterX, vignetteCenterY, data);
+  }
+  if (grain > 0) applyGrain(data, width, height, grain, GRAIN_SEED, data);
+  ctx.putImageData(image, 0, 0);
+}
+
 /** Paints one scene frame. `ctx` must belong to a `width` × `height` surface. */
 export function drawScene(
   ctx: SceneSurface['ctx'],
@@ -131,7 +197,8 @@ export function drawScene(
     drawShadowLayer(ctx, makeSurface, input, rect, plan.ambient);
     drawShadowLayer(ctx, makeSurface, input, rect, plan.contact);
   }
-  ctx.drawImage(input.product, rect.x, rect.y, rect.width, rect.height);
+  drawProduct(ctx, makeSurface, input, rect);
+  drawFinishing(ctx, width, height, input.effects);
 }
 
 /** Resolves a draw input from image sources that expose their own dimensions. */
@@ -145,6 +212,7 @@ export function drawInputFrom(
   shadow: SceneShadow,
   backdrop: string,
   transparent: boolean,
+  effects: SceneEffectsState,
 ): SceneDrawInput {
   return {
     width,
@@ -160,5 +228,6 @@ export function drawInputFrom(
     shadow,
     backdrop,
     transparent,
+    effects,
   };
 }

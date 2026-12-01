@@ -23,9 +23,12 @@ import { composeScene, type SceneImage } from './compositor';
 import { SCENE_SIZE_PRESETS, resolveOutputSize } from './placement';
 import {
   SCENE_EXPORT_FORMATS,
+  applyEffectsLook,
   initialSceneState,
   isTransparentExport,
   normalizeSceneFormat,
+  resetSceneEffect,
+  resetSceneEffects,
   sceneExportFileName,
   sceneFormatInfo,
   sceneRenderKey,
@@ -35,10 +38,23 @@ import {
   setSceneFormat,
   setSizePreset,
   updateAdjustments,
+  updateEffectsEnabled,
+  updateEffectsFinishing,
+  updateEffectsLighting,
+  updateEffectsTone,
   updateShadow,
   resetAdjustments,
   type SceneEditorState,
 } from './scene-editor';
+import { LOOK_PRESETS } from './effects/effect-presets';
+import { effectsLookLabel } from './effects/effect-state';
+import type {
+  EffectSliderId,
+  FinishingControls,
+  LightingControls,
+  SceneEffectsState,
+  ToneControls,
+} from './effects/effect-types';
 import { encodeSceneCanvas, sceneFormatSupported, triggerDownload } from './scene-export';
 
 export interface ScenePanelOptions {
@@ -48,8 +64,8 @@ export interface ScenePanelOptions {
   foot: HTMLElement;
   /** The preview stage that sits over the photo frame. */
   stage: HTMLElement;
-  /** Dropdown containers for the product, shadow and background controls. */
-  menus: { adjust: HTMLElement; shadow: HTMLElement; background: HTMLElement };
+  /** Dropdown containers for the product, shadow, background and effects controls. */
+  menus: { adjust: HTMLElement; shadow: HTMLElement; background: HTMLElement; effects: HTMLElement };
   /** The current transparent cut-out, or null before the first result. */
   getProduct: () => HTMLCanvasElement | null;
   /** The drawer's close button: keep the scene, hide the library. */
@@ -206,6 +222,100 @@ function backgroundMenuTemplate(): string {
   `;
 }
 
+interface EffectSliderSpec {
+  id: EffectSliderId;
+  label: string;
+  min: number;
+  max: number;
+  /** 'percent' renders `42%`, 'signed' renders `+12` / `0` / `-8`. */
+  display: 'percent' | 'signed';
+}
+
+const LIGHTING_SLIDERS: readonly EffectSliderSpec[] = [
+  { id: 'softLight', label: 'Soft light', min: 0, max: 100, display: 'percent' },
+  { id: 'warmLight', label: 'Warm light', min: 0, max: 100, display: 'percent' },
+  { id: 'coolLight', label: 'Cool light', min: 0, max: 100, display: 'percent' },
+  { id: 'rimLight', label: 'Rim light', min: 0, max: 100, display: 'percent' },
+];
+
+const TONE_SLIDERS: readonly EffectSliderSpec[] = [
+  { id: 'exposure', label: 'Exposure', min: -100, max: 100, display: 'signed' },
+  { id: 'contrast', label: 'Contrast', min: -100, max: 100, display: 'signed' },
+  { id: 'highlights', label: 'Highlights', min: -100, max: 100, display: 'signed' },
+  { id: 'shadows', label: 'Shadows', min: -100, max: 100, display: 'signed' },
+  { id: 'temperature', label: 'Temperature', min: -100, max: 100, display: 'signed' },
+  { id: 'tint', label: 'Tint', min: -100, max: 100, display: 'signed' },
+  { id: 'saturation', label: 'Saturation', min: -100, max: 100, display: 'signed' },
+  { id: 'vibrance', label: 'Vibrance', min: -100, max: 100, display: 'signed' },
+];
+
+const FINISHING_SLIDERS: readonly EffectSliderSpec[] = [
+  { id: 'vignette', label: 'Vignette', min: 0, max: 100, display: 'percent' },
+  { id: 'grain', label: 'Film grain', min: 0, max: 100, display: 'percent' },
+];
+
+const EFFECT_SLIDERS: readonly EffectSliderSpec[] = [
+  ...LIGHTING_SLIDERS,
+  ...TONE_SLIDERS,
+  ...FINISHING_SLIDERS,
+];
+
+function effectDomId(id: EffectSliderId): string {
+  return `sceneEffect${id[0].toUpperCase()}${id.slice(1)}`;
+}
+
+function effectSliderTemplate(spec: EffectSliderSpec): string {
+  const id = effectDomId(spec.id);
+  return `
+    <div class="sceneControl" data-effect-control="${spec.id}">
+      <div class="sceneControlLabel">
+        <label for="${id}">${spec.label}</label>
+        <span class="sceneControlValueWrap">
+          <span id="${id}Value" class="sceneControlValue">0</span>
+          <button type="button" class="sceneEffectReset" data-effect-reset="${spec.id}" aria-label="Reset ${spec.label}" title="Reset ${spec.label}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" /></svg>
+          </button>
+        </span>
+      </div>
+      <input id="${id}" type="range" min="${spec.min}" max="${spec.max}" step="1" value="0" />
+    </div>`;
+}
+
+function effectGroupTemplate(sliders: readonly EffectSliderSpec[]): string {
+  return sliders.map(effectSliderTemplate).join('');
+}
+
+function effectsMenuTemplate(): string {
+  return `
+    <div class="sceneMenuHead sceneEffectsHead">
+      <div class="sceneEffectsHeadText">
+        <h5>Photography effects</h5>
+        <p class="sceneMenuHint">Refine lighting, tone and lens character</p>
+      </div>
+    </div>
+    <div class="sceneEffectsToolbar">
+      <label class="sceneSwitch">
+        <input id="sceneEffectsToggle" type="checkbox" checked />
+        <span class="sceneSwitchTrack" aria-hidden="true"></span>
+        <span id="sceneEffectsSwitchText" class="sceneSwitchText">Effects on</span>
+      </label>
+      <button id="sceneEffectsReset" type="button" class="sceneResetBtn">Reset effects</button>
+    </div>
+    <div class="sceneEffectsCompareRow">
+      <button id="sceneEffectsCompare" type="button" class="sceneCompareBtn" aria-pressed="false">Hold to compare</button>
+      <span id="sceneEffectsLookState" class="sceneEffectsLookState">Custom</span>
+    </div>
+    <h6 class="sceneEffectsGroupTitle">Looks</h6>
+    <div id="sceneLooks" class="sceneLooks" role="group" aria-label="Look presets"></div>
+    <h6 class="sceneEffectsGroupTitle">Lighting</h6>
+    <div class="sceneEffectsGroup">${effectGroupTemplate(LIGHTING_SLIDERS)}</div>
+    <h6 class="sceneEffectsGroupTitle">Tone</h6>
+    <div class="sceneEffectsGroup">${effectGroupTemplate(TONE_SLIDERS)}</div>
+    <h6 class="sceneEffectsGroupTitle">Lens &amp; finish</h6>
+    <div class="sceneEffectsGroup">${effectGroupTemplate(FINISHING_SLIDERS)}</div>
+  `;
+}
+
 export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const { root, foot, stage, menus } = options;
   root.classList.add('sceneEditor');
@@ -215,6 +325,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   menus.adjust.innerHTML = adjustMenuTemplate();
   menus.shadow.innerHTML = shadowMenuTemplate();
   menus.background.innerHTML = backgroundMenuTemplate();
+  menus.effects.innerHTML = effectsMenuTemplate();
 
   const must = <T extends HTMLElement>(id: string): T => {
     const el = document.getElementById(id);
@@ -253,6 +364,37 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const shadowOpacityValue = must<HTMLElement>('sceneShadowOpacityValue');
   const shadowBlurValue = must<HTMLElement>('sceneShadowBlurValue');
   const shadowOffsetValue = must<HTMLElement>('sceneShadowOffsetValue');
+  const effectsToggle = must<HTMLInputElement>('sceneEffectsToggle');
+  const effectsSwitchText = must<HTMLElement>('sceneEffectsSwitchText');
+  const effectsResetBtn = must<HTMLButtonElement>('sceneEffectsReset');
+  const effectsCompareBtn = must<HTMLButtonElement>('sceneEffectsCompare');
+  const effectsLookState = must<HTMLElement>('sceneEffectsLookState');
+  const looksEl = must<HTMLElement>('sceneLooks');
+  const effectControls = new Map<
+    EffectSliderId,
+    { spec: EffectSliderSpec; input: HTMLInputElement; valueEl: HTMLElement }
+  >();
+  for (const spec of EFFECT_SLIDERS) {
+    const id = effectDomId(spec.id);
+    effectControls.set(spec.id, {
+      spec,
+      input: must<HTMLInputElement>(id),
+      valueEl: must<HTMLElement>(`${id}Value`),
+    });
+  }
+  for (const preset of LOOK_PRESETS) {
+    const button = createEl('button', 'sceneLookBtn');
+    button.type = 'button';
+    button.dataset.lookId = preset.id;
+    button.setAttribute('aria-pressed', 'false');
+    button.title = preset.description;
+    button.append(
+      createEl('span', 'sceneLookName', preset.label),
+      createEl('span', 'sceneLookDesc', preset.description),
+    );
+    button.addEventListener('click', () => chooseLook(preset.id));
+    looksEl.appendChild(button);
+  }
 
   let state = initialSceneState();
   let open = false;
@@ -263,6 +405,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   let lastKey = '';
   let renderCount = 0;
   let exporting = false;
+  let comparing = false;
 
   const assets = new SceneAssetCache();
   let productSource: HTMLCanvasElement | null = null;
@@ -367,7 +510,69 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     shadowBlurInput.disabled = !a.shadow.enabled;
     shadowOffsetInput.disabled = !a.shadow.enabled;
     stageEl.dataset.shadows = a.shadow.enabled ? 'on' : 'off';
+    syncEffectsControls();
     updateStageMeta();
+  }
+
+  // ——— Photography effects ———
+
+  function formatEffectValue(spec: EffectSliderSpec, value: number): string {
+    if (spec.display === 'percent') return `${Math.round(value)}%`;
+    return value > 0 ? `+${Math.round(value)}` : String(Math.round(value));
+  }
+
+  function readEffectValue(effects: SceneEffectsState, id: EffectSliderId): number {
+    if (id in effects.tone) return effects.tone[id as keyof ToneControls];
+    if (id in effects.lighting) return effects.lighting[id as keyof LightingControls];
+    return effects.finishing[id as 'vignette' | 'grain'];
+  }
+
+  function syncEffectsControls(): void {
+    const effects = state.effects;
+    effectsToggle.checked = effects.enabled;
+    effectsSwitchText.textContent = effects.enabled ? 'Effects on' : 'Effects off';
+    effectsLookState.textContent = effectsLookLabel(effects);
+    effectsLookState.dataset.look = effects.activeLookId ?? 'custom';
+    for (const button of looksEl.querySelectorAll<HTMLButtonElement>('.sceneLookBtn')) {
+      const selected = button.dataset.lookId === effects.activeLookId;
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    for (const { spec, input, valueEl } of effectControls.values()) {
+      const value = readEffectValue(effects, spec.id);
+      input.value = String(Math.round(value));
+      valueEl.textContent = formatEffectValue(spec, value);
+    }
+    menus.effects.dataset.enabled = String(effects.enabled);
+  }
+
+  function chooseLook(lookId: string): void {
+    const next = applyEffectsLook(state, lookId);
+    if (next === state) return;
+    applyState(next, { sync: true, force: true });
+    const preset = LOOK_PRESETS.find((item) => item.id === lookId);
+    if (preset) {
+      setStatus(`${preset.label} applied.`);
+      log(`Scene effects: ${preset.label}`);
+    }
+  }
+
+  function setEffectValue(id: EffectSliderId, value: number): void {
+    const next =
+      id in state.effects.tone
+        ? updateEffectsTone(state, { [id]: value } as Partial<ToneControls>)
+        : id in state.effects.lighting
+          ? updateEffectsLighting(state, { [id]: value } as Partial<LightingControls>)
+          : updateEffectsFinishing(state, { [id]: value } as Partial<FinishingControls>);
+    applyState(next, { sync: true });
+  }
+
+  function setComparing(value: boolean): void {
+    if (comparing === value) return;
+    comparing = value;
+    effectsCompareBtn.setAttribute('aria-pressed', String(value));
+    effectsCompareBtn.classList.toggle('is-active', value);
+    if (open) scheduleRender(true);
   }
 
   function updateRootData(): void {
@@ -375,6 +580,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     root.dataset.category = state.category;
     root.dataset.format = state.format;
     root.dataset.size = state.sizePresetId;
+    root.dataset.effects = state.effects.enabled ? 'on' : 'off';
+    root.dataset.look = state.effects.activeLookId ?? 'custom';
     root.dataset.renders = String(renderCount);
     root.dataset.open = String(open);
   }
@@ -581,7 +788,11 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     }
     showStageMessage(null);
     const size = previewSize();
-    const key = sceneRenderKey(state, size.width, size.height, productRevision);
+    // Compare bypasses effects for the frame only; the stored values never change.
+    const renderState = comparing
+      ? { ...state, effects: { ...state.effects, enabled: false } }
+      : state;
+    const key = sceneRenderKey(renderState, size.width, size.height, productRevision);
     if (!force && key === lastKey) return;
     const token = ++renderToken;
     setLoading(true);
@@ -617,6 +828,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
         shadow: scene.shadow,
         backdrop: state.backdrop,
         transparent: false,
+        effects: renderState.effects,
       });
       if (token !== renderToken || disposed) return;
       canvas.width = size.width;
@@ -728,6 +940,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
           shadow: scene.shadow,
           backdrop: state.backdrop,
           transparent,
+          effects: state.effects,
         });
         const dataUrl = encodeSceneCanvas(target, format, state.backdrop);
         const exportBase = customBackground ? 'custom-background' : state.sceneId;
@@ -814,6 +1027,48 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     setStatus('Custom background removed.');
     scheduleRender(true);
   });
+  effectsToggle.addEventListener('change', () => {
+    applyState(updateEffectsEnabled(state, effectsToggle.checked), { sync: true, force: true });
+    setStatus(effectsToggle.checked ? 'Effects on.' : 'Effects off — values kept.');
+  });
+  effectsResetBtn.addEventListener('click', () => {
+    applyState(resetSceneEffects(state), { sync: true, force: true });
+    setStatus('Effects reset.');
+  });
+  for (const { spec, input } of effectControls.values()) {
+    input.addEventListener('input', () => setEffectValue(spec.id, Number(input.value)));
+  }
+  menus.effects.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const reset = target.closest<HTMLElement>('[data-effect-reset]');
+    const id = reset?.dataset.effectReset;
+    if (!id) return;
+    applyState(resetSceneEffect(state, id), { sync: true, force: true });
+  });
+  effectsCompareBtn.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    setComparing(true);
+    try {
+      effectsCompareBtn.setPointerCapture(event.pointerId);
+    } catch {
+      /* synthetic pointer events have no active pointer to capture */
+    }
+  });
+  effectsCompareBtn.addEventListener('pointerup', () => setComparing(false));
+  effectsCompareBtn.addEventListener('pointercancel', () => setComparing(false));
+  effectsCompareBtn.addEventListener('keydown', (event) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    setComparing(true);
+  });
+  effectsCompareBtn.addEventListener('keyup', (event) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    event.preventDefault();
+    setComparing(false);
+  });
+  effectsCompareBtn.addEventListener('blur', () => setComparing(false));
+
   downloadBtn.addEventListener('click', () => void exportScene());
   drawerCloseBtn.addEventListener('click', () => options.onCloseDrawer?.());
   clearBtn.addEventListener('click', () => options.onExit?.());
@@ -851,6 +1106,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       updateRootData();
       updateGallerySelection();
       updateCategoryButtons();
+      syncEffectsControls();
       updateStageMeta();
       refreshProduct();
       scheduleRender(true);

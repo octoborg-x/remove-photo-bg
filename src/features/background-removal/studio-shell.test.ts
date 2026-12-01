@@ -11,6 +11,10 @@ const MAIN = readFileSync(resolve(ROOT, 'src/main.ts'), 'utf8');
 const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 const SCENE_PANEL = readFileSync(resolve(ROOT, 'src/features/scenes/scene-panel.ts'), 'utf8');
+const IMAGE_EDIT_DIALOG = readFileSync(
+  resolve(ROOT, 'src/features/background-removal/image-editor-dialog.ts'),
+  'utf8',
+);
 
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
@@ -92,7 +96,7 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
   });
 
-  it('docks the scene library on any edge and lifts its export row on phones', () => {
+  it('docks the scene library on any edge and keeps the download options behind an icon', () => {
     // The library has its own left/right/bottom dock, independent of the tools.
     expect(SCENE_PANEL).toMatch(
       /data-scene-library-dock="left"[\s\S]*data-scene-library-dock="right"[\s\S]*data-scene-library-dock="bottom"/,
@@ -103,10 +107,34 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).toMatch(/\[data-library-dock='left'\]/);
     expect(CSS).toMatch(/\[data-library-dock='bottom'\]/);
     // The two panels only close each other when they share an edge.
-    expect(MAIN).toMatch(/if \(getSceneLibraryDock\(\) === getSceneInspectorPref\(\)\.dock\) setSceneDrawerOpen\(false\)/);
-    // On a phone the export controls leave the sheet for the stage actions bar.
-    expect(MAIN).toMatch(/sceneExportMobile\.matches \? sceneActionsBarEl : sceneExportHome/);
-    expect(CSS).toMatch(/\.sceneActionsBar #sceneExport\s*\{/);
+    expect(MAIN).toMatch(/if \(getSceneLibraryDock\(\) === getSceneInspectorPref\(\)\.dock \|\| scenePhoneLayout\.matches\)/);
+    // Format, size and download live in a popover behind the last icon.
+    const scenePanel = HTML.slice(
+      HTML.indexOf('id="panelScene"'),
+      HTML.indexOf('id="retouchPanel"'),
+    );
+    expect(scenePanel).toMatch(/id="sceneEffectsBtn"[\s\S]*id="sceneDownloadBtn"[\s\S]*id="sceneExport"/);
+    expect(scenePanel).toContain('aria-controls="sceneExport"');
+    expect(scenePanel).toMatch(/id="sceneExport"[^>]*hidden/);
+    expect(MAIN).toMatch(/function setSceneExportOpen\(/);
+    expect(MAIN).toMatch(/sceneDownloadBtn\?\.addEventListener\('click'/);
+    expect(CSS).toMatch(/#sceneExport\s*\{[^}]*position:\s*absolute/s);
+    // On phones the panels stack under the frame instead of covering the photo.
+    expect(CSS).toMatch(/data-library-open='true'\]\[data-library-dock='bottom'\]/);
+    expect(CSS).toMatch(/\.scenePreviewCol\s*\{[^}]*min-height:\s*10\.5rem/s);
+    expect(CSS).toMatch(/\.sceneDrawer[\s\S]*position:\s*relative[\s\S]*max-height:\s*60vh/);
+  });
+
+  it('caps the resize preview inside the stage gutter', () => {
+    expect(IMAGE_EDIT_DIALOG).toMatch(/const PREVIEW_INSET = 14/);
+    expect(IMAGE_EDIT_DIALOG).toMatch(/stageEl\.clientWidth - PREVIEW_INSET \* 2/);
+    expect(IMAGE_EDIT_DIALOG).toMatch(/stageEl\.clientHeight - PREVIEW_INSET \* 2/);
+    expect(IMAGE_EDIT_DIALOG).toMatch(/Math\.min\(relative, Math\.max\(1, maxFit\)\)/);
+  });
+
+  it('keeps the console prompt on the same baseline as its text', () => {
+    expect(CSS).toMatch(/\.consoleLine\s*\{[^}]*align-items:\s*baseline/s);
+    expect(CSS).toMatch(/\.consoleLinePrompt\s*\{[^}]*font-size:\s*0\.7rem/s);
   });
 
   it('offers manual and numeric crop and resize on the Photo result', () => {

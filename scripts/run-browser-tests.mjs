@@ -1405,6 +1405,21 @@ try {
       const statusHasPrompt = !!statusLine?.querySelector('.consoleLinePrompt')?.textContent;
       const statusTextEl = document.getElementById('processingLabel');
       const statusIsTextOfLine = !!statusLine?.contains(statusTextEl);
+      // The chevron and the last command share one baseline.
+      const promptEl = statusLine?.querySelector('.consoleLinePrompt');
+      const boxCenter = (el) => {
+        if (!el) return null;
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const r = range.getBoundingClientRect();
+        return r.height > 0 ? r.top + r.height / 2 : null;
+      };
+      const promptCenter = boxCenter(promptEl);
+      const textCenter = boxCenter(statusTextEl);
+      const statusPromptAligned =
+        promptCenter !== null &&
+        textCenter !== null &&
+        Math.abs(promptCenter - textCenter) <= 2;
       const scrollBox = document.querySelector('.consoleScroll')?.getBoundingClientRect();
       const statusBox = statusLine?.getBoundingClientRect();
       const statusBelowScroll = !!scrollBox && !!statusBox && statusBox.top >= scrollBox.bottom - 1;
@@ -1434,6 +1449,7 @@ try {
         statusInCard,
         statusHasPrompt,
         statusIsTextOfLine,
+        statusPromptAligned,
         statusBelowScroll,
         noStageBand,
         fullWidth,
@@ -1470,9 +1486,10 @@ try {
       panelState.statusInCard === true &&
         panelState.statusHasPrompt === true &&
         panelState.statusIsTextOfLine === true &&
+        panelState.statusPromptAligned === true &&
         panelState.statusBelowScroll === true &&
         panelState.noStageBand === true,
-      `inCard ${panelState.statusInCard} prompt ${panelState.statusHasPrompt} text ${panelState.statusIsTextOfLine} belowScroll ${panelState.statusBelowScroll} noStageBand ${panelState.noStageBand}`,
+      `inCard ${panelState.statusInCard} prompt ${panelState.statusHasPrompt} text ${panelState.statusIsTextOfLine} aligned ${panelState.statusPromptAligned} belowScroll ${panelState.statusBelowScroll} noStageBand ${panelState.noStageBand}`,
     );
     record(
       'the console background spans the full studio width',
@@ -1722,9 +1739,11 @@ try {
       const dr = drawer.getBoundingClientRect();
       const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
       const actions = document.querySelector('.sceneActionsBar');
+      const downloadBtn = document.getElementById('sceneDownloadBtn');
       const exportEl = document.getElementById('sceneExport');
       const ar = actions.getBoundingClientRect();
-      const er = exportEl.getBoundingClientRect();
+      const br = downloadBtn.getBoundingClientRect();
+      const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
       return {
         inert: panel.inert === true,
         locked: panel.dataset.locked,
@@ -1737,14 +1756,17 @@ try {
         scrolls: scroll.scrollHeight > scroll.clientHeight,
         headPinned: document.querySelector('.sceneDrawerHead').getBoundingClientRect().top > dr.top,
         uploadInside: drawer.contains(document.querySelector('.sceneCustomUpload')),
-        // On a phone the export row lives in the stage actions bar, not the sheet.
-        exportInActions: actions.contains(exportEl),
-        exportRight: Math.abs(er.right - ar.right) < 2,
-        exportVisible: er.height > 0 && er.width > 0,
+        // The product frame stays above the docked library, never behind it.
+        productVisible: canvas.height > 24 && canvas.bottom <= dr.top + 1,
+        // The download icon is the last action and its popover starts hidden.
+        downloadBtnLast: actions.lastElementChild?.contains(downloadBtn) === true,
+        downloadRight: Math.abs(br.right - ar.right) < 2,
+        downloadVisible: br.height > 0 && br.width > 0,
+        exportHidden: exportEl.hidden,
       };
     });
     record(
-      'the scene library is an interactive bottom sheet with two rows and pinned chrome',
+      'the scene library docks under the product on phones with two rows and pinned chrome',
       !sheet.inert &&
         sheet.locked === 'false' &&
         sheet.lockNoteHidden &&
@@ -1756,30 +1778,124 @@ try {
         sheet.scrolls &&
         sheet.headPinned &&
         sheet.uploadInside &&
-        sheet.exportInActions &&
-        sheet.exportRight &&
-        sheet.exportVisible,
-      `locked ${sheet.locked} inert ${sheet.inert} rows ${sheet.rows}@${sheet.rowHeight}px horizontal ${sheet.horizontal} scroll ${sheet.scrolls} exportInActions ${sheet.exportInActions} right ${sheet.exportRight}`,
+        sheet.productVisible &&
+        sheet.downloadBtnLast &&
+        sheet.downloadRight &&
+        sheet.downloadVisible &&
+        sheet.exportHidden,
+      `locked ${sheet.locked} rows ${sheet.rows}@${sheet.rowHeight}px product ${sheet.productVisible} download last ${sheet.downloadBtnLast} right ${sheet.downloadRight} hidden ${sheet.exportHidden}`,
     );
 
-    // The phone export row must stay reachable with the library sheet closed.
+    // The download icon opens the format/size/download popover in place.
+    await page.evaluate(() => document.getElementById('sceneDownloadBtn').click());
+    await page.waitForFunction(() => document.getElementById('sceneExport')?.hidden === false, {
+      timeout: 5000,
+    });
+    const downloadPopover = await page.evaluate(() => {
+      const exportEl = document.getElementById('sceneExport');
+      const er = exportEl.getBoundingClientRect();
+      const actions = document.querySelector('.sceneActionsBar').getBoundingClientRect();
+      return {
+        expanded: document.getElementById('sceneDownloadBtn')?.getAttribute('aria-expanded'),
+        format: !!document.getElementById('sceneFormat'),
+        size: !!document.getElementById('sceneSize'),
+        download: !!document.getElementById('sceneDownload'),
+        inside: exportEl.getBoundingClientRect().width > 0 && exportEl.offsetParent !== null,
+        rightAligned: Math.abs(er.right - actions.right) < 2,
+        onScreen: er.left >= 0 && er.right <= innerWidth + 0.5,
+      };
+    });
+    record(
+      'the scene download icon opens the format, size and download controls',
+      downloadPopover.expanded === 'true' &&
+        downloadPopover.format &&
+        downloadPopover.size &&
+        downloadPopover.download &&
+        downloadPopover.inside &&
+        downloadPopover.rightAligned &&
+        downloadPopover.onScreen,
+      `expanded ${downloadPopover.expanded} right ${downloadPopover.rightAligned} onScreen ${downloadPopover.onScreen}`,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('sceneExport')?.hidden === true, {
+      timeout: 5000,
+    });
+
+    // The tools panel also docks under the frame instead of covering it.
+    await page.evaluate(() => document.getElementById('sceneAdjustBtn').click());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const phoneTools = await page.evaluate(() => {
+      const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
+      const inspector = document.getElementById('sceneInspector');
+      const ir = inspector.getBoundingClientRect();
+      return {
+        open: inspector.hidden === false && ir.height > 0,
+        productVisible: canvas.height > 24 && canvas.bottom <= ir.top + 1,
+        drawerClosed: document.getElementById('sceneDrawer').hidden,
+      };
+    });
+    record(
+      'opening the scene tools on a phone keeps the product visible above the panel',
+      phoneTools.open && phoneTools.productVisible && phoneTools.drawerClosed,
+      `open ${phoneTools.open} product ${phoneTools.productVisible} drawerClosed ${phoneTools.drawerClosed}`,
+    );
+    await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
+
+    // The download icon must stay reachable with the library sheet closed.
+    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
+      timeout: 5000,
+    });
     await page.click('#sceneDrawerClose');
     await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === true, {
       timeout: 5000,
     });
     const closedExport = await page.evaluate(() => {
-      const exportEl = document.getElementById('sceneExport');
-      const er = exportEl.getBoundingClientRect();
+      const btn = document.getElementById('sceneDownloadBtn');
+      const br = btn.getBoundingClientRect();
       return {
         drawerHidden: document.getElementById('sceneDrawer').hidden,
-        visible: er.height > 0 && er.width > 0,
-        inActions: document.querySelector('.sceneActionsBar').contains(exportEl),
+        visible: br.height > 0 && br.width > 0,
+        exportHidden: document.getElementById('sceneExport').hidden,
       };
     });
     record(
-      'closing the scene library keeps the phone export row on screen',
-      closedExport.drawerHidden && closedExport.visible && closedExport.inActions,
-      `drawerHidden ${closedExport.drawerHidden} visible ${closedExport.visible} inActions ${closedExport.inActions}`,
+      'closing the scene library keeps the phone download icon on screen',
+      closedExport.drawerHidden && closedExport.visible && closedExport.exportHidden,
+      `drawerHidden ${closedExport.drawerHidden} visible ${closedExport.visible} hidden ${closedExport.exportHidden}`,
+    );
+
+    // Narrow desktops: two sidebars must share the workspace, not starve the
+    // product frame (its column used to collapse when both panels were open).
+    await page.setViewport({ width: 700, height: 760 });
+    await page.evaluate(() => document.getElementById('sceneAdjustBtn').click());
+    await page.evaluate(() =>
+      document.querySelector('#sceneInspector [data-scene-dock="left"]')?.click(),
+    );
+    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const narrowDocks = await page.evaluate(() => {
+      const rect = (id) => document.getElementById(id).getBoundingClientRect();
+      const canvas = rect('sceneCanvas');
+      const drawer = rect('sceneDrawer');
+      const inspector = rect('sceneInspector');
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return {
+        bothOpen:
+          document.getElementById('sceneDrawer').hidden === false &&
+          document.getElementById('sceneInspector').hidden === false,
+        canvasWidth: Math.round(canvas.width),
+        canvasHeight: Math.round(canvas.height),
+        covered: overlaps(canvas, drawer) || overlaps(canvas, inspector),
+      };
+    });
+    record(
+      'on a narrow desktop the docked sidebars leave the product frame visible',
+      narrowDocks.bothOpen &&
+        narrowDocks.canvasWidth > 120 &&
+        narrowDocks.canvasHeight > 120 &&
+        !narrowDocks.covered,
+      `bothOpen ${narrowDocks.bothOpen} canvas ${narrowDocks.canvasWidth}×${narrowDocks.canvasHeight} covered ${narrowDocks.covered}`,
     );
 
     await page.setViewport({ width: 1280, height: 900 });

@@ -331,21 +331,27 @@ const scenePanel = createScenePanel({
   log: (message) => log(message),
 });
 
-// On phones the export controls move into the stage actions bar so they stay
-// reachable while the library sheet is closed.
-const sceneActionsBarEl = document.querySelector<HTMLElement>('.sceneActionsBar');
+// The format, size and download controls stay behind the download icon at the
+// end of the scene actions row, so the stage keeps a compact toolbar.
+const sceneDownloadBtn = document.getElementById('sceneDownloadBtn') as HTMLButtonElement | null;
 const sceneExportEl = document.getElementById('sceneExport');
-const sceneExportHome = sceneExportEl?.parentElement ?? null;
-const sceneExportMobile = window.matchMedia('(max-width: 639px)');
 
-function placeSceneExport(): void {
-  if (!sceneExportEl || !sceneExportHome || !sceneActionsBarEl) return;
-  const target = sceneExportMobile.matches ? sceneActionsBarEl : sceneExportHome;
-  if (sceneExportEl.parentElement !== target) target.appendChild(sceneExportEl);
+function setSceneExportOpen(open: boolean): void {
+  if (!sceneExportEl || !sceneDownloadBtn) return;
+  sceneExportEl.hidden = !open;
+  sceneDownloadBtn.setAttribute('aria-expanded', String(open));
 }
 
-placeSceneExport();
-sceneExportMobile.addEventListener('change', placeSceneExport);
+sceneDownloadBtn?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setSceneExportOpen(sceneExportEl?.hidden !== false);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!sceneExportEl || sceneExportEl.hidden) return;
+  const target = event.target as Node;
+  if (sceneExportEl.contains(target) || sceneDownloadBtn?.contains(target)) return;
+  setSceneExportOpen(false);
+});
 
 // The filename prompt lives inside the studio layer so it stays interactive
 // while the page behind the studio is inert.
@@ -623,6 +629,7 @@ function renderStudioView(): void {
       scenePanel.close();
       setSceneDrawerOpen(false);
       closeSceneMenus();
+      setSceneExportOpen(false);
     }
   } else if (sceneActive) {
     scenePanel.refreshProduct();
@@ -666,6 +673,8 @@ interface SceneInspectorPref {
 }
 
 const SCENE_INSPECTOR_KEY = 'remove-bg:scene-inspector';
+/** Phones stack the panels under the frame, so only one may be open at once. */
+const scenePhoneLayout = window.matchMedia('(max-width: 639px)');
 const SCENE_TOOL_TITLES: Record<keyof typeof sceneMenuEls, string> = {
   adjust: 'Adjust product',
   shadow: 'Shadow',
@@ -765,8 +774,11 @@ function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
   sceneWorkspaceEl.dataset.inspectorOpen = String(name !== null);
   if (name) {
     if (sceneInspectorTitleEl) sceneInspectorTitleEl.textContent = SCENE_TOOL_TITLES[name];
-    // Only one panel per edge: keep the library when it sits on another side.
-    if (getSceneLibraryDock() === getSceneInspectorPref().dock) setSceneDrawerOpen(false);
+    // Only one panel per edge (and only one panel at all on a phone): keep the
+    // library when it sits on another side of a wide screen.
+    if (getSceneLibraryDock() === getSceneInspectorPref().dock || scenePhoneLayout.matches) {
+      setSceneDrawerOpen(false);
+    }
     applySceneInspectorPref();
   }
 }
@@ -836,7 +848,8 @@ function setSceneMode(on: boolean): void {
 
 sceneLibraryBtn?.addEventListener('click', () => {
   const opening = sceneDrawerEl.hidden;
-  if (opening && getSceneLibraryDock() === getSceneInspectorPref().dock) closeSceneMenus();
+  const sameEdge = getSceneLibraryDock() === getSceneInspectorPref().dock;
+  if (opening && (sameEdge || scenePhoneLayout.matches)) closeSceneMenus();
   setSceneDrawerOpen(opening);
 });
 for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
@@ -1132,6 +1145,10 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   // A scene dropdown closes itself before Escape can close the studio.
+  if (sceneExportEl && !sceneExportEl.hidden) {
+    setSceneExportOpen(false);
+    return;
+  }
   if (Object.values(sceneMenuEls).some((el) => !el.hidden)) {
     closeSceneMenus();
     return;

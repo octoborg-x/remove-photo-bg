@@ -40,6 +40,10 @@ export interface ImageEditorDialog {
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
+/** Pixels kept clear around the resize preview, enough for the corner handles,
+ *  so a scaled-up photo never paints into the stage's inset gutter. */
+const PREVIEW_INSET = 14;
+
 interface DragState {
   kind: 'new' | 'move' | 'resize' | 'scale';
   startX: number;
@@ -208,24 +212,28 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
 
   // Downscaling shows up immediately in the dialog: the image is scaled about
   // its centre. Upscaling is shown until the photo fills the stage, then capped
-  // so the whole photo and its corner handles stay visible.
+  // so the whole photo and its corner handles stay visible inside the stage's
+  // rounded container (never under its inset gap).
   function applyResizePreview(): void {
     if (mode !== 'resize') {
       imageEl.style.transform = '';
       return;
     }
     const relative = Math.min(target.width / sourceWidth, target.height / sourceHeight);
-    const maxFit =
-      imageEl.offsetWidth > 0 && imageEl.offsetHeight > 0
-        ? Math.max(
-            1,
-            Math.min(
-              wrapEl.clientWidth / imageEl.offsetWidth,
-              wrapEl.clientHeight / imageEl.offsetHeight,
-            ),
-          )
-        : 1;
-    const display = Math.min(relative, maxFit);
+    // Until the preview has layout metrics, never scale past the fitted size.
+    let display = Math.min(relative, 1);
+    const imgWidth = imageEl.offsetWidth;
+    const imgHeight = imageEl.offsetHeight;
+    if (imgWidth > 0 && imgHeight > 0) {
+      // Measure the stage, not the wrap: the wrap is the image's own slot and
+      // scaling to it would push the frame and handles into the stage gutter.
+      const availableWidth = Math.max(1, stageEl.clientWidth - PREVIEW_INSET * 2);
+      const availableHeight = Math.max(1, stageEl.clientHeight - PREVIEW_INSET * 2);
+      const maxFit = Math.min(availableWidth / imgWidth, availableHeight / imgHeight);
+      // Never shrink below the photo's fitted size: the inset only caps the
+      // upscaled preview, so 100% still matches the stage's normal fit.
+      display = Math.min(relative, Math.max(1, maxFit));
+    }
     imageEl.style.transform = Math.abs(display - 1) > 0.001 ? `scale(${display})` : '';
     layoutResizeFrame();
   }

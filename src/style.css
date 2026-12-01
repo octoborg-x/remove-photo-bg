@@ -3415,6 +3415,7 @@
   }
   .consoleLine {
     display: flex;
+    align-items: baseline;
     gap: 0.5rem;
     white-space: pre-wrap;
     word-break: break-word;
@@ -3422,6 +3423,10 @@
   }
   .consoleLinePrompt {
     flex: none;
+    /* Match the log text's type scale: the status line inherits a larger font
+       from the card, which used to sit the chevron lower than the text. */
+    font-size: 0.7rem;
+    line-height: 1.55;
     color: var(--color-blue-600);
     user-select: none;
   }
@@ -4220,15 +4225,36 @@ button {
     width: 0.85rem;
     height: 0.85rem;
   }
-  /* The export row never scrolls away with the gallery. */
-  .sceneDrawerFoot {
-    flex: 0 0 auto;
-    padding: 0.55rem 0.7rem 0.7rem;
+  /* The format, size and download controls are tucked behind the download icon
+     at the end of the actions row. */
+  .sceneExportHost {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+  }
+  .sceneExportPanel {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-    background: color-mix(in srgb, var(--color-white) 92%, transparent);
-    border-top: 1px solid var(--color-slate-200);
+  }
+  #sceneExport {
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    right: 0;
+    z-index: 20;
+    width: min(22rem, calc(100vw - 2rem));
+    padding: 0.7rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    box-shadow: 0 18px 40px -22px rgb(15 23 42 / 0.45);
+  }
+  #sceneExport[hidden] {
+    display: none;
+  }
+  #sceneExport .sceneExportBar {
+    padding-top: 0;
+    border-top: 0;
   }
   .scenePremiumHead {
     display: flex;
@@ -4929,16 +4955,17 @@ button {
     border-color: currentColor;
   }
   @media (max-width: 639px) {
-    /* On a phone the library becomes a bottom sheet pinned to the viewport, so
-       scrolling the photo never drags the sheet off screen. */
+    /* On a phone the library is a bottom panel inside the scene workspace, not
+       a fixed sheet: it docks under the product frame so the photo stays
+       visible above it. Only the scene items scroll. */
     .sceneDrawer {
-      position: fixed;
+      position: relative;
       top: auto;
-      left: 0;
-      right: 0;
-      bottom: 0;
+      left: auto;
+      right: auto;
+      bottom: auto;
       width: auto;
-      max-height: 78%;
+      max-height: 60vh;
       border-left: 0;
       border-top: 1px solid var(--color-slate-200);
       border-radius: 1rem 1rem 0 0;
@@ -5082,8 +5109,8 @@ button {
   align-self: stretch;
   border-radius: 0;
 }
-/* A bottom-docked library is full width: keep the export controls compact and
-   right-aligned instead of stretching the selects across the whole row. */
+/* A bottom-docked library makes the frame wide: keep the popover's selects
+   compact and right-aligned instead of stretching them across the row. */
 .sceneWorkspace[data-library-dock='bottom'] .sceneExportBar {
   justify-content: flex-end;
 }
@@ -5197,26 +5224,51 @@ button {
   cursor: ns-resize;
 }
 @media (max-width: 639px) {
-  /* On a phone both panels are fixed sheets, so the workspace is a single cell
-     and the dock preference only matters on larger screens. */
-  .sceneWorkspace {
-    grid-template-columns: minmax(0, 1fr) !important;
-    grid-template-rows: minmax(0, 1fr) !important;
-    grid-template-areas: "preview" !important;
+  /* On a phone the workspace stacks: the product frame keeps the top of the
+     panel and the sidebars dock underneath it as in-flow bottom panels. The
+     product therefore stays visible while the library or the tools are open. */
+  .sceneWorkspace,
+  .sceneWorkspace[data-library-dock='left'],
+  .sceneWorkspace[data-library-dock='right'],
+  .sceneWorkspace[data-library-dock='bottom'],
+  .sceneWorkspace[data-inspector-dock='left'],
+  .sceneWorkspace[data-inspector-dock='right'],
+  .sceneWorkspace[data-inspector-dock='bottom'],
+  .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'],
+  .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
   }
-  /* The tool sidebar becomes a bottom sheet above the library. */
-  .sceneInspector {
-    position: fixed;
-    top: auto;
-    left: 0;
-    right: 0;
-    bottom: 0;
+  .scenePreviewCol {
+    flex: 1 1 auto;
+    min-height: 10.5rem;
+  }
+  .scenePreviewCol .sceneFrame {
+    min-height: 6rem;
+  }
+  .sceneDrawer,
+  .sceneWorkspace[data-library-dock='bottom'] .sceneDrawer {
+    position: relative;
+    inset: auto;
+    flex: 0 1 auto;
     width: auto;
-    max-height: 64%;
-    z-index: 90;
+    max-width: none;
+    max-height: min(60vh, calc(100% - 11rem));
+    align-self: stretch;
+  }
+  /* The tool sidebar docks under the library as a bottom panel too. Only one
+     panel is open at a time on a phone, so it never stacks over the product. */
+  .sceneInspector {
+    position: relative;
+    inset: auto;
+    flex: 0 1 auto;
+    width: auto;
+    max-height: min(55vh, calc(100% - 11rem));
+    z-index: 1;
     border: 0;
     border-top: 1px solid var(--color-slate-200);
-    border-radius: 0;
+    border-radius: 1rem 1rem 0 0;
     box-shadow: 0 -18px 40px -26px rgb(15 23 42 / 0.45);
   }
   .sceneInspectorResize {
@@ -5252,7 +5304,9 @@ button {
   .scenePanel .sceneDrawer {
     position: relative;
     inset: auto;
-    width: min(22rem, 42%);
+    /* Cap both sidebars so the product frame always keeps a real share of the
+       workspace when the library and the tools are open on opposite edges. */
+    width: min(22rem, 32vw);
     height: auto;
     max-height: none;
     align-self: stretch;
@@ -5260,6 +5314,10 @@ button {
     border-radius: 0.9rem;
     box-shadow: none;
     animation: none;
+  }
+  .sceneWorkspace[data-inspector-dock='left'] .sceneInspector,
+  .sceneWorkspace[data-inspector-dock='right'] .sceneInspector {
+    width: min(var(--scene-inspector-size, 16rem), 32vw);
   }
 }
 
@@ -6402,50 +6460,22 @@ button {
 }
 
 @media (max-width: 639px) {
-  /* On a phone the export controls leave the library sheet and sit in the
-     stage actions bar, right-aligned, so they stay reachable when it closes. */
   .sceneActionsBar {
     flex-wrap: wrap;
     row-gap: 0.4rem;
   }
-  .sceneActionsBar #sceneExport {
-    margin-left: auto;
-    max-width: 100%;
+  /* The download popover hangs below the icon and stays inside the viewport. */
+  #sceneExport {
+    width: min(20rem, calc(100vw - 1.5rem));
+    max-width: none;
   }
-  .sceneActionsBar .sceneDrawerFoot {
-    flex: 0 1 auto;
-    min-width: 0;
-    padding: 0;
-    border-top: 0;
-    background: transparent;
-  }
-  .sceneActionsBar .sceneExportBar {
+  .sceneExportBar {
     flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 0.35rem;
-    padding-top: 0;
-    border-top: 0;
   }
-  .sceneActionsBar .sceneField {
-    flex: 0 1 auto;
-    min-width: 0;
+  .sceneField {
+    flex: 1 1 7rem;
   }
-  .sceneActionsBar .sceneField > span {
-    display: none;
-  }
-  .sceneActionsBar .sceneSelect {
-    width: auto;
-    max-width: 9rem;
-    padding: 0.32rem 0.4rem;
-    font-size: 0.68rem;
-  }
-  .sceneActionsBar .sceneDownload {
-    width: auto;
-    padding: 0.4rem 0.65rem;
-    font-size: 0.68rem;
-  }
-  .sceneActionsBar .sceneStatus {
-    display: none;
+  .sceneDownload {
+    width: 100%;
   }
 }

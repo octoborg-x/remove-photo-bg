@@ -14,19 +14,19 @@ const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
     // The maps must cover the full tab set, or a tab click would throw.
-    for (const id of ['tabStep', 'tabBulk', 'tabScene']) {
+    for (const id of ['tabStep', 'tabScene', 'tabBulk', 'tabLibrary']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    for (const id of ['panelStep', 'panelBulk', 'panelScene']) {
+    for (const id of ['panelStep', 'panelScene', 'panelBulk', 'panelLibrary']) {
       expect(HTML).toContain(`id="${id}"`);
     }
-    expect(HTML).not.toContain('id="tabLibrary"');
-    expect(HTML).not.toContain('id="panelLibrary"');
     expect(MAIN).toMatch(/step:\s*document\.getElementById\('tabStep'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('tabBulk'\)/);
     expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('panelBulk'\)/);
     expect(MAIN).toMatch(/scene:\s*document\.getElementById\('tabScene'\)/);
     expect(MAIN).toMatch(/scene:\s*document\.getElementById\('panelScene'\)/);
+    expect(MAIN).toMatch(/library:\s*document\.getElementById\('tabLibrary'\)/);
+    expect(MAIN).toMatch(/library:\s*document\.getElementById\('panelLibrary'\)/);
   });
 
   it('keeps one step tab whose title is always Photo', () => {

@@ -80,6 +80,14 @@ import {
 } from './features/background-removal/export-image';
 import { createZipBlob, dataUrlToBytes } from './features/background-removal/zip';
 import {
+  initialSession,
+  reduceSession,
+  summarizeLibrary,
+  formatBytes,
+  type SessionEntry,
+  type SessionState,
+} from './features/background-removal/session-library';
+import {
   validateFileTypeAndSize,
   validateDimensions,
   DEFAULT_UPLOAD_LIMITS,
@@ -241,14 +249,34 @@ const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
-  bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
   scene: document.getElementById('tabScene')! as HTMLButtonElement,
+  bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
+  library: document.getElementById('tabLibrary')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
-  bulk: document.getElementById('panelBulk')!,
   scene: document.getElementById('panelScene')!,
+  bulk: document.getElementById('panelBulk')!,
+  library: document.getElementById('panelLibrary')!,
 };
+
+// Session library controls. The kebab menu lives in the tab row, so it only
+// shows while the Library tab is open.
+const libraryGridEl = document.getElementById('libraryGrid');
+const libraryEmptyEl = document.getElementById('libraryEmpty');
+const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
+const libraryClearBtn = document.getElementById('libraryClear') as HTMLButtonElement | null;
+const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
+const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
+const libraryMenuEl = document.getElementById('libraryMenu');
+const librarySaveToggleEl = document.getElementById('librarySaveToggle') as HTMLButtonElement | null;
+const librarySaveStateEl = document.getElementById('librarySaveState');
+const libraryStatUsedEl = document.getElementById('libraryStatUsed');
+const libraryStatLeftEl = document.getElementById('libraryStatLeft');
+const libraryStatTotalEl = document.getElementById('libraryStatTotal');
+const libraryFilterInput = document.getElementById('libraryFilter') as HTMLInputElement | null;
+const librarySelectAllEl = document.getElementById('librarySelectAll') as HTMLInputElement | null;
+const libraryExportSelectedBtn = document.getElementById('libraryExportSelected') as HTMLButtonElement | null;
 
 // Smart Scenes owns the Scene tab: the preview canvas paints the stage, the
 // library sits beside it, and the adjust/shadow/background controls are dropdown
@@ -426,6 +454,39 @@ let bulkBatchRunning = false;
 // releases this pin so the user is never yanked back.
 let bulkTabPinned = false;
 
+// ——— Session library ———
+// The images processed during this browser session. Pure state lives in
+// session-library.ts; the blobs (for re-opening an entry) and the display name
+// are kept here, on the main thread. Nothing is persisted.
+let session: SessionState = initialSession();
+const libraryBlobs = new Map<number, Blob>();
+// The full-resolution PNG cut-out for every completed library version, kept so
+// a version can be re-opened, re-composited on another background and
+// downloaded without running inference again.
+const libraryResultBlobs = new Map<number, Blob>();
+// The library entry the current run's result belongs to. A preview and its
+// refined final update the same entry; a fresh re-process adds a new version.
+let currentRunStoredEntryId: number | null = null;
+// The library entry for the photo currently loaded in the step editor. A photo
+// loaded while saving is off has none, so turning saving back on mid-run cannot
+// attach its result to an older entry.
+let currentPhotoLibraryId: number | null = null;
+// Set when re-opening an unprocessed library entry, so its re-run fills that
+// entry instead of creating a duplicate.
+let pendingLibraryEntryId: number | null = null;
+// Guards against a slow PNG encode from an older run landing after a newer run
+// has started (the queue is serial, the token is the run identity).
+let libraryRunToken = 0;
+// When off, new cut-outs are neither added to the library nor written into it.
+// The preference is kept so a user who turned saving off is not re-enrolled by a
+// reload (the library itself is still session-only and cleared on reload).
+const LS_LIBRARY_SAVE = 'remove-bg:library-save';
+let librarySavingEnabled =
+  loadPref<boolean>(LS_LIBRARY_SAVE, (v): v is boolean => typeof v === 'boolean') ?? true;
+// Library view state: the name filter and the entries ticked for export.
+let libraryFilterQuery = '';
+const libraryChecked = new Set<number>();
+
 let currentImageName = 'Photo';
 
 // The provider that ACTUALLY executed the last inference ('none' before any run),
@@ -450,6 +511,10 @@ function renderStudioView(): void {
     tabPanels[tab].hidden = !selected;
   }
   const phase = stepPhase(studioView);
+  // Library saving and storage details live in the Library tab's kebab menu,
+  // which shares the tab row and only shows while that tab is open.
+  if (libraryMenuWrapEl) libraryMenuWrapEl.hidden = studioView.tab !== 'library';
+  if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
@@ -495,6 +560,7 @@ function renderStudioView(): void {
   } else if (sceneActive) {
     scenePanel.refreshProduct();
   }
+  if (studioView.tab === 'library') renderLibrary();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
@@ -1518,6 +1584,9 @@ function commitEditedResult(
     ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
     : null;
   resultRevision += 1;
+  // Keep the library entry in step with the edited cut-out so re-opening it
+  // restores what the user sees, not the pre-crop pixels.
+  storeLibraryResult(canvas);
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
@@ -2618,7 +2687,427 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
 }
 
 
-async function loadImageFromFile(file: File): Promise<void> {
+
+// ——— Session library (render + entry points) ———
+// `applySession` runs a reducer event, revokes the URLs it reports as dropped,
+// and repaints the grid. A blob is kept per entry so an entry can be re-opened
+// (the current photo's object URL is revoked when the next one is chosen).
+function applySession(ev: Parameters<typeof reduceSession>[1]): void {
+  const { state, revoked } = reduceSession(session, ev);
+  session = state;
+  for (const url of revoked) URL.revokeObjectURL(url);
+  if (ev.type === 'remove') {
+    libraryBlobs.delete(ev.id);
+    libraryResultBlobs.delete(ev.id);
+  }
+  // Eviction drops entries without naming them; reconcile the blob maps.
+  const live = new Set(session.entries.map((e) => e.id));
+  for (const id of [...libraryBlobs.keys()]) if (!live.has(id)) libraryBlobs.delete(id);
+  for (const id of [...libraryResultBlobs.keys()]) if (!live.has(id)) libraryResultBlobs.delete(id);
+  for (const id of [...libraryChecked]) if (!live.has(id)) libraryChecked.delete(id);
+  if (currentPhotoLibraryId !== null && !live.has(currentPhotoLibraryId)) {
+    currentPhotoLibraryId = null;
+    currentRunStoredEntryId = null;
+  }
+  renderLibrary();
+}
+
+function libraryUsageItems(): { bytes: number; type: string }[] {
+  return session.entries.map((entry) => {
+    const original = libraryBlobs.get(entry.id);
+    const result = libraryResultBlobs.get(entry.id);
+    return {
+      bytes: (original?.size ?? 0) + (result?.size ?? 0),
+      type: original?.type || result?.type || '',
+    };
+  });
+}
+
+function updateLibraryStats(): void {
+  const usage = summarizeLibrary(libraryUsageItems());
+  if (libraryStatUsedEl) libraryStatUsedEl.textContent = formatBytes(usage.usedBytes);
+  if (libraryStatLeftEl) libraryStatLeftEl.textContent = formatBytes(usage.leftBytes);
+  if (libraryStatTotalEl) libraryStatTotalEl.textContent = formatBytes(usage.budgetBytes);
+}
+
+function visibleLibraryEntries(): SessionEntry[] {
+  const query = libraryFilterQuery.trim().toLowerCase();
+  return query
+    ? session.entries.filter((entry) => entry.name.toLowerCase().includes(query))
+    : session.entries;
+}
+
+function updateLibrarySelectionUi(visible: SessionEntry[]): void {
+  const checkedVisible = visible.filter((entry) => libraryChecked.has(entry.id)).length;
+  if (librarySelectAllEl) {
+    librarySelectAllEl.disabled = visible.length === 0;
+    librarySelectAllEl.checked = visible.length > 0 && checkedVisible === visible.length;
+    librarySelectAllEl.indeterminate = checkedVisible > 0 && checkedVisible < visible.length;
+  }
+  const exportable = session.entries.filter(
+    (entry) => libraryChecked.has(entry.id) && entry.resultUrl && libraryResultBlobs.has(entry.id),
+  ).length;
+  if (libraryExportSelectedBtn) {
+    libraryExportSelectedBtn.disabled = exportable === 0;
+    const label = exportable > 0 ? `Export ${exportable} selected as ZIP` : 'Export selected as ZIP';
+    libraryExportSelectedBtn.setAttribute('aria-label', label);
+    libraryExportSelectedBtn.title = label;
+  }
+  const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
+  if (libraryClearBtn) {
+    libraryClearBtn.disabled = checkedCount === 0;
+    const label = checkedCount > 0 ? `Delete ${checkedCount} selected` : 'Delete selected';
+    libraryClearBtn.setAttribute('aria-label', label);
+    libraryClearBtn.title = label;
+  }
+}
+
+function renderLibrary(): void {
+  if (!libraryGridEl) return;
+  const visible = visibleLibraryEntries();
+  libraryGridEl.innerHTML = '';
+  if (libraryEmptyEl) {
+    libraryEmptyEl.hidden = visible.length > 0;
+    if (libraryEmptyTextEl) {
+      const noMatches = session.entries.length > 0 && visible.length === 0;
+      libraryEmptyTextEl.hidden = !noMatches;
+      libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
+    }
+  }
+  for (const entry of visible) {
+    const checked = libraryChecked.has(entry.id);
+    const card = document.createElement('div');
+    card.className = 'libraryCard';
+    card.dataset.active = String(entry.id === session.activeId);
+    card.dataset.checked = String(checked);
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.setAttribute('aria-label', `Open ${entry.name}`);
+
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'libraryCheck';
+    check.checked = checked;
+    check.setAttribute('aria-label', `Select ${entry.name} for export`);
+    check.addEventListener('click', (e) => e.stopPropagation());
+    check.addEventListener('change', () => {
+      if (check.checked) libraryChecked.add(entry.id);
+      else libraryChecked.delete(entry.id);
+      renderLibrary();
+    });
+    card.appendChild(check);
+
+    const thumb = document.createElement('img');
+    thumb.className = 'libraryThumb';
+    thumb.alt = '';
+    thumb.src = entry.resultUrl ?? entry.originalUrl;
+    card.appendChild(thumb);
+
+    const meta = document.createElement('div');
+    meta.className = 'libraryMeta';
+    const name = document.createElement('span');
+    name.className = 'libraryName';
+    name.textContent = entry.name;
+    const dims = document.createElement('span');
+    dims.className = 'libraryDims';
+    dims.textContent = formatDims(entry.width, entry.height);
+    meta.appendChild(name);
+    meta.appendChild(dims);
+    card.appendChild(meta);
+
+    // A completed cut-out is a re-openable, downloadable version. Mark it so
+    // several versions of the same photo are distinguishable.
+    if (entry.resultUrl) {
+      const badge = document.createElement('span');
+      badge.className = 'libraryBadge';
+      badge.textContent = 'Cut-out';
+      card.appendChild(badge);
+    }
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'libraryRemove';
+    remove.setAttribute('aria-label', `Remove ${entry.name}`);
+    remove.textContent = '×';
+    remove.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applySession({ type: 'remove', id: entry.id });
+    });
+    card.appendChild(remove);
+
+    const open = (): void => void reopenEntry(entry.id);
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open();
+      }
+    });
+    libraryGridEl.appendChild(card);
+  }
+  updateLibraryStats();
+  updateLibrarySelectionUi(visible);
+}
+
+function libraryDownloadName(entry: SessionEntry, extension: string): string {
+  const base = entry.name.replace(/\.[^.]+$/, '') || `photo-${entry.id}`;
+  return `${base}-background-removed-${entry.width}x${entry.height}.${extension}`;
+}
+
+async function exportSelectedLibrary(): Promise<void> {
+  const selected = session.entries.filter((entry) => libraryChecked.has(entry.id));
+  const exportable = selected.filter((entry) => entry.resultUrl && libraryResultBlobs.has(entry.id));
+  if (!exportable.length) {
+    showToast('Select at least one finished cut-out to export.', { kind: 'warn' });
+    return;
+  }
+  const used = new Set<string>();
+  const entries: { name: string; data: Uint8Array }[] = [];
+  for (const entry of exportable) {
+    if (!entry.resultUrl) continue;
+    const img = await loadImageElement(entry.resultUrl);
+    const canvas = canvasFromImage(img);
+    const dataUrl = canvasToDataUrl(canvas, exportFormat, background);
+    const extension = dataUrlExtension(dataUrl, exportFormatInfo(exportFormat).extension);
+    entries.push({
+      name: uniqueZipName(libraryDownloadName(entry, extension), used),
+      data: dataUrlToBytes(dataUrl),
+    });
+  }
+  if (!entries.length) return;
+  log(`Downloading ${entries.length} library cut-out(s) as a ZIP archive.`);
+  const url = URL.createObjectURL(createZipBlob(entries));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `library-${entries.length}-photos.zip`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  trackDownloadInitiated();
+}
+
+// Re-open a stored cut-out exactly as it was produced: the full-resolution PNG
+// becomes the editable/exportable result, and the original photo is restored so
+// the background can be changed and a re-process can still run. No inference is
+// performed, so a version is always the pixels the user saw.
+async function openLibraryResult(entry: SessionEntry): Promise<void> {
+  const resultBlob = libraryResultBlobs.get(entry.id);
+  if (!resultBlob || !entry.resultUrl) return;
+
+  // Restore the source photo (needed by the before/after slider and re-process).
+  const originalBlob = libraryBlobs.get(entry.id);
+  if (originalBlob) {
+    const url = URL.createObjectURL(originalBlob);
+    try {
+      const img = await loadImageElement(url);
+      currentImage = img;
+      currentImageData = canvasFromImage(img).getContext('2d', { willReadFrequently: true })!
+        .getImageData(0, 0, img.naturalWidth, img.naturalHeight);
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = url;
+      showInputImage(img);
+    } catch {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  const resultImg = await loadImageElement(entry.resultUrl);
+  const canvas = canvasFromImage(resultImg);
+  const preview = previewFromCanvas(canvas);
+
+  invalidateActiveJob();
+  hideRecovery();
+  clearOutput();
+  currentImageName = entry.name;
+  currentPhotoLibraryId = entry.id;
+  currentRunStoredEntryId = null;
+  lastResultCanvas = canvas;
+  lastPreviewCanvas = preview;
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
+  lastResultAlpha = canvasAlphaBytes(canvas);
+  resultRevision += 1;
+  resultSettingsKey = engineSettingsKey();
+  applySession({ type: 'activate', id: entry.id });
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  studioResult();
+  log(`Reopened library cut-out (${entry.width}x${entry.height}).`);
+}
+
+// Re-open an earlier entry. A completed cut-out opens its stored result; an
+// unprocessed photo is re-run from its original blob.
+async function reopenEntry(id: number): Promise<void> {
+  const entry = session.entries.find((e) => e.id === id);
+  if (!entry) return;
+  if (entry.resultUrl && libraryResultBlobs.has(id)) {
+    await openLibraryResult(entry);
+    return;
+  }
+  const blob = libraryBlobs.get(id);
+  if (!blob) return;
+  pendingLibraryEntryId = id;
+  applySession({ type: 'activate', id });
+  const file = new File([blob], entry.name, { type: blob.type });
+  await loadImageFromFile(file, false);
+}
+
+// Mark the start of a new run: its preview and refined final update one entry,
+// while a later re-process adds a new library version.
+function beginLibraryRun(): void {
+  currentRunStoredEntryId = null;
+  libraryRunToken += 1;
+}
+
+// PNG encodes are serialised so the preview's result cannot land after the
+// refined final's and overwrite it.
+let libraryWriteQueue: Promise<void> = Promise.resolve();
+
+function storeLibraryResult(canvas: HTMLCanvasElement): void {
+  const token = libraryRunToken;
+  // Pin the target entry now: a bulk batch or a library click can change the
+  // session's active entry while the PNG encode is still running.
+  const entryId = currentRunStoredEntryId ?? currentPhotoLibraryId;
+  libraryWriteQueue = libraryWriteQueue
+    .then(() => storeLibraryResultNow(canvas, token, entryId))
+    .catch((e) =>
+      log(`WARNING: could not add the cut-out to the library (${e instanceof Error ? e.message : String(e)}).`),
+    );
+}
+
+async function storeLibraryResultNow(
+  canvas: HTMLCanvasElement,
+  token: number,
+  entryId: number | null,
+): Promise<void> {
+  if (!librarySavingEnabled || token !== libraryRunToken) return;
+  const blob = await canvasToPngBlob(canvas);
+  if (!blob || !librarySavingEnabled || token !== libraryRunToken) return;
+  const url = URL.createObjectURL(blob);
+
+  // The refined final replaces this run's interim preview in the same entry.
+  if (currentRunStoredEntryId != null) {
+    libraryResultBlobs.set(currentRunStoredEntryId, blob);
+    applySession({ type: 'set-result', id: currentRunStoredEntryId, resultUrl: url });
+    return;
+  }
+
+  const active = entryId === null ? null : (session.entries.find((e) => e.id === entryId) ?? null);
+  if (!active) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  // First result for this photo: fill in its placeholder entry.
+  if (!active.resultUrl) {
+    currentRunStoredEntryId = active.id;
+    libraryResultBlobs.set(active.id, blob);
+    applySession({ type: 'set-result', id: active.id, resultUrl: url });
+    return;
+  }
+
+  // A re-process: keep the previous cut-out and add this one as a new version.
+  const originalBlob = libraryBlobs.get(active.id);
+  if (!originalBlob) {
+    currentRunStoredEntryId = active.id;
+    libraryResultBlobs.set(active.id, blob);
+    applySession({ type: 'set-result', id: active.id, resultUrl: url });
+    return;
+  }
+  const newOriginalUrl = URL.createObjectURL(originalBlob);
+  const newId = session.nextId;
+  libraryBlobs.set(newId, originalBlob);
+  libraryResultBlobs.set(newId, blob);
+  currentRunStoredEntryId = newId;
+  applySession({
+    type: 'add-version',
+    name: active.name,
+    width: active.width,
+    height: active.height,
+    originalUrl: newOriginalUrl,
+    resultUrl: url,
+    createdAt: Date.now(),
+  });
+}
+
+function applyLibrarySaveUi(): void {
+  tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
+  if (librarySaveStateEl) librarySaveStateEl.textContent = librarySavingEnabled ? 'On' : 'Off';
+  if (librarySaveToggleEl) {
+    librarySaveToggleEl.setAttribute('aria-checked', String(librarySavingEnabled));
+    librarySaveToggleEl.dataset.off = String(!librarySavingEnabled);
+    librarySaveToggleEl.setAttribute(
+      'aria-label',
+      `Save new cut-outs to the Library — ${librarySavingEnabled ? 'on' : 'off'}`,
+    );
+  }
+}
+
+function closeLibraryMenu(): void {
+  if (!libraryMenuEl || !libraryMenuBtn) return;
+  libraryMenuEl.hidden = true;
+  libraryMenuBtn.setAttribute('aria-expanded', 'false');
+}
+
+function deleteSelectedLibrary(): void {
+  const ids = [...libraryChecked];
+  if (!ids.length) return;
+  if (
+    (currentRunStoredEntryId !== null && ids.includes(currentRunStoredEntryId)) ||
+    (currentPhotoLibraryId !== null && ids.includes(currentPhotoLibraryId))
+  ) {
+    // The run in flight must not write back into an entry the user just deleted.
+    libraryRunToken += 1;
+    currentRunStoredEntryId = null;
+    currentPhotoLibraryId = null;
+  }
+  for (const id of ids) applySession({ type: 'remove', id });
+  libraryChecked.clear();
+  renderLibrary();
+  log(`Deleted ${ids.length} library image(s).`);
+}
+
+libraryClearBtn?.addEventListener('click', deleteSelectedLibrary);
+libraryMenuBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!libraryMenuEl || !libraryMenuBtn) return;
+  const open = libraryMenuEl.hidden;
+  libraryMenuEl.hidden = !open;
+  libraryMenuBtn.setAttribute('aria-expanded', String(open));
+});
+libraryMenuEl?.addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => closeLibraryMenu());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && libraryMenuEl && !libraryMenuEl.hidden) {
+    closeLibraryMenu();
+    libraryMenuBtn?.focus();
+  }
+});
+
+librarySaveToggleEl?.addEventListener('click', () => {
+  librarySavingEnabled = !librarySavingEnabled;
+  savePref(LS_LIBRARY_SAVE, librarySavingEnabled);
+  applyLibrarySaveUi();
+  log(librarySavingEnabled ? 'Library saving enabled.' : 'Library saving disabled.');
+});
+libraryFilterInput?.addEventListener('input', () => {
+  libraryFilterQuery = libraryFilterInput.value;
+  renderLibrary();
+});
+librarySelectAllEl?.addEventListener('change', () => {
+  const visible = visibleLibraryEntries();
+  if (librarySelectAllEl.checked) {
+    for (const entry of visible) libraryChecked.add(entry.id);
+  } else {
+    for (const entry of visible) libraryChecked.delete(entry.id);
+  }
+  renderLibrary();
+});
+libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLibrary());
+applyLibrarySaveUi();
+renderLibrary();
+
+async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled): Promise<void> {
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
   const typeCheck = validateFileTypeAndSize(file);
@@ -2664,10 +3153,12 @@ async function loadImageFromFile(file: File): Promise<void> {
   // before/after slider must use. Re-encode the reduced canvas once and drop the
   // full-resolution decode instead of keeping both.
   let displayUrl = url;
+  let librarySource: Blob = file;
   if (sourceScale.downscaled) {
     const scaledBlob = await canvasToPngBlob(canvas);
     if (scaledBlob) {
       displayUrl = URL.createObjectURL(scaledBlob);
+      librarySource = scaledBlob;
       URL.revokeObjectURL(url);
       currentImage = await loadImageElement(displayUrl);
     } else {
@@ -2691,6 +3182,26 @@ async function loadImageFromFile(file: File): Promise<void> {
   studioSelectImage();
   hideRecovery();
   currentImageName = file.name || 'Photo';
+  // Add the photo to the session library (a re-open of an existing entry passes
+  // addToLibrary=false so it is not duplicated). The library owns its own blob
+  // URL — separate from the preview URL, which is revoked on the next load.
+  if (addToLibrary) {
+    const libUrl = URL.createObjectURL(librarySource);
+    const entryId = session.nextId;
+    currentPhotoLibraryId = entryId;
+    libraryBlobs.set(entryId, librarySource);
+    applySession({
+      type: 'add',
+      name: currentImageName,
+      width: canvas.width,
+      height: canvas.height,
+      originalUrl: libUrl,
+      createdAt: Date.now(),
+    });
+  } else {
+    currentPhotoLibraryId = pendingLibraryEntryId;
+    pendingLibraryEntryId = null;
+  }
   // Clear any previous error text so a successful load after a rejected one does
   // not leave a stale error on the stage line.
   setStage(modelReady ? 'Removing the background…' : 'Photo ready — waiting for the model…');
@@ -3305,6 +3816,8 @@ function finishResult(
   resultCompareBeforeUrl = null;
   lastResultAlpha = mask ? new Uint8ClampedArray(mask) : null;
   resultRevision += 1;
+  // Add (or update) this run's session-library entry with the pixels shown.
+  storeLibraryResult(canvas);
 
   const ctx = canvas.getContext('2d')!;
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -4826,6 +5339,7 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   }
   hideRecovery();
   clearOutput();
+  beginLibraryRun();
   // The panel's progress spans the whole run. A model that still has to be
   // fetched starts in the download band; one already on the device starts at
   // the session-build band, so the bar never sits at a bare 0%.

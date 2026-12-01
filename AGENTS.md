@@ -49,7 +49,7 @@ phones), so the library never covers the product. `#sceneButton` in the Photo
 actions only opens the tab; `#sceneClear` returns to Photo. The `.sceneLoading`
 and `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
 compositing round-trip. Browser coverage lives in Scenario 1b of
-`scripts/run-browser-tests.mjs` (157 checks).
+`scripts/run-browser-tests.mjs` (160 checks).
 
 ## Crop & resize (Photo result)
 
@@ -59,11 +59,29 @@ compositing round-trip. Browser coverage lives in Scenario 1b of
 rect on the photo, drag the box to move, eight handles to resize) and numeric
 (X/Y/width/height inputs); resize offers width/height inputs, an aspect lock, a
 scale slider and a corner drag. Geometry lives in `image-edit.ts` (clamped to
-`MIN_CROP_SIDE`, max side 8192) and is unit-tested. Applying an edit replaces
-`lastResultCanvas`/`lastPreviewCanvas`, recomputes `lastResultAlpha` from the
-canvas (`alphaBytesFromCanvas`), crops/resizes `lastResultImageData` for the
-compare "before", and bumps `resultRevision`; `currentImageData` is never
-mutated, so re-processing stays non-destructive.
+`MIN_CROP_SIDE`, max side 8192) and is unit-tested. Resize shows the downscaled
+result live in the dialog (`transform: scale()` about the image centre; upscale is
+capped at 100%) and a second corner drag continues from the current percentage,
+not from 100%. Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`,
+recomputes `lastResultAlpha` from the canvas (`alphaBytesFromCanvas`),
+crops/resizes `lastResultImageData` for the compare "before", bumps
+`resultRevision` and writes the edited PNG back to the library entry;
+`currentImageData` is never mutated, so re-processing stays non-destructive.
+
+## Session Library
+
+The tabs are **Photo, Scene, Bulk, Library** (`STUDIO_TABS` order and the markup
+order must match). The Library tab is session-only: `session-library.ts` holds a
+pure reducer over `SessionEntry` records (`add`, `set-result`, `add-version`,
+`activate`, `remove`; 12-entry budget), while `main.ts` owns the blobs and object
+URLs. Every loaded photo adds a placeholder, every inference result fills its
+cut-out (`storeLibraryResult`, serialised so a preview cannot land after its
+refined final), and a re-process adds a new version. Re-opening a completed entry
+restores the full-resolution PNG without inference; an unprocessed entry re-runs
+from its stored blob. The grid supports a name filter, per-card selection,
+select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
+the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
+The library is never persisted across reloads.
 
 ## Retouch toolbar placement
 

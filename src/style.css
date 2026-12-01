@@ -2812,10 +2812,12 @@
   }
   /* With nothing to show, the grid gives its space to the placeholder so the
      figure sits in the middle of the panel instead of under the fold. */
-  .bulkPanel:has(> #bulkEmpty:not([hidden])) > .bulkGrid {
+  .bulkPanel:has(> #bulkEmpty:not([hidden])) > .bulkGrid,
+  .libraryPanel:has(> #libraryEmpty:not([hidden])) > .libraryGrid {
     display: none;
   }
-  .bulkPanel > .emptyState {
+  .bulkPanel > .emptyState,
+  .libraryPanel > .emptyState {
     flex: 1;
   }
   .bulkCheck {
@@ -4234,7 +4236,23 @@ button {
   .sceneEmpty[hidden] {
     display: none;
   }
+  /* A compact frame in the middle of the stage — not a full-stage sheet — so
+     the product stays visible and a drag that starts under it still reaches the
+     canvas. Pointer events are explicitly off. */
   .sceneLoading {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: max-content;
+    max-width: calc(100% - 2rem);
+    padding: 0.45rem 0.7rem;
+    border-radius: 0.7rem;
+    border: 1px solid var(--color-slate-200);
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    box-shadow: 0 10px 24px -14px rgb(15 23 42 / 0.5);
+    backdrop-filter: blur(4px);
+    z-index: 4;
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.18s ease 0.12s, visibility 0s linear 0.3s;
@@ -5073,3 +5091,401 @@ button {
     max-height: 42dvh;
   }
 }
+
+/* ——— Library tab (restored) ———
+   The session library keeps its grid, filter, selection, ZIP export and the
+   kebab menu with the save toggle and byte budget. */
+  /* ——— Library tab: this session's images ——— */
+  .libraryPanel {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .libraryHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .libraryActions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .librarySaveToggle {
+    padding: 0.3rem 0.7rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-emerald-200, #a7f3d0);
+    background: var(--color-emerald-50, #ecfdf5);
+    color: var(--color-emerald-700, #047857);
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .librarySaveToggle[data-off='true'] {
+    border-color: var(--color-slate-300);
+    background: var(--color-white);
+    color: var(--color-slate-500);
+  }
+  .libraryTitle {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .libraryClear {
+    padding: 0.3rem 0.7rem;
+    border-radius: 0.6rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-600);
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .libraryClear:hover {
+    background: var(--color-slate-100);
+  }
+  .libraryHint {
+    font-size: 0.7rem;
+    color: var(--color-slate-400);
+    margin-bottom: 0.75rem;
+  }
+  .libraryGrid {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.75rem;
+    align-content: start;
+  }
+  .libraryCard {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.5rem;
+    border-radius: 0.8rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .libraryCard:hover {
+    border-color: var(--color-blue-300, #93c5fd);
+  }
+  .libraryCard[data-active='true'] {
+    border-color: var(--color-blue-500);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 22%, transparent);
+  }
+  .libraryThumb {
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: contain;
+    border-radius: 0.55rem;
+    background-color: var(--color-slate-100);
+    background-image:
+      linear-gradient(45deg, var(--color-slate-200) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--color-slate-200) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--color-slate-200) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--color-slate-200) 75%);
+    background-size: 0.75rem 0.75rem;
+    background-position: 0 0, 0 0.375rem, 0.375rem -0.375rem, -0.375rem 0;
+  }
+  .libraryMeta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .libraryName {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--color-slate-800);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .libraryDims {
+    font-size: 0.62rem;
+    color: var(--color-slate-400);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .libraryBadge {
+    align-self: flex-start;
+    padding: 0.05rem 0.4rem;
+    border-radius: 9999px;
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .libraryRemove {
+    position: absolute;
+    top: 0.3rem;
+    right: 0.3rem;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 9999px;
+    border: 0;
+    background: rgb(15 23 42 / 0.6);
+    color: #fff;
+    font-size: 0.75rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .libraryRemove:hover {
+    background: rgb(15 23 42 / 0.85);
+  }
+  .libraryToolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding-bottom: 0.65rem;
+    margin-bottom: 0.65rem;
+    border-bottom: 1px solid var(--color-slate-200);
+  }
+  .libraryToolbarLeft {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    flex: 1;
+  }
+  .libraryToolbarRight {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: none;
+  }
+  .librarySelectAll {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .librarySelectAll input[type='checkbox'] {
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--color-blue-600);
+    cursor: pointer;
+  }
+  .libraryFilterWrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    max-width: 16rem;
+  }
+  .libraryFilterIcon {
+    position: absolute;
+    left: 0.6rem;
+    width: 0.95rem;
+    height: 0.95rem;
+    color: var(--color-slate-400);
+    pointer-events: none;
+  }
+  .libraryFilterWrap input {
+    width: 100%;
+    height: 2.2rem;
+    padding-left: 2rem;
+    padding-right: 0.75rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-900);
+    font-size: 0.78rem;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .libraryFilterWrap input:focus {
+    border-color: var(--color-blue-600);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-600) 20%, transparent);
+  }
+  .libraryIconBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .libraryIconBtn:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+    border-color: var(--color-slate-300);
+  }
+  .libraryIconBtn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .libraryIconBtn[data-off='true'] {
+    color: var(--color-slate-400);
+    background: var(--color-slate-100);
+    border-color: var(--color-slate-200);
+  }
+  .libraryIconBtn svg {
+    width: 1.05rem;
+    height: 1.05rem;
+  }
+  .libraryMenuWrap {
+    position: relative;
+    display: inline-flex;
+    margin-left: auto;
+  }
+  .libraryMenuWrap[hidden] {
+    display: none;
+  }
+  .libraryMenuBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.6rem;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--color-slate-500);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .libraryMenuBtn:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .libraryMenuBtn:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+  .libraryMenuBtn svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+  .libraryMenu {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    z-index: 30;
+    width: 15rem;
+    padding: 0.35rem;
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    border: 1px solid var(--color-slate-200);
+    box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
+  }
+  .libraryMenu[hidden] {
+    display: none;
+  }
+  .libraryMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.55rem;
+    border: 0;
+    border-radius: 0.55rem;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+  .libraryMenuItem:hover {
+    background: var(--color-slate-50);
+  }
+  .libraryMenuItem:focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: -2px;
+  }
+  .libraryMenuLabel {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-slate-800);
+  }
+  .libraryMenuState {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: var(--color-slate-500);
+  }
+  .libraryStats {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--color-slate-600);
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.55rem 0.35rem;
+    border-top: 1px solid var(--color-slate-100);
+  }
+  .libraryStatRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .libraryStatLabel {
+    color: var(--color-slate-500);
+  }
+  .libraryStatValue {
+    color: var(--color-slate-900);
+    font-weight: 700;
+  }
+
+  .libraryCheck,
+  .bulkCheck {
+    position: absolute;
+    top: 0.35rem;
+    left: 0.35rem;
+    z-index: 2;
+    width: 1.05rem;
+    height: 1.05rem;
+    accent-color: var(--color-blue-600);
+    cursor: pointer;
+  }
+  .libraryCard[data-checked='true'],
+  .bulkCard[data-checked='true'] {
+    border-color: var(--color-blue-400, #60a5fa);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-blue-500) 16%, transparent);
+  }
+  /* Library saving switch inside the Library kebab menu. The track and knob are
+     the icon; the menu row carries the text label. */
+  .saveSwitchTrack {
+    position: relative;
+    flex: none;
+    width: 2.15rem;
+    height: 1.2rem;
+    border-radius: 9999px;
+    background: var(--color-blue-600);
+    transition: background 0.18s ease;
+  }
+  .saveSwitchKnob {
+    position: absolute;
+    top: 0.15rem;
+    left: 1.1rem;
+    width: 0.9rem;
+    height: 0.9rem;
+    border-radius: 50%;
+    background: var(--color-white);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.35);
+    transition: left 0.18s ease;
+  }
+  .libraryMenuItem[data-off='true'] .saveSwitchTrack {
+    background: var(--color-slate-300);
+  }
+  .libraryMenuItem[data-off='true'] .saveSwitchKnob {
+    left: 0.15rem;
+  }

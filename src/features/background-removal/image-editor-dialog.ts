@@ -50,6 +50,7 @@ interface DragState {
   imageHeight: number;
   baseWidth: number;
   baseHeight: number;
+  scalePercent: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -195,6 +196,19 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     resizeHandle.style.top = `${img.top + img.height}px`;
   }
 
+  // Downscaling shows up immediately in the dialog: the image is scaled about
+  // its centre (upscale is capped at 100%, since the fit already fills the
+  // stage), and the corner handle follows the transformed box.
+  function applyResizePreview(): void {
+    if (mode !== 'resize') {
+      imageEl.style.transform = '';
+      return;
+    }
+    const scale = Math.min(1, target.width / sourceWidth, target.height / sourceHeight);
+    imageEl.style.transform = scale < 0.999 ? `scale(${scale})` : '';
+    layoutResizeHandle();
+  }
+
   function relayout(): void {
     if (!open) return;
     if (mode === 'crop') layoutCropBox();
@@ -235,6 +249,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     heightInput.value = String(target.height);
     scaleInput.value = String(clamp(Math.round((target.width / sourceWidth) * 100), 10, 300));
     scaleValueEl.textContent = `${scaleInput.value}%`;
+    applyResizePreview();
   }
 
   function resizeFromWidth(skip: HTMLInputElement): void {
@@ -277,6 +292,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
         imageHeight: sourceHeight,
         baseWidth: sourceWidth,
         baseHeight: sourceHeight,
+        scalePercent: 100,
       };
     } else if (targetEl === cropBox || cropBox.contains(targetEl)) {
       // A full-frame box has nowhere to move: dragging inside it starts a new
@@ -294,6 +310,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
         imageHeight: sourceHeight,
         baseWidth: sourceWidth,
         baseHeight: sourceHeight,
+        scalePercent: 100,
       };
     } else {
       drag = {
@@ -305,6 +322,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
         imageHeight: sourceHeight,
         baseWidth: sourceWidth,
         baseHeight: sourceHeight,
+        scalePercent: 100,
       };
     }
     stageEl.setPointerCapture(event.pointerId);
@@ -351,7 +369,8 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
 
   function startScaleDrag(event: PointerEvent): void {
     if (event.button !== 0) return;
-    const img = imageEl.getBoundingClientRect();
+    // `offsetWidth` is the untransformed fit, so a second drag starts from the
+    // current percentage instead of compounding the live preview's scale.
     drag = {
       kind: 'scale',
       startX: event.clientX,
@@ -359,8 +378,9 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
       crop: { ...crop },
       imageWidth: sourceWidth,
       imageHeight: sourceHeight,
-      baseWidth: Math.max(1, img.width),
-      baseHeight: Math.max(1, img.height),
+      baseWidth: Math.max(1, imageEl.offsetWidth),
+      baseHeight: Math.max(1, imageEl.offsetHeight),
+      scalePercent: (target.width / sourceWidth) * 100,
     };
     resizeHandle.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -370,8 +390,8 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     if (!drag || drag.kind !== 'scale') return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    const ratio = (dx + dy) / 2 / Math.max(1, drag.baseWidth) + 1;
-    resizeFromScale(clamp(Math.round(ratio * 100), 10, 300));
+    const delta = ((dx + dy) / 2 / Math.max(1, drag.baseWidth)) * 100;
+    resizeFromScale(clamp(Math.round(drag.scalePercent + delta), 10, 300));
   }
 
   function endDrag(event: PointerEvent): void {
@@ -397,10 +417,11 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     cropBox.dataset.active = String(mode === 'crop');
     cropBox.hidden = mode !== 'crop';
     resizeHandle.hidden = mode !== 'resize';
+    imageEl.style.transform = '';
     hintEl.textContent =
       mode === 'crop'
         ? 'Drag on the photo to draw a crop, drag inside to move it, or drag a handle to resize.'
-        : 'Drag the corner of the photo, use the Scale slider, or type a width and height.';
+        : 'Drag the corner, use the Scale slider, or type a width and height — the preview shrinks live.';
     imageEl.onload = () => {
       relayout();
     };
@@ -420,6 +441,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     open = false;
     root.hidden = true;
     drag = null;
+    imageEl.style.transform = '';
     imageEl.removeAttribute('src');
     window.removeEventListener('resize', relayout);
     options.onClose?.();

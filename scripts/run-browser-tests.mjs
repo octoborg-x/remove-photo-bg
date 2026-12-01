@@ -612,13 +612,13 @@ try {
       `toggle ${stepState.compareToggle} hidden ${stepState.beforeHidden} → ${stepState.afterClick.beforeDisplay} → hidden ${stepState.beforeHiddenAgain}`,
     );
 
-    // The Bulk tab is available once a result exists, and the old Compare and
-    // Library tabs are gone. Wait for refinement to settle so the engine is no
+    // The Bulk and Library tabs are available once a result exists, and the old
+    // Compare tab is gone. Wait for refinement to settle so the engine is no
     // longer owned by the run (the Bulk tab is disabled while it is).
     await page.waitForFunction(() => !document.getElementById('tabBulk')?.disabled, { timeout: 600000 });
     const tabsState = await page.evaluate(() => ({
       compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
-      libraryGone: !document.getElementById('tabLibrary') && !document.getElementById('panelLibrary'),
+      libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
       bulkEnabled: !document.getElementById('tabBulk')?.disabled,
       exportGone: !document.getElementById('exportBar'),
       actionsInResult: !!document
@@ -626,14 +626,50 @@ try {
         ?.querySelector('.resultActions #downloadMenuBtn'),
     }));
     record(
-      'the Bulk tab replaces Compare and Library, with export controls folded into the result actions',
+      'the Library tab is back and export controls stay in the result actions',
       tabsState.compareGone &&
-        tabsState.libraryGone &&
+        tabsState.libraryPresent &&
         tabsState.bulkEnabled &&
         tabsState.exportGone &&
         tabsState.actionsInResult,
-      `compareGone ${tabsState.compareGone} libraryGone ${tabsState.libraryGone} bulk ${tabsState.bulkEnabled} exportGone ${tabsState.exportGone}`,
+      `compareGone ${tabsState.compareGone} library ${tabsState.libraryPresent} bulk ${tabsState.bulkEnabled} exportGone ${tabsState.exportGone}`,
     );
+
+    // The Library tab lists this session's photo, keeps its cut-out and can
+    // re-open it. Switch back to Photo afterwards so the rest of the flow runs
+    // against the result editor.
+    await page.evaluate(() => document.getElementById('tabLibrary').click());
+    await page.waitForFunction(
+      () => document.querySelectorAll('.libraryCard').length > 0 && document.querySelector('.libraryBadge'),
+      { timeout: 30000 },
+    );
+    const libraryState = await page.evaluate(() => {
+      const panel = document.getElementById('panelLibrary');
+      const card = document.querySelector('.libraryCard');
+      const checked = card?.querySelector('.libraryCheck');
+      if (checked) {
+        checked.checked = true;
+        checked.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return {
+        open: !panel?.hidden,
+        cards: document.querySelectorAll('.libraryCard').length,
+        badge: card?.querySelector('.libraryBadge')?.textContent ?? '',
+        name: card?.querySelector('.libraryName')?.textContent ?? '',
+        exportLabel: document.getElementById('libraryExportSelected')?.getAttribute('aria-label') ?? '',
+        menu: !!document.getElementById('libraryMenuWrap') && !document.getElementById('libraryMenuWrap').hidden,
+      };
+    });
+    record(
+      'the Library tab shows the session cut-out with export and its options menu',
+      libraryState.open &&
+        libraryState.cards >= 1 &&
+        libraryState.badge === 'Cut-out' &&
+        /Export 1 selected/.test(libraryState.exportLabel) &&
+        libraryState.menu,
+      `open ${libraryState.open} cards ${libraryState.cards} badge "${libraryState.badge}" name "${libraryState.name}" export "${libraryState.exportLabel}"`,
+    );
+    await page.evaluate(() => document.getElementById('tabStep').click());
 
     // The download button opens a positioned menu, and Escape closes it.
     const menuState = await page.evaluate(() => {
@@ -1885,6 +1921,37 @@ try {
       dragged.label === dragged.slider && dragged.label !== posBeforeDrag,
       `${posBeforeDrag} → ${dragged.label}`,
     );
+    const loadingFrame = await page.evaluate(() => {
+      const stage = document.getElementById('sceneStage');
+      stage.dataset.loading = 'true';
+      const loading = stage.querySelector('.sceneLoading');
+      const style = getComputedStyle(loading);
+      const rect = loading.getBoundingClientRect();
+      const stageRect = stage.getBoundingClientRect();
+      const canvas = document.getElementById('sceneCanvas');
+      const canvasRect = canvas.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        canvasRect.left + canvasRect.width / 2,
+        canvasRect.top + canvasRect.height / 2,
+      );
+      stage.dataset.loading = 'false';
+      return {
+        pointerEvents: style.pointerEvents,
+        small: rect.width < stageRect.width * 0.9 && rect.height < stageRect.height * 0.9,
+        centered:
+          Math.abs(rect.left + rect.width / 2 - (stageRect.left + stageRect.width / 2)) < 2 &&
+          Math.abs(rect.top + rect.height / 2 - (stageRect.top + stageRect.height / 2)) < 2,
+        hit: hit?.id ?? hit?.tagName ?? '',
+      };
+    });
+    record(
+      'the scene loading frame stays centred and never blocks the product drag',
+      loadingFrame.pointerEvents === 'none' &&
+        loadingFrame.small &&
+        loadingFrame.centered &&
+        loadingFrame.hit === 'sceneCanvas',
+      `pointer ${loadingFrame.pointerEvents} small ${loadingFrame.small} centered ${loadingFrame.centered} hit ${loadingFrame.hit}`,
+    );
     const drawerToggle = await page.evaluate(() => {
       document.getElementById('sceneLibraryBtn').click();
       const hidden = document.getElementById('sceneDrawer').hidden;
@@ -2348,6 +2415,29 @@ try {
       `${draggedResize.width}×${draggedResize.height} ${draggedResize.scale}`,
     );
 
+    const liveResize = await page.evaluate(() => {
+      const width = document.getElementById('imageEditWidth');
+      width.value = '120';
+      width.dispatchEvent(new Event('input', { bubbles: true }));
+      const img = document.getElementById('imageEditImage');
+      const wrap = document.querySelector('.imageEditCanvasWrap');
+      const imgRect = img.getBoundingClientRect();
+      const wrapRect = wrap.getBoundingClientRect();
+      return {
+        transform: getComputedStyle(img).transform,
+        imageWidth: imgRect.width,
+        wrapWidth: wrapRect.width,
+        height: Number(document.getElementById('imageEditHeight')?.value),
+      };
+    });
+    record(
+      'the resize dialog shrinks the product live while typing',
+      liveResize.transform !== 'none' &&
+        liveResize.imageWidth < liveResize.wrapWidth - 2 &&
+        liveResize.height === 90,
+      `transform ${liveResize.transform} image ${Math.round(liveResize.imageWidth)} / wrap ${Math.round(liveResize.wrapWidth)} h ${liveResize.height}`,
+    );
+
     const typedResize = await page.evaluate(() => {
       const width = document.getElementById('imageEditWidth');
       width.value = '320';
@@ -2368,14 +2458,23 @@ try {
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
       timeout: 10000,
     });
+    await page.waitForFunction(
+      () => document.querySelector('.resultCompare .compareAfter')?.naturalWidth === 320,
+      { timeout: 5000 },
+    );
     const resized = await page.evaluate(() => ({
       download: document.getElementById('downloadImage')?.download ?? '',
       href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      aspect: document.querySelector('.resultCompare')?.style.aspectRatio ?? '',
+      afterWidth: document.querySelector('.resultCompare .compareAfter')?.naturalWidth ?? 0,
     }));
     record(
-      'applying the resize re-encodes the cut-out at the new size',
-      resized.download.includes('320x240') && resized.href.startsWith('data:image/'),
-      resized.download,
+      'applying the resize re-encodes the cut-out and repaints the product at 320×240',
+      resized.download.includes('320x240') &&
+        resized.href.startsWith('data:image/') &&
+        resized.aspect.replace(/\s/g, '') === '320/240' &&
+        resized.afterWidth === 320,
+      `${resized.download} aspect ${resized.aspect} after ${resized.afterWidth}px`,
     );
 
     await page.close();

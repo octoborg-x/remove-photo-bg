@@ -94,14 +94,21 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
-  it('lists the tabs in step, bulk, scene order', () => {
-    expect(STUDIO_TABS).toEqual(['step', 'bulk', 'scene']);
+  it('lists the tabs in Photo, Scene, Bulk, Library order', () => {
+    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library']);
   });
 
   it('the console and engine controls belong to the step tab only', () => {
     expect(tabHasEngineControls('step')).toBe(true);
     expect(tabHasEngineControls('bulk')).toBe(false);
     expect(tabHasEngineControls('scene')).toBe(false);
+    expect(tabHasEngineControls('library')).toBe(false);
+  });
+
+  it('the library tab is always available', () => {
+    expect(tabEnabled(initialStudioView(), 'library')).toBe(true);
+    const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
+    expect(tabEnabled(running, 'library')).toBe(true);
   });
 
   it('the scene tab waits for a cut-out', () => {

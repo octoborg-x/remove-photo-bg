@@ -1736,13 +1736,11 @@ try {
       const drawer = document.getElementById('sceneDrawer');
       const gallery = document.getElementById('sceneGallery');
       const scroll = document.querySelector('.sceneScroll');
+      const foot = document.getElementById('sceneExport');
       const dr = drawer.getBoundingClientRect();
+      const sr = scroll.getBoundingClientRect();
+      const fr = foot.getBoundingClientRect();
       const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
-      const actions = document.querySelector('.sceneActionsBar');
-      const downloadBtn = document.getElementById('sceneDownloadBtn');
-      const exportEl = document.getElementById('sceneExport');
-      const ar = actions.getBoundingClientRect();
-      const br = downloadBtn.getBoundingClientRect();
       const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
       return {
         inert: panel.inert === true,
@@ -1758,11 +1756,15 @@ try {
         uploadInside: drawer.contains(document.querySelector('.sceneCustomUpload')),
         // The product frame stays above the docked library, never behind it.
         productVisible: canvas.height > 24 && canvas.bottom <= dr.top + 1,
-        // The download icon is the last action and its popover starts hidden.
-        downloadBtnLast: actions.lastElementChild?.contains(downloadBtn) === true,
-        downloadRight: Math.abs(br.right - ar.right) < 2,
-        downloadVisible: br.height > 0 && br.width > 0,
-        exportHidden: exportEl.hidden,
+        // Format, size and download are pinned in the library footer, and the
+        // toolbar no longer carries a download icon.
+        footPinned: Math.abs(fr.bottom - dr.bottom) < 2,
+        footBelowScroll: fr.top >= sr.bottom - 1,
+        footVisible: fr.height > 0 && fr.width > 0,
+        format: !!document.getElementById('sceneFormat'),
+        size: !!document.getElementById('sceneSize'),
+        download: !!document.getElementById('sceneDownload'),
+        noToolbarIcon: !document.getElementById('sceneDownloadBtn'),
       };
     });
     record(
@@ -1779,46 +1781,46 @@ try {
         sheet.headPinned &&
         sheet.uploadInside &&
         sheet.productVisible &&
-        sheet.downloadBtnLast &&
-        sheet.downloadRight &&
-        sheet.downloadVisible &&
-        sheet.exportHidden,
-      `locked ${sheet.locked} rows ${sheet.rows}@${sheet.rowHeight}px product ${sheet.productVisible} download last ${sheet.downloadBtnLast} right ${sheet.downloadRight} hidden ${sheet.exportHidden}`,
+        sheet.footPinned &&
+        sheet.footBelowScroll &&
+        sheet.footVisible &&
+        sheet.format &&
+        sheet.size &&
+        sheet.download &&
+        sheet.noToolbarIcon,
+      `locked ${sheet.locked} rows ${sheet.rows}@${sheet.rowHeight}px product ${sheet.productVisible} foot pinned ${sheet.footPinned} icon ${!sheet.noToolbarIcon}`,
     );
 
-    // The download icon opens the format/size/download popover in place.
-    await page.evaluate(() => document.getElementById('sceneDownloadBtn').click());
-    await page.waitForFunction(() => document.getElementById('sceneExport')?.hidden === false, {
-      timeout: 5000,
+    // The footer is pinned: scrolling the gallery never moves the controls, so
+    // their offset inside the drawer is unchanged.
+    const footOffset = () =>
+      page.evaluate(() => {
+        const r = document.getElementById('sceneExport').getBoundingClientRect();
+        const d = document.getElementById('sceneDrawer').getBoundingClientRect();
+        return {
+          top: Math.round(r.top - d.top),
+          bottom: Math.round(r.bottom - d.bottom),
+          drawerHeight: Math.round(d.height),
+        };
+      });
+    const footBefore = await footOffset();
+    await page.evaluate(() => {
+      const scroll = document.querySelector('.sceneScroll');
+      scroll.scrollTop = scroll.scrollHeight;
     });
-    const downloadPopover = await page.evaluate(() => {
-      const exportEl = document.getElementById('sceneExport');
-      const er = exportEl.getBoundingClientRect();
-      const actions = document.querySelector('.sceneActionsBar').getBoundingClientRect();
-      return {
-        expanded: document.getElementById('sceneDownloadBtn')?.getAttribute('aria-expanded'),
-        format: !!document.getElementById('sceneFormat'),
-        size: !!document.getElementById('sceneSize'),
-        download: !!document.getElementById('sceneDownload'),
-        inside: exportEl.getBoundingClientRect().width > 0 && exportEl.offsetParent !== null,
-        rightAligned: Math.abs(er.right - actions.right) < 2,
-        onScreen: er.left >= 0 && er.right <= innerWidth + 0.5,
-      };
-    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const footAfter = await footOffset();
     record(
-      'the scene download icon opens the format, size and download controls',
-      downloadPopover.expanded === 'true' &&
-        downloadPopover.format &&
-        downloadPopover.size &&
-        downloadPopover.download &&
-        downloadPopover.inside &&
-        downloadPopover.rightAligned &&
-        downloadPopover.onScreen,
-      `expanded ${downloadPopover.expanded} right ${downloadPopover.rightAligned} onScreen ${downloadPopover.onScreen}`,
+      'the scene download controls stay pinned to the library while the gallery scrolls',
+      footBefore.top === footAfter.top &&
+        footBefore.bottom === 0 &&
+        footAfter.bottom === 0 &&
+        footBefore.drawerHeight === footAfter.drawerHeight,
+      `before ${JSON.stringify(footBefore)} after ${JSON.stringify(footAfter)}`,
     );
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => document.getElementById('sceneExport')?.hidden === true, {
-      timeout: 5000,
+    await page.evaluate(() => {
+      const scroll = document.querySelector('.sceneScroll');
+      scroll.scrollTop = 0;
     });
 
     // The tools panel also docks under the frame instead of covering it.
@@ -1841,28 +1843,53 @@ try {
     );
     await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
 
-    // The download icon must stay reachable with the library sheet closed.
+    // The tools panel keeps one fixed height while the open tool changes.
+    await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const toolHeights = await page.evaluate(() => ({
+      effects: Math.round(document.getElementById('sceneInspector').getBoundingClientRect().height),
+    }));
+    await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    toolHeights.adjust = await page.evaluate(() =>
+      Math.round(document.getElementById('sceneInspector').getBoundingClientRect().height),
+    );
+    record(
+      'the scene tool sidebar keeps one fixed height across tools',
+      toolHeights.adjust > 120 && toolHeights.adjust === toolHeights.effects,
+      `adjust ${toolHeights.adjust} effects ${toolHeights.effects}`,
+    );
+
+    // The library resizes from its top edge on a phone.
+    await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
     await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
     await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
       timeout: 5000,
     });
-    await page.click('#sceneDrawerClose');
-    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === true, {
-      timeout: 5000,
-    });
-    const closedExport = await page.evaluate(() => {
-      const btn = document.getElementById('sceneDownloadBtn');
-      const br = btn.getBoundingClientRect();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const drawerBefore = await page.evaluate(() => {
+      const handle = document.getElementById('sceneDrawerResize').getBoundingClientRect();
       return {
-        drawerHidden: document.getElementById('sceneDrawer').hidden,
-        visible: br.height > 0 && br.width > 0,
-        exportHidden: document.getElementById('sceneExport').hidden,
+        height: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().height),
+        x: handle.left + handle.width / 2,
+        y: handle.top + 3,
       };
     });
+    await page.mouse.move(drawerBefore.x, drawerBefore.y);
+    await page.mouse.down();
+    await page.mouse.move(drawerBefore.x, drawerBefore.y - 70, { steps: 8 });
+    await page.mouse.up();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const drawerAfter = await page.evaluate(() => ({
+      height: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().height),
+      footBottom: Math.round(document.getElementById('sceneExport').getBoundingClientRect().bottom),
+      drawerBottom: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().bottom),
+    }));
     record(
-      'closing the scene library keeps the phone download icon on screen',
-      closedExport.drawerHidden && closedExport.visible && closedExport.exportHidden,
-      `drawerHidden ${closedExport.drawerHidden} visible ${closedExport.visible} hidden ${closedExport.exportHidden}`,
+      'the scene library resizes from its top edge on a phone',
+      drawerAfter.height >= drawerBefore.height + 40 &&
+        drawerAfter.footBottom === drawerAfter.drawerBottom,
+      `${drawerBefore.height} -> ${drawerAfter.height} foot ${drawerAfter.footBottom}/${drawerAfter.drawerBottom}`,
     );
 
     // Narrow desktops: two sidebars must share the workspace, not starve the
@@ -1903,6 +1930,35 @@ try {
     await page.waitForFunction(
       () => document.getElementById('tabStep')?.getAttribute('aria-selected') === 'true',
       { timeout: 10000 },
+    );
+
+    // Every tab body insets its first container by the same small gap, and the
+    // Photo result no longer sits in a second white card inside it.
+    const bodyGap = await page.evaluate(() => {
+      const body = document.querySelector('.studioTabBody');
+      const panel = document.getElementById('panelStep');
+      const section = document.getElementById('outputSection');
+      const bodyStyle = getComputedStyle(body);
+      const sectionStyle = getComputedStyle(section);
+      const br = body.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      return {
+        pad: Math.round(parseFloat(bodyStyle.paddingLeft)),
+        inset: Math.round(pr.left - br.left),
+        sectionBg: sectionStyle.backgroundColor,
+        sectionBorder: parseFloat(sectionStyle.borderTopWidth),
+        sectionPad: Math.round(parseFloat(sectionStyle.paddingLeft)),
+      };
+    });
+    record(
+      'every tab body gets a small gap and the Photo result has no second card',
+      bodyGap.pad >= 4 &&
+        bodyGap.pad <= 12 &&
+        bodyGap.inset === bodyGap.pad &&
+        (bodyGap.sectionBg === 'rgba(0, 0, 0, 0)' || bodyGap.sectionBg === 'transparent') &&
+        bodyGap.sectionBorder === 0 &&
+        bodyGap.sectionPad === 0,
+      JSON.stringify(bodyGap),
     );
 
     // ——— Crop & resize on the Photo result ———
@@ -2900,8 +2956,8 @@ try {
 
   // ——— Scenario: studio engine sidebar (settings) ———
   // The gear popover is gone; the engine controls live in a left sidebar on the
-  // Step tab. It collapses via a chevron and drag-resizes up to 50% of the
-  // workspace; the Bulk tab cannot open it or the console.
+  // inference tabs (Photo and Bulk). It collapses via a chevron and drag-resizes
+  // up to 50% of the workspace; the queue tabs cannot open it or the console.
   {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
@@ -3089,8 +3145,8 @@ try {
       `open ${Math.round(resize.openW)} cap ${Math.round(resize.cap)} grown ${Math.round(resize.grownW)} shrunk ${Math.round(resize.shrunkW)}`,
     );
 
-    // The console and engine controls are step-editor tools: the Bulk tab
-    // closes them, disables their top-bar toggles and dims the disabled icons.
+    // The console and engine controls belong to the inference editors: both are
+    // available on Photo and Bulk, and the queue tabs close and disable them.
     const gating = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const grid = document.querySelector('.studioGrid');
@@ -3113,43 +3169,68 @@ try {
         sidebarDisplay: sidebar ? getComputedStyle(sidebar).display : '',
         sidebarStyle: styleOf(sidebarToggle),
       });
+      const openBoth = async () => {
+        if (grid?.dataset.console !== 'shown') consoleToggle.click();
+        if (sidebar?.dataset.collapsed === 'true') sidebarToggle.click();
+        await wait(320);
+      };
       // On the Step tab both controls can be opened.
-      consoleToggle.click();
-      if (sidebar?.dataset.collapsed === 'true') sidebarToggle.click();
-      await wait(320);
+      await openBoth();
       const step = snap();
-      // Bulk: both are closed and their toggles are disabled.
+      // Bulk: both stay available and can be opened there too.
       document.getElementById('tabBulk').click();
       await wait(320);
+      await openBoth();
       const bulk = snap();
-      // A disabled toggle must not reopen them.
+      // Closing and reopening them works on Bulk (the toggles are live).
+      consoleToggle.click();
+      sidebarToggle.click();
+      await wait(320);
+      const bulkClosed = snap();
+      await openBoth();
+      const bulkReopened = snap();
+      // The queue tabs still close them and disable the toggles.
+      document.getElementById('tabScene').click();
+      await wait(320);
+      const scene = snap();
       consoleToggle.click();
       sidebarToggle.click();
       await wait(120);
-      const bulkAfterClicks = snap();
+      const sceneAfterClicks = snap();
       document.getElementById('tabStep').click();
       await wait(120);
       const backToStep = snap();
-      return { step, bulk, bulkAfterClicks, backToStep };
+      return { step, bulk, bulkClosed, bulkReopened, scene, sceneAfterClicks, backToStep };
     });
     record(
-      'the Bulk tab cannot enable the console or engine controls and dims their buttons',
+      'the Bulk tab can enable the console and engine controls; the queue tabs cannot',
       gating.step.consoleShown &&
         gating.step.consoleDisabled === false &&
         gating.step.sidebarDisplay !== 'none' &&
         gating.step.sidebarDisabled === false &&
-        gating.bulk.consoleShown === false &&
-        gating.bulk.consoleDisabled === true &&
-        gating.bulk.consoleDisplay === 'none' &&
-        gating.bulk.sidebarDisabled === true &&
-        gating.bulk.sidebarCollapsed === true &&
-        gating.bulk.sidebarDisplay === 'none' &&
-        gating.bulk.consoleStyle?.cursor === 'not-allowed' &&
-        Number(gating.bulk.consoleStyle?.opacity) < 0.5 &&
-        gating.bulk.sidebarStyle?.cursor === 'not-allowed' &&
-        Number(gating.bulk.sidebarStyle?.opacity) < 0.5 &&
-        gating.bulkAfterClicks.consoleShown === false &&
-        gating.bulkAfterClicks.sidebarCollapsed === true &&
+        gating.bulk.consoleDisabled === false &&
+        gating.bulk.sidebarDisabled === false &&
+        gating.bulk.consoleShown === true &&
+        gating.bulk.sidebarCollapsed === false &&
+        gating.bulkClosed.consoleShown === false &&
+        gating.bulkClosed.consoleDisabled === false &&
+        gating.bulkClosed.sidebarCollapsed === true &&
+        gating.bulkReopened.consoleShown === true &&
+        gating.bulkReopened.consoleDisplay !== 'none' &&
+        gating.bulkReopened.sidebarCollapsed === false &&
+        gating.bulkReopened.sidebarDisplay !== 'none' &&
+        gating.scene.consoleShown === false &&
+        gating.scene.consoleDisabled === true &&
+        gating.scene.consoleDisplay === 'none' &&
+        gating.scene.sidebarDisabled === true &&
+        gating.scene.sidebarCollapsed === true &&
+        gating.scene.sidebarDisplay === 'none' &&
+        gating.scene.consoleStyle?.cursor === 'not-allowed' &&
+        Number(gating.scene.consoleStyle?.opacity) < 0.5 &&
+        gating.scene.sidebarStyle?.cursor === 'not-allowed' &&
+        Number(gating.scene.sidebarStyle?.opacity) < 0.5 &&
+        gating.sceneAfterClicks.consoleShown === false &&
+        gating.sceneAfterClicks.sidebarCollapsed === true &&
         gating.backToStep.consoleDisabled === false &&
         gating.backToStep.sidebarDisabled === false,
       JSON.stringify(gating),

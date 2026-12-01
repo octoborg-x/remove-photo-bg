@@ -124,9 +124,9 @@ export function tabContentLocked(_state: StudioViewState, tab: StudioTab): boole
   return tabPreviewOnly(tab);
 }
 
-/** The console and engine controls belong to the step editor, not the queues. */
+/** The console and engine controls belong to the editors that run inference. */
 export function tabHasEngineControls(tab: StudioTab): boolean {
-  return tab === 'step';
+  return tab === 'step' || tab === 'bulk';
 }
 
 // The console is user-visible, so it must not leak the private repository, the

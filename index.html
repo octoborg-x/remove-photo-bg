@@ -1923,7 +1923,7 @@
                           </button>
                         </div>
                       </div>
-                      <section id="outputSection" class="relative rounded-2xl bg-white border border-slate-200/85 p-4 sm:p-6 transition-all" hidden aria-label="Background-removed output">
+                      <section id="outputSection" class="relative transition-all" hidden aria-label="Background-removed output">
                         <div class="resultMain">
                           <div id="outputFrame" class="relative rounded-xl overflow-hidden border border-slate-200/80 bg-slate-100 group/output">
                             <div id="outputBox" class="outputBox min-h-[320px] flex items-center justify-center p-6 checkerboard-pattern"></div>
@@ -2121,25 +2121,6 @@
                               </svg>
                             </button>
                           </div>
-                          <div class="sceneExportHost">
-                            <button
-                              id="sceneDownloadBtn"
-                              type="button"
-                              class="resultIconBtn"
-                              aria-haspopup="dialog"
-                              aria-expanded="false"
-                              aria-controls="sceneExport"
-                              aria-label="Download the scene"
-                              title="Download scene"
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="M12 3v12" />
-                                <path d="m7 10 5 5 5-5" />
-                                <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                              </svg>
-                            </button>
-                            <div id="sceneExport" class="sceneExportPopover" role="dialog" aria-label="Scene download options" hidden></div>
-                          </div>
                         </div>
                         <div id="sceneFrame" class="sceneFrame">
                           <!-- The composite sits over the stage while the cut-out is
@@ -2154,6 +2135,14 @@
                       </div>
                       <aside id="sceneDrawer" class="sceneDrawer" aria-label="Scene library" hidden>
                         <div id="sceneEditor"></div>
+                        <div id="sceneExport" class="sceneDrawerFoot"></div>
+                        <div
+                          id="sceneDrawerResize"
+                          class="sceneDrawerResize"
+                          role="separator"
+                          aria-label="Resize the scene library"
+                          tabindex="0"
+                        ></div>
                       </aside>
                       <aside id="sceneInspector" class="sceneInspector" aria-label="Scene tools" hidden>
                         <div class="sceneInspectorHead">

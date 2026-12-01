@@ -49,24 +49,33 @@ bar. Adding `scene` back to `PREVIEW_ONLY_TABS` turns the preview lock back on.
 The Scene
 tab owns a workspace: the composite stage on the left and the scene library
 beside it. On phones both sidebars are in-flow bottom panels under the product
-frame (the workspace is a flex column, the frame keeps at least 10.5rem and the
-panels cap at ~60vh), so the photo stays visible while a panel is open; only the
-panel items scroll. The gallery is a horizontal strip of exactly two rows. The
+frame (the workspace is a flex column, the frame keeps at least 10.5rem), so the
+photo stays visible while a panel is open; only the panel items scroll. The
+gallery is a horizontal strip of exactly two rows. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
-tool sidebar docked right by default; its dock buttons move it left/right/bottom
-and its edge handle resizes it (persisted as `remove-bg:scene-inspector`). On
-left/right docks the panels cap at 32vw each, so opening both on a narrow
+tool sidebar docked right by default; its dock buttons move it left/right/bottom.
+On left/right docks the panels cap at 32vw each, so opening both on a narrow
 desktop cannot collapse the product frame. The library has its own dock buttons
-(`data-scene-library-dock`) and the same three edges, persisted as
-`remove-bg:scene-library-dock` and applied to
+(`data-scene-library-dock`) and the same three edges, applied to
 `#sceneWorkspace[data-library-dock]`; the two panels only close each other when
 they share an edge (or always on a phone), so the library can stay open beside
 the tool sidebar. `#sceneLibraryBtn` brings the gallery back. Format, size and
-download live in `#sceneExport`, a popover behind `#sceneDownloadBtn`, the last
-icon in `.sceneActionsBar`; Escape or an outside click closes it. The studio
-shell is flush and square-cornered: `.studioBody`/`.studioTabBody` carry no
-gutter and a studio-scoped `border-radius: 0` squares every surface (spinners
-exempt).
+download are pinned in the library footer (`#sceneExport.sceneDrawerFoot`,
+built by `scene-panel.ts`), so the gallery scrolls under them; there is no
+download icon in `.sceneActionsBar` and no export popover.
+Both sidebars are resizable from the edge facing the product
+(`#sceneInspectorResize`, `#sceneDrawerResize`) through one shared
+`wireScenePanelResize` in `main.ts`. Sizes are persisted per panel and per axis
+— `--scene-inspector-size`/`--scene-library-size` for side docks,
+`--scene-inspector-height`/`--scene-library-height` for the bottom dock and the
+phone layout (`remove-bg:scene-inspector`, `remove-bg:scene-library-dock`, both
+`{dock, size, height}`; the library key also accepts the legacy dock string).
+A null size keeps the CSS default, so the panel box is fixed by the dock and the
+viewport — never by the open tool's content; switching tools only scrolls
+`.sceneInspectorBody`. The studio shell is flush and square-cornered: the
+`.studioBody` has no gutter, `.studioTabBody` carries one small 0.5rem inset
+around the panel, and a studio-scoped `border-radius: 0` squares every surface
+(spinners exempt).
 The sidebar and the synchronous drag renderer are wired and
 interactive.
 `reduceStudio` no longer forces `tab: 'step'` on `preview`/`result` so a late
@@ -126,6 +135,21 @@ from its stored blob. The grid supports a name filter, per-card selection,
 select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
 the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
 The library is never persisted across reloads.
+
+## Console & engine controls
+
+The terminal (`#consoleToggle`) and the engine-controls sidebar
+(`#sidebarToggle`) belong to the inference editors: `tabHasEngineControls` is
+true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
+disabled on Scene, Library and Social; on Photo and Bulk they toggle
+independently, and the console keeps streaming a bulk batch's log lines.
+
+## Photo result stage
+
+`#outputSection` carries no card styling of its own — no white background,
+border or padding. The result stage (`#outputFrame`/`#outputBox`) fills the
+Photo panel directly and the `.studioTabBody` 0.5rem inset is the only gap, so
+the Photo tab reads like the other tabs instead of nesting a second card.
 
 ## Retouch toolbar placement
 

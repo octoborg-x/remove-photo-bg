@@ -4225,36 +4225,46 @@ button {
     width: 0.85rem;
     height: 0.85rem;
   }
-  /* The format, size and download controls are tucked behind the download icon
-     at the end of the actions row. */
-  .sceneExportHost {
-    position: relative;
+  /* Format, size and download stay pinned to the bottom of the library. */
+  .sceneDrawerFoot {
     flex: none;
-    display: inline-flex;
-  }
-  .sceneExportPanel {
+    padding: 0.55rem 0.7rem 0.7rem;
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
+    background: color-mix(in srgb, var(--color-white) 92%, transparent);
+    border-top: 1px solid var(--color-slate-200);
   }
-  #sceneExport {
-    position: absolute;
-    top: calc(100% + 0.45rem);
-    right: 0;
-    z-index: 20;
-    width: min(22rem, calc(100vw - 2rem));
-    padding: 0.7rem;
-    border: 1px solid var(--color-slate-200);
-    border-radius: 0.75rem;
-    background: var(--color-white);
-    box-shadow: 0 18px 40px -22px rgb(15 23 42 / 0.45);
-  }
-  #sceneExport[hidden] {
-    display: none;
-  }
-  #sceneExport .sceneExportBar {
+  .sceneDrawerFoot .sceneExportBar {
     padding-top: 0;
     border-top: 0;
+  }
+  /* Both sidebars resize from the edge that faces the product. */
+  .sceneDrawerResize {
+    position: absolute;
+    z-index: 5;
+    touch-action: none;
+  }
+  .sceneWorkspace[data-library-dock='right'] .sceneDrawerResize {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 8px;
+    cursor: ew-resize;
+  }
+  .sceneWorkspace[data-library-dock='left'] .sceneDrawerResize {
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 8px;
+    cursor: ew-resize;
+  }
+  .sceneWorkspace[data-library-dock='bottom'] .sceneDrawerResize {
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 8px;
+    cursor: ns-resize;
   }
   .scenePremiumHead {
     display: flex;
@@ -5076,7 +5086,7 @@ button {
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr) min(20rem, 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-library-height, 20rem), 42%);
   grid-template-areas: "preview inspector" "drawer drawer";
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-dock='left'] {
@@ -5085,13 +5095,14 @@ button {
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-open='true'][data-inspector-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) min(18rem, 36%) min(var(--scene-inspector-size, 16rem), 36%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-library-height, 18rem), 36%)
+    min(var(--scene-inspector-height, 16rem), 36%);
   grid-template-areas: "preview" "drawer" "inspector";
 }
 .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr) auto;
   /* Never let the bottom dock starve the stage on a short window. */
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-inspector-size, 16rem), 45%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-inspector-height, 16rem), 45%);
   grid-template-areas: "preview drawer" "inspector inspector";
 }
 .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'][data-library-dock='left'] {
@@ -5251,10 +5262,12 @@ button {
   .sceneWorkspace[data-library-dock='bottom'] .sceneDrawer {
     position: relative;
     inset: auto;
-    flex: 0 1 auto;
+    /* Fixed height: changing the gallery content never resizes the panel. */
+    flex: 0 0 auto;
     width: auto;
     max-width: none;
-    max-height: min(60vh, calc(100% - 11rem));
+    height: min(var(--scene-library-height, 58vh), calc(100% - 11rem));
+    max-height: none;
     align-self: stretch;
   }
   /* The tool sidebar docks under the library as a bottom panel too. Only one
@@ -5262,17 +5275,28 @@ button {
   .sceneInspector {
     position: relative;
     inset: auto;
-    flex: 0 1 auto;
+    /* Fixed height per dock: switching tools scrolls the body instead of
+       resizing the sidebar. */
+    flex: 0 0 auto;
     width: auto;
-    max-height: min(55vh, calc(100% - 11rem));
+    height: min(var(--scene-inspector-height, 55vh), calc(100% - 11rem));
+    max-height: none;
     z-index: 1;
     border: 0;
     border-top: 1px solid var(--color-slate-200);
     border-radius: 1rem 1rem 0 0;
     box-shadow: 0 -18px 40px -26px rgb(15 23 42 / 0.45);
   }
-  .sceneInspectorResize {
-    display: none;
+  /* Stacked panels always resize from their top edge, whatever the dock. */
+  .sceneWorkspace .sceneDrawerResize,
+  .sceneWorkspace .sceneInspectorResize {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    width: auto;
+    height: 8px;
+    cursor: ns-resize;
   }
 }
 .sceneActionsBar {
@@ -5306,7 +5330,7 @@ button {
     inset: auto;
     /* Cap both sidebars so the product frame always keeps a real share of the
        workspace when the library and the tools are open on opposite edges. */
-    width: min(22rem, 32vw);
+    width: min(var(--scene-library-size, 20rem), 32vw);
     height: auto;
     max-height: none;
     align-self: stretch;
@@ -6414,7 +6438,7 @@ button {
 
 /* ——— Flush studio shell ———
    The studio is edge-to-edge with square corners: no gutter around the
-   workspace, no inset around the tab content and no rounded panels. */
+   workspace, only a small inset around each tab body, and no rounded panels. */
 .studio-layer .studioBody {
   padding: 0;
 }
@@ -6425,7 +6449,9 @@ button {
   margin-inline: 0;
 }
 .studio-layer .studioTabBody {
-  padding: 0;
+  /* A small gap around the first container of every tab body; the Photo tab's
+     redundant inner card is gone, so one inset reads the same on every tab. */
+  padding: 0.5rem;
 }
 .studio-layer .studioWorkspace {
   gap: 0;
@@ -6464,11 +6490,7 @@ button {
     flex-wrap: wrap;
     row-gap: 0.4rem;
   }
-  /* The download popover hangs below the icon and stays inside the viewport. */
-  #sceneExport {
-    width: min(20rem, calc(100vw - 1.5rem));
-    max-width: none;
-  }
+  /* Two fields side by side, then a full-width button: the footer is short. */
   .sceneExportBar {
     flex-wrap: wrap;
   }

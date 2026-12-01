@@ -100,9 +100,9 @@ describe('reduceStudio step transitions', () => {
     expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social']);
   });
 
-  it('the console and engine controls belong to the step tab only', () => {
+  it('the console and engine controls belong to the inference editors', () => {
     expect(tabHasEngineControls('step')).toBe(true);
-    expect(tabHasEngineControls('bulk')).toBe(false);
+    expect(tabHasEngineControls('bulk')).toBe(true);
     expect(tabHasEngineControls('scene')).toBe(false);
     expect(tabHasEngineControls('library')).toBe(false);
     expect(tabHasEngineControls('social')).toBe(false);

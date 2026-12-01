@@ -331,28 +331,6 @@ const scenePanel = createScenePanel({
   log: (message) => log(message),
 });
 
-// The format, size and download controls stay behind the download icon at the
-// end of the scene actions row, so the stage keeps a compact toolbar.
-const sceneDownloadBtn = document.getElementById('sceneDownloadBtn') as HTMLButtonElement | null;
-const sceneExportEl = document.getElementById('sceneExport');
-
-function setSceneExportOpen(open: boolean): void {
-  if (!sceneExportEl || !sceneDownloadBtn) return;
-  sceneExportEl.hidden = !open;
-  sceneDownloadBtn.setAttribute('aria-expanded', String(open));
-}
-
-sceneDownloadBtn?.addEventListener('click', (event) => {
-  event.stopPropagation();
-  setSceneExportOpen(sceneExportEl?.hidden !== false);
-});
-document.addEventListener('pointerdown', (event) => {
-  if (!sceneExportEl || sceneExportEl.hidden) return;
-  const target = event.target as Node;
-  if (sceneExportEl.contains(target) || sceneDownloadBtn?.contains(target)) return;
-  setSceneExportOpen(false);
-});
-
 // The filename prompt lives inside the studio layer so it stays interactive
 // while the page behind the studio is inert.
 const promptFilename = createFilenamePrompt(studioEl);
@@ -605,9 +583,9 @@ function renderStudioView(): void {
   // stage runs, and disappears the instant the refined result is swapped in.
   refineNoticeEl.hidden = !studioView.refining;
   outputFrameEl?.classList.toggle('is-refining', studioView.refining);
-  // The console and engine controls belong to the step editor. Leaving that tab
-  // closes them and disables their top-bar toggles so a queue tab cannot turn
-  // them back on.
+  // The console and engine controls belong to the inference editors (Photo and
+  // Bulk). Leaving them closes both and disables their top-bar toggles so a
+  // queue tab cannot turn them back on.
   const engineTab = tabHasEngineControls(studioView.tab);
   if (!engineTab) {
     setConsoleVisible(false);
@@ -629,7 +607,6 @@ function renderStudioView(): void {
       scenePanel.close();
       setSceneDrawerOpen(false);
       closeSceneMenus();
-      setSceneExportOpen(false);
     }
   } else if (sceneActive) {
     scenePanel.refreshProduct();
@@ -669,7 +646,10 @@ function setSceneDrawerOpen(next: boolean): void {
 type SceneInspectorDock = 'left' | 'right' | 'bottom';
 interface SceneInspectorPref {
   dock: SceneInspectorDock;
-  size: number;
+  /** Width for the side docks; null keeps the CSS default. */
+  size: number | null;
+  /** Height for the bottom dock and the phone layout; null keeps the default. */
+  height: number | null;
 }
 
 const SCENE_INSPECTOR_KEY = 'remove-bg:scene-inspector';
@@ -682,74 +662,179 @@ const SCENE_TOOL_TITLES: Record<keyof typeof sceneMenuEls, string> = {
   effects: 'Photography effects',
 };
 let sceneInspectorPref: SceneInspectorPref | null = null;
-let sceneInspectorResize: { pointerId: number; start: number; base: number } | null = null;
+
+const isScenePanelSize = (value: unknown): value is number | null =>
+  value == null || (typeof value === 'number' && Number.isFinite(value));
+
+function clampScenePanelSize(vertical: boolean, size: number): number {
+  const min = vertical ? 140 : 220;
+  return Math.round(Math.min(560, Math.max(min, size)));
+}
 
 function isSceneInspectorPref(value: unknown): value is SceneInspectorPref {
   if (!value || typeof value !== 'object') return false;
   const pref = value as Partial<SceneInspectorPref>;
   return (
     (pref.dock === 'left' || pref.dock === 'right' || pref.dock === 'bottom') &&
-    typeof pref.size === 'number' &&
-    Number.isFinite(pref.size)
+    isScenePanelSize(pref.size) &&
+    isScenePanelSize(pref.height)
   );
-}
-
-function clampSceneInspectorSize(dock: SceneInspectorDock, size: number): number {
-  const min = dock === 'bottom' ? 140 : 240;
-  const max = dock === 'bottom' ? 520 : 560;
-  return Math.round(Math.min(max, Math.max(min, size)));
 }
 
 function getSceneInspectorPref(): SceneInspectorPref {
   if (!sceneInspectorPref) {
     const stored = loadPref<SceneInspectorPref>(SCENE_INSPECTOR_KEY, isSceneInspectorPref);
-    sceneInspectorPref = stored ?? { dock: 'right', size: 320 };
-    sceneInspectorPref.size = clampSceneInspectorSize(
-      sceneInspectorPref.dock,
-      sceneInspectorPref.size,
-    );
+    sceneInspectorPref = {
+      dock: stored?.dock ?? 'right',
+      size: stored?.size ?? null,
+      height: stored?.height ?? null,
+    };
   }
-  return sceneInspectorPref;
+  const pref = sceneInspectorPref;
+  if (pref.size != null) pref.size = clampScenePanelSize(false, pref.size);
+  if (pref.height != null) pref.height = clampScenePanelSize(true, pref.height);
+  return pref;
+}
+
+function setScenePanelSizeVar(name: string, value: number | null): void {
+  if (!sceneWorkspaceEl) return;
+  if (value == null) sceneWorkspaceEl.style.removeProperty(name);
+  else sceneWorkspaceEl.style.setProperty(name, `${value}px`);
 }
 
 function applySceneInspectorPref(): void {
   if (!sceneWorkspaceEl) return;
   const pref = getSceneInspectorPref();
   sceneWorkspaceEl.dataset.inspectorDock = pref.dock;
-  sceneWorkspaceEl.style.setProperty('--scene-inspector-size', `${pref.size}px`);
+  setScenePanelSizeVar('--scene-inspector-size', pref.size);
+  setScenePanelSizeVar('--scene-inspector-height', pref.height);
   for (const button of sceneDockButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.sceneDock === pref.dock));
   }
 }
 
+// Both scene sidebars resize from the edge that faces the product. The size is
+// persisted per panel and per dock, and never depends on the open tool's
+// content, so switching tools cannot resize the sidebar.
+type ScenePanelDock = 'left' | 'right' | 'bottom';
+
+interface ScenePanelResizeOptions {
+  handle: HTMLElement | null;
+  dock: () => ScenePanelDock;
+  /** Bottom-docked panels and the stacked phone layout resize vertically. */
+  vertical: () => boolean;
+  apply: (vertical: boolean, size: number) => void;
+  commit: () => void;
+}
+
+function wireScenePanelResize(options: ScenePanelResizeOptions): void {
+  const { handle, dock, vertical, apply, commit } = options;
+  if (!handle) return;
+  let drag: {
+    pointerId: number;
+    start: number;
+    base: number;
+    vertical: boolean;
+    dock: ScenePanelDock;
+  } | null = null;
+  handle.addEventListener('pointerdown', (event) => {
+    const isVertical = vertical();
+    const rect = handle.parentElement?.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId,
+      start: isVertical ? event.clientY : event.clientX,
+      base: (isVertical ? rect?.height : rect?.width) ?? 320,
+      vertical: isVertical,
+      dock: dock(),
+    };
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const current = drag.vertical ? event.clientY : event.clientX;
+    const delta = drag.vertical
+      ? drag.start - current
+      : drag.dock === 'left'
+        ? current - drag.start
+        : drag.start - current;
+    apply(drag.vertical, clampScenePanelSize(drag.vertical, drag.base + delta));
+  });
+  const end = (event: PointerEvent): void => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    drag = null;
+    if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+    commit();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+
 // ——— Dockable scene library ———
 // The library docks on its own edge, so it can sit on the other side of the
 // stage from the tool sidebar and both can stay open at once.
-type SceneLibraryDock = 'left' | 'right' | 'bottom';
+type SceneLibraryDock = ScenePanelDock;
+interface SceneLibraryPref {
+  dock: SceneLibraryDock;
+  /** Width for the side docks; null keeps the CSS default. */
+  size: number | null;
+  /** Height for the bottom dock and the phone layout; null keeps the default. */
+  height: number | null;
+}
 
 const SCENE_LIBRARY_KEY = 'remove-bg:scene-library-dock';
 const sceneLibraryDockButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-scene-library-dock]'),
 );
-let sceneLibraryDock: SceneLibraryDock | null = null;
+const sceneDrawerResizeEl = document.getElementById('sceneDrawerResize');
+let sceneLibraryPref: SceneLibraryPref | null = null;
 
 function isSceneLibraryDock(value: unknown): value is SceneLibraryDock {
   return value === 'left' || value === 'right' || value === 'bottom';
 }
 
-function getSceneLibraryDock(): SceneLibraryDock {
-  if (!sceneLibraryDock) {
-    sceneLibraryDock = loadPref<SceneLibraryDock>(SCENE_LIBRARY_KEY, isSceneLibraryDock) ?? 'right';
-  }
-  return sceneLibraryDock;
+function isSceneLibraryPref(value: unknown): value is SceneLibraryPref {
+  if (!value || typeof value !== 'object') return false;
+  const pref = value as Partial<SceneLibraryPref>;
+  return (
+    isSceneLibraryDock(pref.dock) &&
+    isScenePanelSize(pref.size) &&
+    isScenePanelSize(pref.height)
+  );
 }
 
-function applySceneLibraryDock(): void {
+function getSceneLibraryPref(): SceneLibraryPref {
+  if (!sceneLibraryPref) {
+    // The key used to hold only the dock id; accept the legacy shape.
+    const stored = loadPref<SceneLibraryPref | SceneLibraryDock>(
+      SCENE_LIBRARY_KEY,
+      (value): value is SceneLibraryPref | SceneLibraryDock =>
+        isSceneLibraryPref(value) || isSceneLibraryDock(value),
+    );
+    sceneLibraryPref = {
+      dock: isSceneLibraryPref(stored) ? stored.dock : isSceneLibraryDock(stored) ? stored : 'right',
+      size: isSceneLibraryPref(stored) ? (stored.size ?? null) : null,
+      height: isSceneLibraryPref(stored) ? (stored.height ?? null) : null,
+    };
+  }
+  const pref = sceneLibraryPref;
+  if (pref.size != null) pref.size = clampScenePanelSize(false, pref.size);
+  if (pref.height != null) pref.height = clampScenePanelSize(true, pref.height);
+  return pref;
+}
+
+function getSceneLibraryDock(): SceneLibraryDock {
+  return getSceneLibraryPref().dock;
+}
+
+function applySceneLibraryPref(): void {
   if (!sceneWorkspaceEl) return;
-  const dock = getSceneLibraryDock();
-  sceneWorkspaceEl.dataset.libraryDock = dock;
+  const pref = getSceneLibraryPref();
+  sceneWorkspaceEl.dataset.libraryDock = pref.dock;
+  setScenePanelSizeVar('--scene-library-size', pref.size);
+  setScenePanelSizeVar('--scene-library-height', pref.height);
   for (const button of sceneLibraryDockButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.sceneLibraryDock === dock));
+    button.setAttribute('aria-pressed', String(button.dataset.sceneLibraryDock === pref.dock));
   }
 }
 
@@ -757,12 +842,25 @@ for (const button of sceneLibraryDockButtons) {
   button.addEventListener('click', () => {
     const dock = button.dataset.sceneLibraryDock;
     if (!isSceneLibraryDock(dock)) return;
-    sceneLibraryDock = dock;
-    applySceneLibraryDock();
-    savePref(SCENE_LIBRARY_KEY, dock);
+    const pref = getSceneLibraryPref();
+    pref.dock = dock;
+    applySceneLibraryPref();
+    savePref(SCENE_LIBRARY_KEY, pref);
   });
 }
-applySceneLibraryDock();
+applySceneLibraryPref();
+wireScenePanelResize({
+  handle: sceneDrawerResizeEl,
+  dock: getSceneLibraryDock,
+  vertical: () => getSceneLibraryDock() === 'bottom' || scenePhoneLayout.matches,
+  apply: (vertical, size) => {
+    const pref = getSceneLibraryPref();
+    if (vertical) pref.height = size;
+    else pref.size = size;
+    applySceneLibraryPref();
+  },
+  commit: () => savePref(SCENE_LIBRARY_KEY, getSceneLibraryPref()),
+});
 
 function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
   for (const key of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
@@ -798,43 +896,24 @@ for (const button of sceneDockButtons) {
     if (dock !== 'left' && dock !== 'right' && dock !== 'bottom') return;
     const pref = getSceneInspectorPref();
     pref.dock = dock;
-    pref.size = clampSceneInspectorSize(dock, pref.size);
     applySceneInspectorPref();
     savePref(SCENE_INSPECTOR_KEY, pref);
   });
 }
 
 sceneInspectorCloseBtn?.addEventListener('click', () => closeSceneMenus());
-sceneInspectorResizeEl?.addEventListener('pointerdown', (event) => {
-  const pref = getSceneInspectorPref();
-  sceneInspectorResize = {
-    pointerId: event.pointerId,
-    start: pref.dock === 'bottom' ? event.clientY : event.clientX,
-    base: pref.size,
-  };
-  sceneInspectorResizeEl.setPointerCapture(event.pointerId);
-  event.preventDefault();
+wireScenePanelResize({
+  handle: sceneInspectorResizeEl,
+  dock: () => getSceneInspectorPref().dock,
+  vertical: () => getSceneInspectorPref().dock === 'bottom' || scenePhoneLayout.matches,
+  apply: (vertical, size) => {
+    const pref = getSceneInspectorPref();
+    if (vertical) pref.height = size;
+    else pref.size = size;
+    applySceneInspectorPref();
+  },
+  commit: () => savePref(SCENE_INSPECTOR_KEY, getSceneInspectorPref()),
 });
-sceneInspectorResizeEl?.addEventListener('pointermove', (event) => {
-  if (!sceneInspectorResize || event.pointerId !== sceneInspectorResize.pointerId) return;
-  const pref = getSceneInspectorPref();
-  const current = pref.dock === 'bottom' ? event.clientY : event.clientX;
-  const delta =
-    pref.dock === 'left' ? current - sceneInspectorResize.start : sceneInspectorResize.start - current;
-  const size = clampSceneInspectorSize(pref.dock, sceneInspectorResize.base + delta);
-  pref.size = size;
-  sceneWorkspaceEl?.style.setProperty('--scene-inspector-size', `${size}px`);
-});
-const endSceneInspectorResize = (event: PointerEvent): void => {
-  if (!sceneInspectorResize || event.pointerId !== sceneInspectorResize.pointerId) return;
-  sceneInspectorResize = null;
-  if (sceneInspectorResizeEl?.hasPointerCapture(event.pointerId)) {
-    sceneInspectorResizeEl.releasePointerCapture(event.pointerId);
-  }
-  savePref(SCENE_INSPECTOR_KEY, getSceneInspectorPref());
-};
-sceneInspectorResizeEl?.addEventListener('pointerup', endSceneInspectorResize);
-sceneInspectorResizeEl?.addEventListener('pointercancel', endSceneInspectorResize);
 
 function setSceneMode(on: boolean): void {
   if (on) {
@@ -1142,11 +1221,6 @@ document.addEventListener('keydown', (e) => {
   // The brush-settings popover owns Escape the same way while it is open.
   if (retouchBrushPopoverEl && !retouchBrushPopoverEl.hidden) {
     setBrushPopoverOpen(false);
-    return;
-  }
-  // A scene dropdown closes itself before Escape can close the studio.
-  if (sceneExportEl && !sceneExportEl.hidden) {
-    setSceneExportOpen(false);
     return;
   }
   if (Object.values(sceneMenuEls).some((el) => !el.hidden)) {

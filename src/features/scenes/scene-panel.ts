@@ -61,7 +61,7 @@ import { encodeSceneCanvas, sceneFormatSupported, triggerDownload } from './scen
 export interface ScenePanelOptions {
   /** The scrolling part of the library: title, categories, gallery, packs. */
   root: HTMLElement;
-  /** The floating panel behind the scene download icon. */
+  /** The export footer pinned to the bottom of the scene library. */
   foot: HTMLElement;
   /** The preview stage that sits over the photo frame. */
   stage: HTMLElement;
@@ -340,7 +340,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const { root, foot, stage, menus } = options;
   root.classList.add('sceneEditor');
   root.innerHTML = template();
-  foot.classList.add('sceneExportPanel');
+  foot.classList.add('sceneDrawerFoot');
   foot.innerHTML = exportTemplate();
   menus.adjust.innerHTML = adjustMenuTemplate();
   menus.shadow.innerHTML = shadowMenuTemplate();

@@ -622,6 +622,11 @@ try {
       socialLocked: document.getElementById('panelSocial')?.dataset.locked,
       socialPlatforms: document.querySelectorAll('#socialPlatform option').length,
       socialCards: document.querySelectorAll('#socialGrid .socialCard').length,
+      socialSources: [...document.querySelectorAll('.socialSourceOption')].map((b) =>
+        b.textContent?.trim(),
+      ),
+      socialFormatSelect: !!document.getElementById('socialFormat'),
+      socialSizeHeading: document.getElementById('socialSizesHeading')?.textContent?.trim() ?? '',
       actionsInResult: !!document
         .getElementById('stepResult')
         ?.querySelector('.resultActions #downloadMenuBtn'),
@@ -644,6 +649,15 @@ try {
         tabsState.socialPlatforms >= 8 &&
         tabsState.socialCards >= 1,
       `present ${tabsState.socialPresent} badge "${tabsState.socialBadge}" soonBar ${tabsState.socialSoonBar} locked ${tabsState.socialLocked} platforms ${tabsState.socialPlatforms} cards ${tabsState.socialCards}`,
+    );
+    record(
+      'the Social source can be the photo or the scene, with no format dropdown',
+      tabsState.socialSources.length === 2 &&
+        tabsState.socialSources[0] === 'Photo' &&
+        tabsState.socialSources[1] === 'Scene' &&
+        !tabsState.socialFormatSelect &&
+        tabsState.socialSizeHeading.startsWith('3.'),
+      `sources [${tabsState.socialSources.join(',')}] format ${tabsState.socialFormatSelect} heading "${tabsState.socialSizeHeading}"`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar
@@ -1765,14 +1779,40 @@ try {
       timeout: 10000,
     });
     await new Promise((resolve) => setTimeout(resolve, 900));
+    const sceneInitial = await page.evaluate(() => ({
+      drawerHidden: document.getElementById('sceneDrawer')?.hidden,
+      inspectorHidden: document.getElementById('sceneInspector')?.hidden,
+    }));
+    record(
+      'the Scene tab opens with no sidebar and no tool active',
+      sceneInitial.drawerHidden === true && sceneInitial.inspectorHidden === true,
+      `drawer ${sceneInitial.drawerHidden} inspector ${sceneInitial.inspectorHidden}`,
+    );
     const stageWidth = () =>
       page.evaluate(() =>
         Math.round(document.getElementById('sceneStage').getBoundingClientRect().width),
       );
+    // The tab opens with no sidebar and no tool active; the library is opt-in.
+    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
+      timeout: 5000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
     const widthLibrary = await stageWidth();
     await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
     await new Promise((resolve) => setTimeout(resolve, 500));
     const widthTool = await stageWidth();
+    const outsideKeepsTool = await page.evaluate(() => {
+      document
+        .getElementById('sceneStage')
+        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      return document.getElementById('sceneInspector')?.hidden === false;
+    });
+    record(
+      'a pointer outside the scene tool sidebar does not close it',
+      outsideKeepsTool,
+      `open ${outsideKeepsTool}`,
+    );
     await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
     await new Promise((resolve) => setTimeout(resolve, 500));
     const widthEffects = await stageWidth();

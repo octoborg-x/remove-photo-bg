@@ -86,8 +86,16 @@ export interface ScenePanel {
   /** Scene mode turned off. */
   close(): void;
   isOpen(): boolean;
+  /** True once a scene has actually been composited for the current product. */
+  hasScene(): boolean;
   /** The cut-out changed (new run, retouch, restored bulk result). */
   refreshProduct(): void;
+  /**
+   * Renders the current scene at an arbitrary size for another export surface
+   * (the Social tab). Returns null before the first cut-out or when the scene
+   * background is unavailable.
+   */
+  renderFrame(width: number, height: number): Promise<HTMLCanvasElement | null>;
   dispose(): void;
 }
 
@@ -1060,6 +1068,42 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     }
   }
 
+  /**
+   * Composites the current scene at an arbitrary size. The Social tab uses it
+   * so a scene export is rendered at the requested platform resolution instead
+   * of being upscaled from the preview canvas.
+   */
+  async function renderFrame(width: number, height: number): Promise<HTMLCanvasElement | null> {
+    refreshProduct();
+    const product = productSource;
+    if (!product) return null;
+    const scene = currentScene();
+    const background = customBackground ?? (await assets.get(scene.background));
+    if (!background) return null;
+    let productImage: SceneImage = product;
+    if (typeof createImageBitmap === 'function') {
+      productImage = await createImageBitmap(product);
+    }
+    try {
+      const target = document.createElement('canvas');
+      await composeScene(target, {
+        width,
+        height,
+        product: productImage,
+        background,
+        placement: scene.placement,
+        adjustments: state.adjustments,
+        shadow: scene.shadow,
+        backdrop: state.backdrop,
+        transparent: false,
+        effects: state.effects,
+      });
+      return target;
+    } finally {
+      if (typeof ImageBitmap !== 'undefined' && productImage instanceof ImageBitmap) productImage.close();
+    }
+  }
+
   // ——— Wiring ———
 
   for (const preset of SCENE_SIZE_PRESETS) {
@@ -1204,6 +1248,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     }
     productSource = product;
     productRevision += 1;
+    // A scene rendered for the previous cut-out must not count as available.
+    renderCount = 0;
     lastKey = '';
     closePreviewProduct();
     updateExportAvailability();
@@ -1240,7 +1286,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       updateRootData();
     },
     isOpen: () => open,
+    hasScene: () => Boolean(productSource) && renderCount > 0,
     refreshProduct,
+    renderFrame,
     dispose(): void {
       disposed = true;
       open = false;

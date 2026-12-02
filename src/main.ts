@@ -347,6 +347,13 @@ const promptFilename = createFilenamePrompt(studioEl);
 const socialPanel = createSocialPanel({
   root: document.getElementById('socialPanel')!,
   getProduct: () => lastResultCanvas,
+  // The Scene tab keeps its last composite on this canvas; only expose it once
+  // a scene has actually been rendered for the current photo.
+  getScene: () =>
+    scenePanel.hasScene()
+      ? (document.getElementById('sceneCanvas') as HTMLCanvasElement | null)
+      : null,
+  renderScene: (width, height) => scenePanel.renderFrame(width, height),
   promptFilename: (defaultName) => promptFilename({ defaultName }),
   log: (message) => log(message),
 });
@@ -611,7 +618,10 @@ function renderStudioView(): void {
     sceneStageEl.hidden = !sceneActive;
     closeDownloadMenu();
     if (sceneActive) {
-      setSceneDrawerOpen(true);
+      // Scene opens with no sidebar and no tool active; the library and the
+      // tool panels are opt-in from the actions bar.
+      setSceneDrawerOpen(false);
+      closeSceneMenus();
       scenePanel.open();
     } else {
       scenePanel.close();
@@ -841,6 +851,9 @@ function wireScenePanelResize(options: ScenePanelResizeOptions): void {
   };
   handle.addEventListener('pointerup', end);
   handle.addEventListener('pointercancel', end);
+  // Touch browsers can drop the pointerup when the finger lifts outside the
+  // handle; losing the capture is the last chance to persist the new size.
+  handle.addEventListener('lostpointercapture', end);
 }
 
 for (const button of sceneDockButtons) {
@@ -913,7 +926,6 @@ function setSceneMode(on: boolean): void {
   if (on) {
     if (!lastResultCanvas) return;
     if (studioView.tab !== 'scene') setStudioTab('scene', true);
-    setSceneDrawerOpen(true);
   } else if (studioView.tab === 'scene') {
     setStudioTab('step', true);
   }
@@ -926,25 +938,10 @@ sceneLibraryBtn?.addEventListener('click', () => {
   setSceneDrawerOpen(opening);
 });
 for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
-  sceneMenuButtons[name]?.addEventListener('click', (event) => {
-    event.stopPropagation();
-    toggleSceneMenu(name);
-  });
+  sceneMenuButtons[name]?.addEventListener('click', () => toggleSceneMenu(name));
 }
-document.addEventListener('pointerdown', (event) => {
-  const target = event.target as Node;
-  if (sceneInspectorEl && !sceneInspectorEl.hidden && sceneInspectorEl.contains(target)) return;
-  if (Object.values(sceneMenuButtons).some((btn) => btn?.contains(target))) return;
-  closeSceneMenus();
-});
-// Scrollbars appearing while the sidebar re-docks can change innerWidth by a
-// few pixels; only a real viewport change should dismiss the tool sidebar.
-let sceneViewportWidth = window.innerWidth;
-window.addEventListener('resize', () => {
-  const width = window.innerWidth;
-  if (Math.abs(width - sceneViewportWidth) > 80) closeSceneMenus();
-  sceneViewportWidth = width;
-});
+// The scene tool sidebar is closed only by its close button (or Escape): a
+// pointer/touch outside it must not dismiss the tool the user is editing.
 
 // The re-process button's visibility depends on the studio's running/result
 // state, so it is refreshed alongside every view transition (the helper itself

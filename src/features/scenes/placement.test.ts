@@ -168,6 +168,25 @@ describe('shadowPlan', () => {
     expect(doubled.ambient.blur).toBeCloseTo(base.ambient.blur * 2, 4);
     expect(doubled.ambient.offsetY).toBeCloseTo(base.ambient.offsetY * 2, 4);
   });
+
+  it('moves the ambient shadow in both axes and zeroes it at 0%', () => {
+    const offsetShadow: SceneShadow = { ...shadow, offsetX: 10, offsetY: 12 };
+    const centred = shadowPlan(
+      offsetShadow,
+      adjust({ shadow: { ...DEFAULT_ADJUSTMENTS.shadow, offset: 0 } }),
+      { height: 600 },
+    )!;
+    expect(centred.ambient.offsetX).toBe(0);
+    expect(centred.ambient.offsetY).toBe(0);
+
+    const moved = shadowPlan(
+      offsetShadow,
+      adjust({ shadow: { ...DEFAULT_ADJUSTMENTS.shadow, offset: 1.5 } }),
+      { height: 600 },
+    )!;
+    expect(moved.ambient.offsetX).toBeCloseTo(15, 4);
+    expect(moved.ambient.offsetY).toBeCloseTo(18, 4);
+  });
 });
 
 describe('export size presets', () => {

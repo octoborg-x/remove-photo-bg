@@ -630,6 +630,14 @@ try {
       actionsInResult: !!document
         .getElementById('stepResult')
         ?.querySelector('.resultActions #downloadMenuBtn'),
+      automationPresent: !!document.getElementById('tabAutomation') &&
+        !!document.getElementById('panelAutomation'),
+      automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
+      automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
+      automationInert: document.getElementById('panelAutomation')?.inert === true,
+      automationGroups: document.querySelectorAll('#automationPresetGrid .automationPresetGroup').length,
+      automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
+      automationPanelBadge: document.querySelector('#automationPanel .automationBadge')?.textContent ?? '',
     }));
     record(
       'the Library tab is back and export controls stay in the result actions',
@@ -658,6 +666,17 @@ try {
         !tabsState.socialFormatSelect &&
         tabsState.socialSizeHeading.startsWith('3.'),
       `sources [${tabsState.socialSources.join(',')}] format ${tabsState.socialFormatSelect} heading "${tabsState.socialSizeHeading}"`,
+    );
+    record(
+      'the Automation tab is a locked Coming Soon preview with no run action',
+      tabsState.automationPresent &&
+        tabsState.automationBadge === 'Soon' &&
+        tabsState.automationLocked === 'true' &&
+        tabsState.automationInert &&
+        tabsState.automationGroups === 4 &&
+        tabsState.automationStartDisabled &&
+        tabsState.automationPanelBadge === 'Coming Soon',
+      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} groups ${tabsState.automationGroups} startDisabled ${tabsState.automationStartDisabled}`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar

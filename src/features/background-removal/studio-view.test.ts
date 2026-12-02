@@ -96,8 +96,8 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
-  it('lists the tabs in Photo, Scene, Bulk, Library, Social order', () => {
-    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social']);
+  it('lists the tabs in Photo, Scene, Bulk, Library, Social, Automation order', () => {
+    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social', 'automation']);
   });
 
   it('the console and engine controls belong to the inference editors', () => {
@@ -106,6 +106,7 @@ describe('reduceStudio step transitions', () => {
     expect(tabHasEngineControls('scene')).toBe(false);
     expect(tabHasEngineControls('library')).toBe(false);
     expect(tabHasEngineControls('social')).toBe(false);
+    expect(tabHasEngineControls('automation')).toBe(false);
   });
 
   it('the library tab is always available', () => {
@@ -125,12 +126,20 @@ describe('reduceStudio step transitions', () => {
     expect(tabContentLocked(preview, 'scene')).toBe(false);
   });
 
-  it('every studio tab is live and unlocked', () => {
+  it('every editor tab except Automation is live and unlocked', () => {
     for (const tab of STUDIO_TABS) {
-      expect(tabPreviewOnly(tab)).toBe(false);
-      expect(tabContentLocked(initialStudioView(), tab)).toBe(false);
+      const locked = tab === 'automation';
+      expect(tabPreviewOnly(tab)).toBe(locked);
+      expect(tabContentLocked(initialStudioView(), tab)).toBe(locked);
       expect(tabEnabled(initialStudioView(), tab)).toBe(true);
     }
+  });
+
+  it('Automation stays a navigable Coming Soon preview', () => {
+    expect(tabPreviewOnly('automation')).toBe(true);
+    expect(tabContentLocked(initialStudioView(), 'automation')).toBe(true);
+    // Locked content is still reachable so the planned workflow is visible.
+    expect(tabEnabled(initialStudioView(), 'automation')).toBe(true);
   });
 
   it('a late result does not yank the user off the Bulk tab', () => {

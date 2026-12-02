@@ -1316,7 +1316,7 @@
               Create reusable Photo and Scene presets, then apply your preferred retouching, product scenes and social
               export formats to a batch — all in one automated workflow.
             </p>
-            <p class="automationStatus"><span class="planSoon">Coming soon</span> The Automation tab does not exist yet.</p>
+            <p class="automationStatus"><span class="planSoon">Coming soon</span> The Automation tab is a preview — batch runs are not available yet.</p>
           </div>
           <a href="#plans" class="btn-surface automationCta">Explore VIP</a>
         </div>
@@ -1753,6 +1753,7 @@
                   <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
                   <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
                   <button id="tabSocial" class="editorTab" role="tab" data-tab="social" aria-selected="false" aria-controls="panelSocial">Social</button>
+                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation<span class="editorTabBadge">Soon</span></button>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button
@@ -2491,6 +2492,11 @@
                   <!-- Social Tab: export the cut-out at platform-specific sizes -->
                   <div id="panelSocial" class="editorPanel socialPanel" role="tabpanel" aria-labelledby="tabSocial" hidden>
                     <div id="socialPanel"></div>
+                  </div>
+
+                  <!-- Automation Tab: Coming Soon preview of the batch workflow -->
+                  <div id="panelAutomation" class="editorPanel" role="tabpanel" aria-labelledby="tabAutomation" hidden>
+                    <div id="automationPanel"></div>
                   </div>
 
                   <!-- Manual Retouch Panel — floating, draggable icon toolbar over the photo -->

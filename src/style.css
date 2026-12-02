@@ -6948,3 +6948,286 @@ button {
     width: 100%;
   }
 }
+
+  /* ——— Automation tab (Coming Soon preview) ——— */
+  .editorTabBadge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.32rem;
+    border-radius: 9999px;
+    background: #dbeafe;
+    color: #1d4ed8;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.5;
+  }
+  .automationPanelInner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 0.7rem;
+    max-width: 48rem;
+  }
+  .automationHero {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .automationHeroTop {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+  .automationTitle {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 750;
+    color: var(--color-slate-800);
+  }
+  .automationBadge {
+    padding: 0.1rem 0.45rem;
+    border-radius: 9999px;
+    background: #fef3c7;
+    color: #92400e;
+    font-size: 0.55rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .automationLead {
+    margin: 0;
+    max-width: 40rem;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--color-slate-500);
+  }
+  .automationPipeline {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: none;
+  }
+  .automationPipeline li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.65rem;
+    background: var(--color-slate-50, #f8fafc);
+  }
+  .automationPipeline li > span:last-child {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .automationPipeline strong {
+    font-size: 0.7rem;
+    color: var(--color-slate-800);
+  }
+  .automationPipeline small {
+    font-size: 0.6rem;
+    line-height: 1.35;
+    color: var(--color-slate-500);
+  }
+  .automationStepIndex {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 9999px;
+    background: #1d4ed8;
+    color: #fff;
+    font-size: 0.6rem;
+    font-weight: 800;
+  }
+  .automationSection {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.7rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+  }
+  .automationSectionHead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .automationSectionTitle {
+    margin: 0;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--color-slate-800);
+  }
+  .automationSectionCount {
+    font-size: 0.62rem;
+    font-weight: 600;
+    color: var(--color-slate-400);
+  }
+  .automationPresetGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+  .automationPresetGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.6rem;
+    background: var(--color-slate-50, #f8fafc);
+    min-width: 0;
+  }
+  .automationPresetGroupHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+  .automationPresetGroupTitle {
+    margin: 0;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--color-slate-700);
+  }
+  .automationPresetGroupCount {
+    min-width: 1.1rem;
+    padding: 0.02rem 0.3rem;
+    border-radius: 9999px;
+    background: var(--color-slate-200);
+    color: var(--color-slate-600);
+    font-size: 0.55rem;
+    font-weight: 700;
+    text-align: center;
+  }
+  .automationPresetEmpty {
+    margin: 0;
+    font-size: 0.62rem;
+    line-height: 1.45;
+    color: var(--color-slate-400);
+  }
+  .automationPresetList {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .automationPresetCard {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    padding: 0.4rem 0.45rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.45rem;
+    background: var(--color-white);
+  }
+  .automationPresetCard[data-available='false'] {
+    border-color: #fca5a5;
+    background: #fef2f2;
+  }
+  .automationPresetCardHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+  .automationPresetName {
+    font-size: 0.66rem;
+    font-weight: 650;
+    color: var(--color-slate-800);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .automationPresetFlag {
+    flex: 0 0 auto;
+    font-size: 0.5rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #b91c1c;
+  }
+  .automationPresetSummary {
+    font-size: 0.58rem;
+    line-height: 1.35;
+    color: var(--color-slate-500);
+  }
+  .automationPresetIssue {
+    font-size: 0.55rem;
+    line-height: 1.35;
+    color: #b91c1c;
+  }
+  .automationPresetWarning {
+    font-size: 0.55rem;
+    line-height: 1.35;
+    color: #92400e;
+  }
+  .automationLimits {
+    gap: 0.35rem;
+  }
+  .automationLimitRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.3rem 0;
+    border-bottom: 1px solid var(--color-slate-100, #f1f5f9);
+    font-size: 0.68rem;
+  }
+  .automationLimitRow:last-of-type {
+    border-bottom: 0;
+  }
+  .automationLimitPlan {
+    font-weight: 700;
+    color: var(--color-slate-700);
+  }
+  .automationLimitValue {
+    color: var(--color-slate-500);
+  }
+  .automationNote {
+    margin: 0.2rem 0 0;
+    font-size: 0.62rem;
+    line-height: 1.45;
+    color: var(--color-slate-400);
+  }
+  .automationActions {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .automationStartBtn {
+    padding: 0.5rem 1rem;
+    border-radius: 0.6rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .automationPrivacy {
+    margin: 0;
+    font-size: 0.6rem;
+    line-height: 1.45;
+    color: var(--color-slate-400);
+  }
+  @media (max-width: 639px) {
+    .automationPipeline {
+      grid-template-columns: 1fr;
+    }
+    .automationPresetGrid {
+      grid-template-columns: 1fr;
+    }
+  }

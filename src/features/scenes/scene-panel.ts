@@ -150,9 +150,9 @@ function template(): string {
 
       <div class="scenePremiumHead">
         <h4>Premium collections</h4>
-        <span class="scenePremiumBadge">Locked</span>
+        <span class="scenePremiumBadge">Coming Soon</span>
       </div>
-      <p class="scenePremiumNote">Planned collections. Shown for preview only — nothing here can be used yet.</p>
+      <p class="scenePremiumNote">Concept artwork is being prepared. Shown for preview only — nothing here can be used yet.</p>
       <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
     </div>
 

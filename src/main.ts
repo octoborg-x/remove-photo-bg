@@ -196,6 +196,7 @@ import type {
   ModelManifestEntry,
   WorkerProgressMessage,
 } from './features/background-removal/types';
+import { createAutomationPanel } from './features/automation/automation-panel';
 import { createScenePanel } from './features/scenes/scene-panel';
 import { createSocialPanel } from './features/social/social-panel';
 import { createFilenamePrompt } from './features/background-removal/filename-prompt';
@@ -268,6 +269,7 @@ const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
   library: document.getElementById('tabLibrary')! as HTMLButtonElement,
   social: document.getElementById('tabSocial')! as HTMLButtonElement,
+  automation: document.getElementById('tabAutomation')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
@@ -275,6 +277,7 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
   bulk: document.getElementById('panelBulk')!,
   library: document.getElementById('panelLibrary')!,
   social: document.getElementById('panelSocial')!,
+  automation: document.getElementById('panelAutomation')!,
 };
 
 // Session library controls. The kebab menu lives in the tab row, so it only
@@ -365,6 +368,13 @@ const socialPanel = createSocialPanel({
   renderScene: (width, height) => scenePanel.renderFrame(width, height),
   promptFilename: (defaultName) => promptFilename({ defaultName }),
   log: (message) => log(message),
+});
+
+// Automation is a locked Coming Soon preview: it reads the saved preset library
+// but never starts inference. The panel is created with the studio so its
+// counts are ready the first time the tab opens.
+const automationPanel = createAutomationPanel({
+  root: document.getElementById('automationPanel')!,
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
@@ -644,6 +654,7 @@ function renderStudioView(): void {
   }
   if (studioView.tab === 'library') renderLibrary();
   if (studioView.tab === 'social') socialPanel.refreshSource();
+  if (studioView.tab === 'automation') automationPanel.refresh();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();

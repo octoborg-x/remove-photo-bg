@@ -1,7 +1,7 @@
-// The Automation tab is a Coming Soon preview: it explains the planned batch
-// workflow and reads the saved preset library, but it never runs inference and
-// stays inert while `automation` is listed in `PREVIEW_ONLY_TABS`. The pipeline
-// itself reuses the existing Photo, Scene and Social modules; nothing here
+// The Automation tab is a preset library: it explains the batch pipeline and
+// reads the saved preset library, but it never runs inference. Batch execution
+// stays disabled until the runner and real VIP entitlement ship; the pipeline
+// itself reuses the existing Photo, Scene and Social modules, and nothing here
 // duplicates their editors.
 
 import {
@@ -50,11 +50,11 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
 
 function template(): string {
   return `
-    <div class="automationPanelInner" data-automation-state="preview">
+    <div class="automationPanelInner" data-automation-state="available">
       <header class="automationHero">
         <div class="automationHeroTop">
           <h3 class="automationTitle">Automation</h3>
-          <span class="automationBadge">Coming Soon</span>
+          <span class="automationBadge">Available</span>
         </div>
         <p class="automationLead">
           One setup, a whole product batch. Save reusable Photo, Scene and Social presets,
@@ -62,7 +62,7 @@ function template(): string {
         </p>
       </header>
 
-      <ol class="automationPipeline" aria-label="Planned batch pipeline">
+      <ol class="automationPipeline" aria-label="Batch pipeline">
         <li><span class="automationStepIndex">1</span><span><strong>Photo</strong><small>Remove the background with your Photo preset</small></span></li>
         <li><span class="automationStepIndex">2</span><span><strong>Scene</strong><small>Composite the cut-out and its effects</small></span></li>
         <li><span class="automationStepIndex">3</span><span><strong>Social</strong><small>Render each saved export size</small></span></li>
@@ -87,15 +87,15 @@ function template(): string {
           <span class="automationLimitPlan">VIP</span>
           <span class="automationLimitValue">${VIP_BATCH_LIMIT} images per batch · planned</span>
         </div>
-        <p class="automationNote">
-          Automation is a VIP workflow. VIP entitlement is not available in this build, so
-          the tab stays locked. Heavy jobs run ${AUTOMATION_MAX_CONCURRENCY === 1 ? 'one at a time' : `${AUTOMATION_MAX_CONCURRENCY} at a time`} to protect memory.
+        <p id="automationBatchNote" class="automationNote">
+          Presets are stored locally on this device. Batch execution is not enabled in this build;
+          heavy jobs will run ${AUTOMATION_MAX_CONCURRENCY === 1 ? 'one at a time' : `${AUTOMATION_MAX_CONCURRENCY} at a time`} to protect memory.
         </p>
       </section>
 
       <div class="automationActions">
-        <button type="button" class="automationStartBtn btn-obsidian" disabled>
-          Start batch (Coming Soon)
+        <button type="button" class="automationStartBtn btn-obsidian" disabled aria-describedby="automationBatchNote">
+          Start batch
         </button>
       </div>
       <p class="automationPrivacy">

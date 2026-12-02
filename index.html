@@ -8,7 +8,7 @@
     <title>SmartCutAI — Free Product Photo Editor &amp; In-Browser Background Remover</title>
     <meta
       name="description"
-      content="Create professional product photos in your browser: remove and customize the background, compose 12 free product scenes and export social-ready PNGs. Free, private, on-device editing."
+      content="Create professional product photos in your browser: remove and customize the background and export social-ready PNGs. Free, private, on-device editing."
     />
     <link rel="canonical" href="https://remove-photo-bg.vercel.app/" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
@@ -32,7 +32,7 @@
     <meta name="twitter:title" content="SmartCutAI — Free Product Photo Editor, On-Device" />
     <meta
       name="twitter:description"
-      content="Remove and customize backgrounds, compose product scenes and export social-ready images. Free and private in your browser."
+      content="Remove and customize backgrounds and export social-ready images. Free and private in your browser."
     />
     <meta name="twitter:image" content="https://remove-photo-bg.vercel.app/assets/brand/smartcutai-og.png" />
     <!-- Structured data: product + FAQ + how-to (SEO and generative-engine discoverability). -->
@@ -46,7 +46,7 @@
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Any modern browser",
             "url": "https://remove-photo-bg.vercel.app/",
-            "description": "Free product-photo editor that runs in the browser. Remove and customize the background, compose 12 free product scenes and export social-ready PNGs. Images are processed on-device and are never uploaded. No account, no credit packs, no watermark.",
+            "description": "Free product-photo editor that runs in the browser. Remove and customize the background and export social-ready PNGs. Images are processed on-device and are never uploaded. No account, no credit packs, no watermark.",
             "browserRequirements": "Requires WebAssembly SIMD or WebGPU",
             "isAccessibleForFree": true,
             "softwareHelp": {
@@ -56,7 +56,6 @@
             "featureList": [
               "On-device background removal",
               "Custom background controls",
-              "12 free product scenes",
               "Social-format export presets",
               "Tiled inference",
               "Guided-filter edge refinement",
@@ -75,7 +74,7 @@
                 "name": "Is there a paid VIP plan?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Not yet. The product-photo editor is free now. VIP is planned: premium background collections, 50-image batches, bulk social export and Automation presets. Nothing is purchasable until those features ship, and the premium artwork on the page is a preview only."
+                  "text": "Not yet. The product-photo editor is free now. VIP is planned: 50-image batches and bulk social export. Nothing is purchasable until those features ship. Automation is available in the Studio as a preset library, with batch execution not enabled in this build."
                 }
               },
               {
@@ -1123,8 +1122,8 @@
             Start free. Add more when it ships.
           </h2>
           <p class="text-sm sm:text-base text-slate-600 mt-2">
-            The product-photo editor is free and stays free. VIP adds premium backgrounds and higher-volume workflows as
-            each one is finished and tested.
+            The product-photo editor is free and stays free. VIP adds higher-volume batch workflows;
+            Automation is available now in the Studio.
           </p>
         </div>
 
@@ -1140,7 +1139,7 @@
             <p class="planDescription">Everything you need to prepare a polished product photo.</p>
             <ul class="planBenefits">
               <li>Customize your background</li>
-              <li>Professional background ready for your product</li>
+              <li>Edge refinement and retouch brush</li>
               <li>Social formats export</li>
               <li>Free batch workflow (up to 5 images per batch)</li>
               <li>Private, on-device editing</li>
@@ -1150,10 +1149,6 @@
                 <strong>Background controls.</strong> Remove the original background, then fill with transparency,
                 white, a custom colour or an eyedropper sample. Refine the edge with threshold, feather and the retouch
                 brush.
-              </p>
-              <p>
-                <strong>Free scenes.</strong> 12 static product environments across cosmetics, electronics, fashion and
-                food, with placement, scale, shadow and photography-effect controls.
               </p>
               <p>
                 <strong>Social export.</strong> 15 presets across Instagram, Facebook, X, LinkedIn, Pinterest, TikTok,
@@ -1172,160 +1167,46 @@
                 <p class="planKicker">VIP planned</p>
                 <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
               </div>
-              <span class="planBadge">Coming soon</span>
+              <span class="planBadge">Not purchasable</span>
             </div>
             <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
             <ul class="planBenefits">
               <li>Everything in Free</li>
-              <li>Premium background collections</li>
-              <li>Process 50 images per batch</li>
-              <li>Bulk Social formats export</li>
-              <li>Automation with reusable Editor Presets <span class="planSoon">Coming soon</span></li>
+              <li>Process 50 images per batch <span class="planSoon">Soon</span></li>
+              <li>Bulk Social formats export <span class="planSoon">Soon</span></li>
+              <li>Automation with reusable Editor Presets <span class="planReadyInline">Available</span></li>
             </ul>
             <p class="planFootnote planFootnote--vip">
-              VIP entitlements are planned, not available yet. Premium artwork is shown as a preview only; there is no
-              checkout or purchase flow.
+              50-image batches and bulk social export are planned, not available yet. Automation is available now in
+              the Studio. There is no checkout or purchase flow.
             </p>
-            <a href="#premium" class="btn-surface planCta">Explore VIP</a>
+            <a href="#automation" class="btn-surface planCta">Explore Automation</a>
           </article>
         </div>
-      </section>
-
-      <!-- Premium collection preview -->
-      <section id="premium" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
-        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 max-w-4xl mx-auto mb-10" data-assemble="from-right" style="--assemble-delay: 0ms">
-          <div>
-            <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">05 · Premium Collections</p>
-            <h2 class="text-2xl sm:text-4xl font-bold text-slate-900 tracking-[-0.025em] text-balance">
-              Premium backgrounds, in preview.
-            </h2>
-            <p class="text-sm sm:text-base text-slate-600 mt-2 max-w-2xl">
-              Five collections are being prepared: Luxury, Seasonal, Moroccan, Professional Studio and Lifestyle, with
-              special-occasion artwork for Ramadan, Eid and national celebrations.
-            </p>
-          </div>
-          <span class="premiumStatus self-start sm:self-end">Coming soon</span>
-        </div>
-
-        <div class="premiumGrid" data-assemble="from-bottom" style="--assemble-delay: 90ms">
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-luxury-editorial.webp" width="360" height="480" loading="lazy" alt="Luxury editorial background with dark marble, gold trim and a raised product plinth" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Luxury Editorial</span>
-              <span class="premiumCollection">Luxury Collection</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-seasonal-botanical.webp" width="360" height="480" loading="lazy" alt="Seasonal botanical background with green leaves, white blossom and soft daylight" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Seasonal Botanical</span>
-              <span class="premiumCollection">Seasonal Collection</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-moroccan-riad.webp" width="360" height="480" loading="lazy" alt="Moroccan riad background with a terracotta arch, mosaic tiles and a brass lantern" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Moroccan Riad</span>
-              <span class="premiumCollection">Moroccan Collection</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-professional-studio.webp" width="360" height="480" loading="lazy" alt="Clean professional studio background with a soft white seamless wall and floor" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Professional Studio</span>
-              <span class="premiumCollection">Professional Studio Collection</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-lifestyle-home.webp" width="360" height="480" loading="lazy" alt="Lifestyle home background with a wooden shelf, plant and soft natural light" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Lifestyle Home</span>
-              <span class="premiumCollection">Lifestyle Collection</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-ramadan-nights.webp" width="360" height="480" loading="lazy" alt="Ramadan nights background with a deep blue arch, crescent moon and glowing lantern" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Ramadan Nights</span>
-              <span class="premiumCollection">Seasonal · Ramadan</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-eid-celebration.webp" width="360" height="480" loading="lazy" alt="Eid celebration background with a gold crescent, ornate arch and marble floor" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">Eid Celebration</span>
-              <span class="premiumCollection">Seasonal · Eid</span>
-            </figcaption>
-          </figure>
-
-          <figure class="premiumCard">
-            <div class="premiumThumb">
-              <img src="./scenes/thumbnails/premium-national-celebration.webp" width="360" height="480" loading="lazy" alt="National celebration background with green, red and white fabric drapes and gold confetti" />
-              <span class="premiumSoon">Coming soon</span>
-            </div>
-            <figcaption class="premiumCaption">
-              <span class="premiumName">National Celebration</span>
-              <span class="premiumCollection">Seasonal · National celebrations</span>
-            </figcaption>
-          </figure>
-        </div>
-
-        <p class="premiumProvenance">
-          Concept artwork generated for SmartCutAI from an eight-panel visual direction sheet. These are early concepts,
-          not final production artwork, and contain no text, logos, watermarks or people. The collections stay Coming
-          Soon until production-resolution artwork, placement tuning, entitlement checks and exports are complete.
-        </p>
       </section>
 
       <!-- Automation teaser -->
       <section id="automation" class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div class="automationTeaser" data-assemble="from-bottom" style="--assemble-delay: 0ms">
           <div class="automationCopy">
-            <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">06 · Automation</p>
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">05 · Automation</p>
             <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-[-0.025em] text-balance">
               One setup. A whole product batch.
             </h2>
             <p class="text-sm sm:text-base text-slate-600 mt-2 leading-relaxed">
-              Create reusable Photo and Scene presets, then apply your preferred retouching, product scenes and social
-              export formats to a batch — all in one automated workflow.
+              Create reusable Photo and Social presets, then apply your preferred retouching and social export
+              formats to a batch — all in one automated workflow.
             </p>
-            <p class="automationStatus"><span class="planSoon">Coming soon</span> The Automation tab is a preview — batch runs are not available yet.</p>
+            <p class="automationStatus"><span class="planReady">Available now</span> Open the Automation tab in the Studio to review your preset library and batch limits.</p>
           </div>
-          <a href="#plans" class="btn-surface automationCta">Explore VIP</a>
+          <button type="button" data-studio-launch data-studio-tab="automation" class="btn-surface automationCta">Open Automation</button>
         </div>
       </section>
 
       <!-- Plain-Language Capabilities Carousel -->
       <section id="support" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div class="text-center max-w-2xl mx-auto mb-10" data-assemble="from-bottom" style="--assemble-delay: 0ms">
-          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">07 · Plain-Language Reference</p>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">06 · Plain-Language Reference</p>
           <h2 class="text-2xl sm:text-4xl font-bold text-slate-900 tracking-[-0.025em]">
             What SmartCutAI Supports
           </h2>
@@ -1452,7 +1333,7 @@
       <!-- FAQ Section -->
       <section id="faq" class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div class="text-center mb-10" data-assemble="from-bottom" style="--assemble-delay: 0ms">
-          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">08 · Documentation</p>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">07 · Documentation</p>
           <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-[-0.025em]">
             Frequently Asked Questions
           </h2>
@@ -1465,9 +1346,9 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              Not yet. The product-photo editor is free now. VIP is planned — premium background collections, 50-image
-              batches, bulk social export and Automation presets — but nothing is purchasable until those features ship.
-              The premium artwork on this page is a preview only.
+              Not yet. The product-photo editor is free now. VIP is planned — 50-image batches and bulk social export —
+              but nothing is purchasable until those features ship. Automation is available in the Studio as a preset
+              library, with batch execution not enabled in this build.
             </p>
           </details>
 
@@ -1537,7 +1418,7 @@
         class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24"
       >
         <div class="text-center mb-10">
-          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">09 · Specifications</p>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">08 · Specifications</p>
           <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-[-0.025em]">
             How SmartCutAI compares
           </h2>
@@ -1753,7 +1634,7 @@
                   <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
                   <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
                   <button id="tabSocial" class="editorTab" role="tab" data-tab="social" aria-selected="false" aria-controls="panelSocial">Social</button>
-                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation<span class="editorTabBadge">Soon</span></button>
+                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation</button>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button
@@ -2494,7 +2375,7 @@
                     <div id="socialPanel"></div>
                   </div>
 
-                  <!-- Automation Tab: Coming Soon preview of the batch workflow -->
+                  <!-- Automation Tab: preset library and batch workflow -->
                   <div id="panelAutomation" class="editorPanel" role="tabpanel" aria-labelledby="tabAutomation" hidden>
                     <div id="automationPanel"></div>
                   </div>

@@ -47,7 +47,7 @@ are `public/scenes/thumbnails/premium-*.webp`.
 
 `PREMIUM_SCENES` in the catalog records the metadata with
 `status: 'coming-soon'`. These scenes are not in `FREE_SCENES`, cannot be
-selected in the editor, and are shown only as a landing-page preview. Keep the
+selected in the editor, and are not shown on the landing page. Keep the
 collections Coming Soon until each scene is re-rendered at production
 resolution, placement is tuned, provenance/licence review is recorded, and the
 VIP entitlement and export path is tested. See `public/scenes/premium/README.md`.

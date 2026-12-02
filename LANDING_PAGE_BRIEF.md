@@ -1,5 +1,11 @@
 # SmartCutAI — Landing Page & Free/VIP Offer Brief
 
+> **Owner update (2026-12-02):** the Automation tab is now presented as available
+> (preset library and batch limits; batch execution is still disabled), and the
+> premium scene preview has been removed from the landing page. The current copy
+> in `index.html` and `LANDING_PAGE_FACTS.md` is authoritative; the sections below
+> record the original brief.
+
 **Prepared:** 2026-12-02  
 **Repository:** https://github.com/octoborg-x/remove-photo-bg  
 **Audience:** OpenHands coding agent  

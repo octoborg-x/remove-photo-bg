@@ -636,8 +636,10 @@ try {
       automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
       automationInert: document.getElementById('panelAutomation')?.inert === true,
       automationGroups: document.querySelectorAll('#automationPresetGrid .automationPresetGroup').length,
+      automationStartPresent: !!document.querySelector('.automationStartBtn'),
       automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
       automationPanelBadge: document.querySelector('#automationPanel .automationBadge')?.textContent ?? '',
+      automationPanelState: document.querySelector('#automationPanel .automationPanelInner')?.dataset.automationState ?? '',
     }));
     record(
       'the Library tab is back and export controls stay in the result actions',
@@ -668,15 +670,17 @@ try {
       `sources [${tabsState.socialSources.join(',')}] format ${tabsState.socialFormatSelect} heading "${tabsState.socialSizeHeading}"`,
     );
     record(
-      'the Automation tab is a locked Coming Soon preview with no run action',
+      'the Automation tab is live with the preset library and batch limits',
       tabsState.automationPresent &&
-        tabsState.automationBadge === 'Soon' &&
-        tabsState.automationLocked === 'true' &&
-        tabsState.automationInert &&
+        tabsState.automationBadge === '' &&
+        tabsState.automationLocked !== 'true' &&
+        !tabsState.automationInert &&
         tabsState.automationGroups === 4 &&
+        tabsState.automationStartPresent &&
         tabsState.automationStartDisabled &&
-        tabsState.automationPanelBadge === 'Coming Soon',
-      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} groups ${tabsState.automationGroups} startDisabled ${tabsState.automationStartDisabled}`,
+        tabsState.automationPanelBadge === 'Available' &&
+        tabsState.automationPanelState === 'available',
+      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} groups ${tabsState.automationGroups} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} panel "${tabsState.automationPanelBadge}" state ${tabsState.automationPanelState}`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar

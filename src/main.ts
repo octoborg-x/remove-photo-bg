@@ -370,9 +370,9 @@ const socialPanel = createSocialPanel({
   log: (message) => log(message),
 });
 
-// Automation is a locked Coming Soon preview: it reads the saved preset library
-// but never starts inference. The panel is created with the studio so its
-// counts are ready the first time the tab opens.
+// Automation is the preset-library tab: it reads the saved preset library but
+// never starts inference. The panel is created with the studio so its counts
+// are ready the first time the tab opens.
 const automationPanel = createAutomationPanel({
   root: document.getElementById('automationPanel')!,
 });
@@ -1085,7 +1085,11 @@ function closeStudio(): void {
 studioLaunchBtn.addEventListener('click', openStudio);
 studioCloseBtn.addEventListener('click', closeStudio);
 document.querySelectorAll<HTMLElement>('[data-studio-launch]').forEach((btn) => {
-  btn.addEventListener('click', openStudio);
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.studioTab as StudioTab | undefined;
+    openStudio();
+    if (tab && STUDIO_TABS.includes(tab)) setStudioTab(tab, true);
+  });
 });
 for (const tab of STUDIO_TABS) {
   tabButtons[tab].addEventListener('click', () => setStudioTab(tab));

@@ -148,24 +148,23 @@ They are **concept resolution and stay locked**: `PREMIUM_SCENES` carries
 nothing in the editor can select them. See `public/scenes/premium/README.md` for
 provenance and the production-render checklist.
 
-## Automation tab (Coming Soon)
+## Automation tab (preset library)
 
-`src/features/automation/` holds the preset foundation for the planned batch
-workflow, not a second editor. `preset-types.ts` defines versioned Photo, Scene,
-Social export and composite Automation presets; `preset-schema.ts` validates and
-normalises every stored value; `preset-store.ts` is a localStorage-backed CRUD
-store under `remove-bg:automation-presets`; `automation-limits.ts` owns the Free
-5 / VIP 50 batch caps, `checkBatchSize`, `AUTOMATION_MAX_CONCURRENCY = 1` and
+`src/features/automation/` holds the preset foundation for the batch workflow, not
+a second editor. `preset-types.ts` defines versioned Photo, Scene, Social export
+and composite Automation presets; `preset-schema.ts` validates and normalises
+every stored value; `preset-store.ts` is a localStorage-backed CRUD store under
+`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 / VIP 50
+batch caps, `checkBatchSize`, `AUTOMATION_MAX_CONCURRENCY = 1` and
 `AUTOMATION_RELEASE_ENABLED = false`. Presets store settings only — never source
 photos, masks, blobs or object URLs; a custom scene background is session-only.
 
-The tab is `#tabAutomation`/`#panelAutomation` and is listed in
-`PREVIEW_ONLY_TABS`, so it is navigable but inert, with a "Soon" badge and a
-disabled start button. `automation-panel.ts` renders the planned pipeline and
-reads the preset library; it never runs inference. Do not remove `automation`
-from `PREVIEW_ONLY_TABS` or flip `AUTOMATION_RELEASE_ENABLED` until the pipeline,
-real VIP entitlement and exports work end-to-end. The architecture audit and
-next milestones are in `docs/automation-architecture.md`.
+The tab is `#tabAutomation`/`#panelAutomation` and is live: it shows the pipeline,
+the saved preset library and the batch limits. Batch execution is still disabled
+(`automationStartBtn`), and `AUTOMATION_RELEASE_ENABLED` stays `false` until the
+runner, real VIP entitlement and exports work end-to-end. Do not flip the release
+flag to fake VIP access. The architecture audit and next milestones are in
+`docs/automation-architecture.md`.
 
 ## Crop & resize (Photo result)
 

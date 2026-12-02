@@ -126,19 +126,17 @@ describe('reduceStudio step transitions', () => {
     expect(tabContentLocked(preview, 'scene')).toBe(false);
   });
 
-  it('every editor tab except Automation is live and unlocked', () => {
+  it('every editor tab is live and unlocked', () => {
     for (const tab of STUDIO_TABS) {
-      const locked = tab === 'automation';
-      expect(tabPreviewOnly(tab)).toBe(locked);
-      expect(tabContentLocked(initialStudioView(), tab)).toBe(locked);
+      expect(tabPreviewOnly(tab)).toBe(false);
+      expect(tabContentLocked(initialStudioView(), tab)).toBe(false);
       expect(tabEnabled(initialStudioView(), tab)).toBe(true);
     }
   });
 
-  it('Automation stays a navigable Coming Soon preview', () => {
-    expect(tabPreviewOnly('automation')).toBe(true);
-    expect(tabContentLocked(initialStudioView(), 'automation')).toBe(true);
-    // Locked content is still reachable so the planned workflow is visible.
+  it('Automation is a live preset library tab', () => {
+    expect(tabPreviewOnly('automation')).toBe(false);
+    expect(tabContentLocked(initialStudioView(), 'automation')).toBe(false);
     expect(tabEnabled(initialStudioView(), 'automation')).toBe(true);
   });
 

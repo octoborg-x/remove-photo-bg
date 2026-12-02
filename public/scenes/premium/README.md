@@ -33,7 +33,7 @@ until each scene is re-rendered at production resolution, placement and shadow
 settings are tuned per scene, provenance/licence review is recorded, and the VIP
 entitlement, selection and export path is implemented and tested end-to-end.
 
-The landing page shows the concepts as a non-interactive preview only. Nothing
+The landing page does not show the concepts. Nothing
 here is selectable or purchasable, and there is no checkout flow.
 
 ## Production requirements

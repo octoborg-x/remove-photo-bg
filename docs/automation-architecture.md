@@ -5,8 +5,9 @@ Scene, Bulk or Social editors. This note maps the reusable entry points that the
 pipeline will call, and the gaps that need a small refactor before the first real
 run.
 
-Status: **Coming Soon**. `automation` is listed in `PREVIEW_ONLY_TABS`, so the
-tab is navigable but its panel is inert. `AUTOMATION_RELEASE_ENABLED` in
+Status: **Preset library available; batch runner not enabled.** The Automation
+tab is live and shows the pipeline, saved presets and batch limits. The start
+button is disabled and `AUTOMATION_RELEASE_ENABLED` in
 `src/features/automation/automation-limits.ts` is `false`; do not enable it to
 fake VIP access.
 
@@ -84,7 +85,7 @@ not the Bulk DOM state.
   fallback. Key: `remove-bg:automation-presets`.
 - `automation-limits.ts` — Free 5 / VIP 50 batch caps, `checkBatchSize`, the
   release flag and `AUTOMATION_MAX_CONCURRENCY = 1`.
-- `automation-panel.ts` — the locked Coming Soon preview.
+- `automation-panel.ts` — the live preset library and batch-limit panel.
 
 Presets never store source photos, masks, blobs or object URLs. A custom scene
 background is stored as a name plus a session marker and is reported as
@@ -99,5 +100,5 @@ session-only after a reload.
 3. Build the bounded batch runner (`AUTOMATION_MAX_CONCURRENCY`), per-image
    status, retry and cancellation.
 4. Add the preview/summary step and ZIP download grouped by Social preset.
-5. Implement real VIP entitlement, then remove `automation` from
-   `PREVIEW_ONLY_TABS` and flip `AUTOMATION_RELEASE_ENABLED`.
+5. Implement real VIP entitlement and the batch runner, then flip
+   `AUTOMATION_RELEASE_ENABLED`.

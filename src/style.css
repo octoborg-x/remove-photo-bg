@@ -640,7 +640,7 @@
     }
   }
 
-  /* ——— Free/VIP offer, premium preview and automation teaser ——— */
+  /* ——— Free/VIP offer and automation teaser ——— */
   .planGrid {
     display: grid;
     grid-template-columns: 1fr;
@@ -697,8 +697,7 @@
     color: var(--color-slate-900);
     line-height: 1;
   }
-  .planBadge,
-  .premiumStatus {
+  .planBadge {
     display: inline-flex;
     align-items: center;
     height: 1.6rem;
@@ -713,6 +712,22 @@
     color: var(--color-amber-900);
     background: var(--color-amber-100);
     border: 1px solid color-mix(in oklab, var(--color-amber-800) 25%, transparent);
+  }
+  .planReady {
+    display: inline-flex;
+    align-items: center;
+    height: 1.6rem;
+    padding: 0 0.65rem;
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--color-emerald-600);
+    background: var(--color-emerald-100);
+    border: 1px solid color-mix(in oklab, var(--color-emerald-600) 25%, transparent);
   }
   .planDescription {
     margin: 0;
@@ -805,74 +820,20 @@
     color: var(--color-amber-900);
     background: var(--color-amber-100);
   }
-  .premiumGrid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.9rem;
-    max-width: 72rem;
-    margin-inline: auto;
-  }
-  @media (min-width: 640px) {
-    .premiumGrid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-  }
-  .premiumCard {
-    margin: 0;
-    overflow: hidden;
-    background: var(--color-white);
-    border: 1px solid color-mix(in oklab, var(--color-slate-200) 85%, transparent);
-    border-radius: 0.9rem;
-  }
-  .premiumThumb {
-    position: relative;
-    aspect-ratio: 3 / 4;
-    background: var(--color-slate-100);
-  }
-  .premiumThumb img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-  .premiumSoon {
-    position: absolute;
-    top: 0.5rem;
-    left: 0.5rem;
-    padding: 0.15rem 0.45rem;
+  .planReadyInline {
+    display: inline-block;
+    margin-left: 0.25rem;
+    padding: 0.05rem 0.4rem;
     border-radius: 999px;
     font-family: var(--font-mono);
-    font-size: 0.56rem;
+    font-size: 0.6rem;
     font-weight: 700;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #ffffff;
-    background: rgb(9 9 11 / 0.72);
-    backdrop-filter: blur(4px);
-  }
-  .premiumCaption {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-    padding: 0.6rem 0.7rem 0.7rem;
-  }
-  .premiumName {
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: var(--color-slate-900);
-  }
-  .premiumCollection {
-    font-size: 0.66rem;
-    line-height: 1.3;
-    color: var(--color-slate-500);
-  }
-  .premiumProvenance {
-    max-width: 56rem;
-    margin: 1.35rem auto 0;
-    font-size: 0.72rem;
-    line-height: 1.6;
-    text-align: center;
-    color: var(--color-slate-500);
+    vertical-align: 0.08em;
+    white-space: nowrap;
+    color: var(--color-emerald-600);
+    background: var(--color-emerald-100);
   }
   .automationTeaser {
     display: flex;
@@ -6949,7 +6910,7 @@ button {
   }
 }
 
-  /* ——— Automation tab (Coming Soon preview) ——— */
+  /* ——— Automation tab (preset library) ——— */
   .editorTabBadge {
     display: inline-flex;
     align-items: center;
@@ -6990,8 +6951,8 @@ button {
   .automationBadge {
     padding: 0.1rem 0.45rem;
     border-radius: 9999px;
-    background: #fef3c7;
-    color: #92400e;
+    background: var(--color-emerald-100);
+    color: var(--color-emerald-600);
     font-size: 0.55rem;
     font-weight: 800;
     letter-spacing: 0.05em;

@@ -220,7 +220,7 @@ including Ramadan, Eid and national-celebration artwork grouped under Seasonal.
 The individual WebPs live in `public/scenes/premium/` with thumbnails in
 `public/scenes/thumbnails/premium-*.webp`. Every entry has
 `status: 'coming-soon'`, is kept out of `FREE_SCENES`, and is not wired into
-selection. The landing page shows them as a non-interactive preview. Nothing is
-purchasable and there is no checkout flow; the collections stay Coming Soon
-until production artwork, placement tuning, entitlement checks and exports are
-complete.
+selection. The landing page does not show them; they remain a locked Studio
+preview. Nothing is purchasable and there is no checkout flow; the collections
+stay Coming Soon until production artwork, placement tuning, entitlement checks
+and exports are complete.

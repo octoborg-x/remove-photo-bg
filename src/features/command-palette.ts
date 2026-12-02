@@ -5,7 +5,7 @@
 export type CommandCategory = 'Studio' | 'Samples' | 'Navigation' | 'Appearance';
 
 export type CommandAction =
-  | { type: 'open-studio'; tab?: 'step' | 'bulk' }
+  | { type: 'open-studio'; tab?: 'step' | 'bulk' | 'automation' }
   | { type: 'load-sample'; url: string; filename: string }
   | { type: 'scroll-to'; selector: string }
   | { type: 'set-theme'; mode: 'light' | 'dark' | 'system' };
@@ -108,20 +108,12 @@ export const COMMAND_ITEMS: readonly CommandItem[] = [
     action: { type: 'scroll-to', selector: '#plans' },
   },
   {
-    id: 'nav-premium',
-    label: 'Preview Premium Backgrounds',
-    description: 'Browse the coming-soon premium scene concepts',
-    category: 'Navigation',
-    keywords: ['premium', 'backgrounds', 'scenes', 'luxury', 'seasonal', 'coming', 'soon'],
-    action: { type: 'scroll-to', selector: '#premium' },
-  },
-  {
     id: 'nav-automation',
-    label: 'Preview Automation',
-    description: 'Reusable Editor Presets for a whole product batch, coming soon',
+    label: 'Open Automation',
+    description: 'Review reusable presets and batch limits for a product batch',
     category: 'Navigation',
-    keywords: ['automation', 'presets', 'batch', 'coming', 'soon'],
-    action: { type: 'scroll-to', selector: '#automation' },
+    keywords: ['automation', 'presets', 'batch', 'workflow', 'vip'],
+    action: { type: 'open-studio', tab: 'automation' },
   },
   {
     id: 'nav-support',

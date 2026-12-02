@@ -5,6 +5,7 @@ import {
   estimateInferenceMs,
   overallPercent,
   phaseExpectedMs,
+  phaseTerm,
   timeFraction,
   type ProcPhase,
 } from './processing-progress';
@@ -93,5 +94,14 @@ describe('phaseExpectedMs', () => {
     expect(phaseExpectedMs('inference', 4321)).toBe(4321);
     expect(phaseExpectedMs('prepare', 4321)).toBeGreaterThan(0);
     expect(phaseExpectedMs('finalize', 4321)).toBeGreaterThan(0);
+  });
+});
+
+describe('phaseTerm', () => {
+  it('names the work shown beside the global percentage', () => {
+    expect(phaseTerm('download')).toBe('Download model');
+    expect(phaseTerm('prepare')).toBe('Build inference files');
+    expect(phaseTerm('inference')).toBe('Remove background');
+    expect(phaseTerm('finalize')).toBe('Remove background');
   });
 });

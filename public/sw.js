@@ -31,6 +31,22 @@
 const CACHE_VERSION = 'v8';
 const CACHE_NAME = `remove-bg-assets-${CACHE_VERSION}`;
 const MODEL_BUCKET_PREFIX = 'remove-bg-model-';
+const SHELL_CACHE_PREFIX = 'remove-bg-shell-';
+const SHELL_CACHE_DEFAULT = `${SHELL_CACHE_PREFIX}default`;
+const PRECACHE_MANIFEST_URL = '/precache-manifest.json';
+
+// The app shell is small and changes per deploy, so its cache is keyed by the
+// build id from the generated manifest. WASM keeps using the existing
+// CACHE_VERSION bucket and models keep their per-sha buckets, so this list only
+// covers public scripts the bundler does not hash.
+const CORE_RUNTIME_URLS = [
+  '/inference-worker.js',
+  '/bg-parallel-worker.js',
+  '/compositor-worker.js',
+  '/theme-init.js',
+  '/no-dev-server.js',
+];
+let shellCacheName = SHELL_CACHE_DEFAULT;
 
 // leaf name (e.g. 'model_512_int8_fp16.onnx') -> { id, sha256, file } read from
 // /models-manifest.json (the generated source of truth; see
@@ -133,10 +149,49 @@ async function fetchAsset(request, relativePath) {
   return fetch(target, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
 }
 
+// Resolves an app-relative path against the worker's own scope, so a sub-path
+// deployment caches the right URLs.
+function scopedUrl(path) {
+  return new URL(String(path).replace(/^\//, ''), self.registration.scope).toString();
+}
+
+async function precacheShell() {
+  let manifest = null;
+  try {
+    const res = await fetch(PRECACHE_MANIFEST_URL, { cache: 'no-store' });
+    if (res.ok) manifest = await res.json();
+  } catch {
+    // Dev server (no build manifest) or a transient failure: fall back to the
+    // lazy runtime caches below, never fail the install.
+  }
+  if (!manifest || !Array.isArray(manifest.urls)) return;
+  const buildTag = String(manifest.buildId || 'v1').replace(/[^a-zA-Z0-9_-]/g, '');
+  shellCacheName = SHELL_CACHE_PREFIX + buildTag;
+  const cache = await caches.open(shellCacheName);
+  const urls = new Set([...CORE_RUNTIME_URLS, ...manifest.urls]);
+  await Promise.all(
+    [...urls].map(async (path) => {
+      const url = scopedUrl(path);
+      try {
+        const existing = await cache.match(url, { ignoreVary: true });
+        if (existing) return;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok || res.status !== 200) return;
+        // The manifest's documents are meant to be HTML; anything else that
+        // answers with the SPA shell is a missing file, not a cacheable asset.
+        const wantsDocument = path === '/' || path.endsWith('index.html');
+        if (!wantsDocument && isFallbackPage(res)) return;
+        await cache.put(url, normalizeForStore(res, false));
+      } catch {
+        // One missing asset must not abort the whole precache.
+      }
+    }),
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(loadModelManifest());
-  // Take over as soon as possible; there is no stale app shell to protect
-  // because only model/WASM artifacts are cached.
+  event.waitUntil(precacheShell());
   self.skipWaiting();
 });
 
@@ -162,6 +217,11 @@ self.addEventListener('activate', (event) => {
       const stale = names.filter((name) => {
         if (name === CACHE_NAME) return false;
         if (name.startsWith(MODEL_BUCKET_PREFIX)) return manifestLoaded && !isKnownModelBucket(name, current);
+        if (name.startsWith(SHELL_CACHE_PREFIX)) {
+          // Keep the shell only when this install found a manifest; a transient
+          // manifest miss must not throw away the app shell.
+          return shellCacheName !== SHELL_CACHE_DEFAULT && name !== shellCacheName;
+        }
         return name.startsWith('remove-bg-assets-');
       });
       await Promise.all(stale.map((name) => caches.delete(name)));
@@ -170,11 +230,45 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// App shell paths (document, hashed bundles, worker script). Served cache-first
+// from the build-keyed shell cache, which is populated on install in production
+// and stays empty in dev so HMR is never served stale.
+function isShellRequest(url) {
+  const scope = new URL(self.registration.scope).pathname;
+  const pathname = new URL(url).pathname;
+  if (!pathname.startsWith(scope)) return false;
+  const relative = pathname.slice(scope.length);
+  return (
+    relative === '' ||
+    relative === 'index.html' ||
+    relative === 'inference-worker.js' ||
+    relative === 'bg-parallel-worker.js' ||
+    relative === 'compositor-worker.js' ||
+    relative === 'theme-init.js' ||
+    relative === 'no-dev-server.js' ||
+    relative.startsWith('assets/')
+  );
+}
+
+async function serveShell(request) {
+  const cache = await caches.open(shellCacheName);
+  const cached = await cache.match(request, { ignoreVary: true });
+  return cached || fetch(request);
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const relativePath = persistentRelativePath(request.url);
-  if (!relativePath) return;
+  if (!relativePath) {
+    // Only take over the shell when a build manifest populated its cache. In
+    // dev there is no manifest, so requests stay page-level (request
+    // interception and HMR keep working normally).
+    if (shellCacheName !== SHELL_CACHE_DEFAULT && isShellRequest(request.url)) {
+      event.respondWith(serveShell(request));
+    }
+    return;
+  }
 
   const isModel = relativePath.startsWith('models/');
   const cacheName = isModel ? modelBucketName(relativePath) : CACHE_NAME;

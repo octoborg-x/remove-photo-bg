@@ -1592,6 +1592,30 @@ try {
       `light ${procContrast.light.toFixed(2)} dark ${procContrast.dark.toFixed(2)}`,
     );
 
+    // The pill is the text alone: no spark, no pulsing dot, just the sweep.
+    const procPill = await page.evaluate(() => {
+      const pill = document.querySelector('.procStatus');
+      const text = pill?.querySelector('.procStatusText');
+      if (!pill || !text) return null;
+      const cs = getComputedStyle(text);
+      return {
+        icons: pill.querySelectorAll('svg, img, .procStatusDot, .procSpark').length,
+        children: pill.children.length,
+        animation: cs.animationName,
+        clip: cs.backgroundClip || cs.webkitBackgroundClip,
+        runs: text.getAnimations().every((a) => a.playState !== 'paused'),
+      };
+    });
+    record(
+      'the processing pill is text only and sweeps a light through the words',
+      procPill?.icons === 0 &&
+        procPill?.children === 1 &&
+        procPill?.animation === 'procTextSheen' &&
+        procPill?.clip === 'text' &&
+        procPill?.runs === true,
+      `icons ${procPill?.icons} children ${procPill?.children} anim ${procPill?.animation} clip ${procPill?.clip}`,
+    );
+
 
     // Console show/hide + drag-resize: the toggle button and the in-card close
     // both hide it; the resize handle grows it to the 50% cap and returns to the

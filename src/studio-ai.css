@@ -328,13 +328,6 @@
     animation: aiAuraPulse 3.2s ease-in-out infinite;
   }
 
-  #studio .procSpark {
-    width: 1rem;
-    height: 1rem;
-    flex: none;
-    animation: aiSparkTwinkle 1.9s ease-in-out infinite;
-  }
-
   /* ——— Refinement: the same sweep over the usable preview ——— */
   #studio #outputFrame.is-refining::after {
     content: '';
@@ -458,17 +451,6 @@
     }
   }
 
-  @keyframes aiSparkTwinkle {
-    0%,
-    100% {
-      transform: scale(0.86);
-      opacity: 0.7;
-    }
-    50% {
-      transform: scale(1.08);
-      opacity: 1;
-    }
-  }
 
   @keyframes aiStudioEnter {
     from {
@@ -482,7 +464,6 @@
   @media (prefers-reduced-motion: reduce) {
     #studio .procShimmer,
     #studio .procAura,
-    #studio .procSpark,
     #studio #outputFrame.is-refining::after,
     #studio.is-open .studioTopBar,
     #studio.is-open .studioCard {

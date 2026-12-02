@@ -3165,7 +3165,6 @@
   .procStatus {
     display: inline-flex;
     align-items: center;
-    gap: 0.65rem;
     padding: 0.7rem 1.25rem;
     border-radius: 9999px;
     background: rgb(15 23 42 / 0.66);
@@ -3185,30 +3184,21 @@
     color: #e2e8f0;
     background-image: linear-gradient(
       100deg,
-      #e2e8f0 0%,
-      #e2e8f0 28%,
-      #bae6fd 38%,
-      #7dd3fc 46%,
-      #a5b4fc 51%,
-      #c4b5fd 57%,
-      #e2e8f0 68%,
-      #e2e8f0 100%
+      #dbe4f0 0%,
+      #dbe4f0 26%,
+      #eaf4ff 36%,
+      #ffffff 45%,
+      #dbeafe 52%,
+      #c7d2fe 58%,
+      #dbe4f0 68%,
+      #dbe4f0 100%
     );
     background-size: 200% 100%;
     background-position: 140% 0;
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: procTextSheen 3.6s ease-in-out infinite;
-  }
-  .procStatusDot {
-    position: relative;
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 9999px;
-    background: #22d3ee;
-    box-shadow: 0 0 0 0 rgb(34 211 238 / 0.6);
-    animation: procDotPing 1.4s ease-out infinite;
+    animation: procTextSheen 3.2s ease-in-out infinite;
   }
   .procProgress {
     position: absolute;
@@ -3990,10 +3980,6 @@
   0%, 100% { opacity: 0.75; transform: translate(-50%, -50%) scale(1); }
   50% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
 }
-@keyframes procDotPing {
-  0% { box-shadow: 0 0 0 0 rgb(34 211 238 / 0.6); }
-  100% { box-shadow: 0 0 0 7px rgb(34 211 238 / 0); }
-}
 
 @media (prefers-reduced-motion: reduce) {
   html.ui-ready .brandStack > * {
@@ -4009,7 +3995,6 @@
   }
   .procGlow,
   .procStatusText,
-  .procStatusDot,
   .heroTaglineTrack,
   .studioSplashTitle,
   .studioSplashSpinner {

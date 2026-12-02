@@ -253,7 +253,13 @@ function isShellRequest(url) {
 async function serveShell(request) {
   const cache = await caches.open(shellCacheName);
   const cached = await cache.match(request, { ignoreVary: true });
-  return cached || fetch(request);
+  if (cached) return cached;
+  // A sub-path deployment may canonicalise `/` and `/index.html` differently.
+  if (request.mode === 'navigate') {
+    const fallback = await cache.match(scopedUrl('index.html'), { ignoreVary: true });
+    if (fallback) return fallback;
+  }
+  return fetch(request);
 }
 
 self.addEventListener('fetch', (event) => {

@@ -112,8 +112,8 @@ Recommended filenames and mapping:
 
 **Asset implementation requirements**
 - Commit each actual image file to `public/scenes/premium/`; do not commit a contact sheet as though it were eight independent scene files.
-- The files must be individual, clean backgrounds suitable for compositing product cut-outs, with no text, logos, watermarks or people.
-- The generated collage is a visual concept/prototype, not a substitute for final high-resolution artwork. Re-render or upscale/recompose each scene individually before production if quality is insufficient.
+- The files must be individual, clean backgrounds suitable for compositing product cut-outs, with no text, logos, watermarks or people. Eight individual WebP concept files have been generated and packaged as `smartcut-premium-scene-concepts.zip` for manual handoff; that archive is not committed to this repository. Add the extracted files to this directory before wiring the catalogue.
+- The generated scenes were cropped from an eight-panel concept sheet into eight individual WebP concept backgrounds. They are early visual concepts, not final production artwork. Review composition and resolution, then re-render each scene individually at production resolution before enabling VIP access.
 - Generate matching thumbnails in `public/scenes/thumbnails/` or the existing premium thumbnail convention.
 - Add explicit licence/provenance metadata. AI-generated artwork still needs a documented internal provenance record; do not claim third-party commercial rights without review.
 - Tune placement, crop, shadow and backdrop settings for each scene. A generic placement may not suit every background.

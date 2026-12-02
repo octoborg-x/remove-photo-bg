@@ -100,9 +100,9 @@ describe('reduceStudio step transitions', () => {
     expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social']);
   });
 
-  it('the console and engine controls belong to the step tab only', () => {
+  it('the console and engine controls belong to the inference editors', () => {
     expect(tabHasEngineControls('step')).toBe(true);
-    expect(tabHasEngineControls('bulk')).toBe(false);
+    expect(tabHasEngineControls('bulk')).toBe(true);
     expect(tabHasEngineControls('scene')).toBe(false);
     expect(tabHasEngineControls('library')).toBe(false);
     expect(tabHasEngineControls('social')).toBe(false);
@@ -114,30 +114,23 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(running, 'library')).toBe(true);
   });
 
-  it('the scene tab is navigable before a cut-out but its content is locked', () => {
+  it('the scene tab is live and only asks for a photo while there is no result', () => {
     expect(tabEnabled(initialStudioView(), 'scene')).toBe(true);
-    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(true);
+    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(false);
     const withResult = run([{ type: 'run-start' }, { type: 'result' }]);
     expect(tabEnabled(withResult, 'scene')).toBe(true);
     expect(tabContentLocked(withResult, 'scene')).toBe(false);
-    // A Stage-1 preview is already usable by the compositor.
     const preview = run([{ type: 'run-start' }, { type: 'preview' }]);
     expect(tabEnabled(preview, 'scene')).toBe(true);
     expect(tabContentLocked(preview, 'scene')).toBe(false);
-    // Selecting a new photo drops the result and locks the scene workspace.
-    const cleared = reduceStudio(withResult, { type: 'select-image' });
-    expect(tabContentLocked(cleared, 'scene')).toBe(true);
   });
 
-  it('the Library and Social tabs are navigable previews with inert content', () => {
-    for (const tab of ['library', 'social'] as const) {
-      expect(tabPreviewOnly(tab)).toBe(true);
+  it('every studio tab is live and unlocked', () => {
+    for (const tab of STUDIO_TABS) {
+      expect(tabPreviewOnly(tab)).toBe(false);
+      expect(tabContentLocked(initialStudioView(), tab)).toBe(false);
       expect(tabEnabled(initialStudioView(), tab)).toBe(true);
-      expect(tabContentLocked(initialStudioView(), tab)).toBe(true);
     }
-    expect(tabPreviewOnly('scene')).toBe(false);
-    expect(tabContentLocked(initialStudioView(), 'step')).toBe(false);
-    expect(tabContentLocked(initialStudioView(), 'bulk')).toBe(false);
   });
 
   it('a late result does not yank the user off the Bulk tab', () => {

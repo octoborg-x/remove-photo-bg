@@ -27,6 +27,24 @@ export default defineConfig(({ mode }) => {
         return html.replaceAll('__BUILD_ID__', BUILD_ID);
       },
     },
+    {
+      // Emits the service worker's precache list. Only production builds have a
+      // hashed bundle set worth pinning; the dev server keeps the SW's shell
+      // cache empty so HMR is never served stale.
+      name: 'emit-precache-manifest',
+      apply: 'build',
+      generateBundle(_options, bundle) {
+        const files = Object.keys(bundle).filter((file) =>
+          /\.(?:js|css|html|woff2?)$/.test(file),
+        );
+        const urls = [...new Set(['/', '/index.html', '/inference-worker.js', ...files.map((file) => `/${file}`)])];
+        this.emitFile({
+          type: 'asset',
+          fileName: 'precache-manifest.json',
+          source: JSON.stringify({ buildId: BUILD_ID, urls }, null, 2),
+        });
+      },
+    },
   ],
   worker: {
     format: 'es',

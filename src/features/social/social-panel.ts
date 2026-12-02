@@ -1,8 +1,5 @@
 // Social export panel: pick a source cut-out, a platform and a set of sizes,
-// then download the chosen renders as one ZIP. The panel is currently shown as
-// a preview-only tab, so the studio marks the whole panel `inert`; the wiring
-// here is complete so shipping it only requires removing it from
-// `PREVIEW_ONLY_TABS`.
+// then download the chosen renders as one ZIP.
 
 import { createZipBlob, dataUrlToBytes } from '../background-removal/zip';
 import {
@@ -47,11 +44,6 @@ function template(): string {
   ).join('');
   return `
     <div class="socialPanelInner">
-      <div class="socialSoonBar" role="note">
-        <span class="socialSoonBadge">Coming soon</span>
-        <p>Preview of the social media exporter. The controls unlock when this tab ships.</p>
-      </div>
-
       <section class="socialSection" aria-labelledby="socialSourceHeading">
         <h4 id="socialSourceHeading" class="socialSectionTitle">1. Photo or scene <span class="socialRequired">Required</span></h4>
         <div id="socialSource" class="socialSourceCard" data-ready="false">

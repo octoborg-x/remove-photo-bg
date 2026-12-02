@@ -29,6 +29,38 @@ and the CSP stays `connect-src 'self'`. See `docs/analytics-architecture.md`,
 uploads everywhere except the text-only analytics module, which is separately
 asserted to contain no image code.
 
+## Durable workspace (IndexedDB)
+
+`src/storage/workspace-db.ts` persists the last few photo projects locally so a
+reload or a mobile renderer kill can show the existing result without a second
+inference. `saveWorkspaceItem` writes a metadata record (name, dimensions,
+model/provider, timing, mask settings, WebP thumbnail) plus a separate artifacts
+record (downscaled source blob, quantized 8-bit raw mask, input size). The mask is
+kept at the model's input resolution (512² ≈ 262 KB) and upscaled with bilinear
+smoothing on restore, so a retouch starts from the same cut-out. `listProjects`
+is newest-first, and `pruneOldProjects` drops the oldest artifacts beyond
+`MAX_STORED_PROJECTS` (30) or `MAX_STORED_BYTES` (100 MB), always keeping the
+newest project. Nothing leaves the browser. Crop, resize and retouch store the
+finished PNG as `resultBlob` (with an empty mask) so restore is exact; a tiled
+run stores its already-adjusted full-resolution mask and restore skips mask
+recovery for it.
+
+`src/storage/quota.ts` is best-effort only: `ensurePersistentStorage()` asks for
+`navigator.storage.persist()` and never blocks on failure. `main.ts` persists the
+source when a photo is added, then result/mask after each final (including crop,
+resize and retouch), through a serialized `projectWriteQueue`. Writes are gated
+by `navigator.webdriver` (Puppeteer stays deterministic); append `?persist=1` to
+opt in under automation. `restorePersistedProject()` runs after the model wiring
+and uses `finishResult()` with the stored canvas, so the restore path reuses the
+normal result/library UI but skips success analytics.
+
+The service worker (`public/sw.js`) precaches the app shell from the
+build-generated `/precache-manifest.json` into a build-keyed
+`remove-bg-shell-*` cache; in dev there is no manifest, the shell cache stays
+empty, and shell requests are never intercepted, so HMR and page-level request
+interception keep working. Models keep their own per-sha buckets; WASM stays in
+the `CACHE_VERSION` bucket instead of being duplicated in the shell cache.
+
 ## Smart Scenes (static product backgrounds)
 
 `src/features/scenes/` composites the existing cut-out onto static WebP
@@ -41,15 +73,51 @@ is `scene-compositor-worker.ts` (hyphen, not `.worker.ts` — the
 `single-inference-worker` guard forbids a second `*.worker.ts`). Backgrounds are
 `public/scenes/free/<id>.webp` (1600 × 1200) with 480 × 360 thumbnails; see
 `docs/scenes-assets.md` and `docs/smart-scenes.md`. The tab is
-`#tabScene`/`#panelScene`, enabled only when a result exists; `reduceStudio` no
-longer forces `tab: 'step'` on `preview`/`result` so a late refinement cannot
-yank the user out of Scenes. The Scene tab owns a two-column workspace: the
-composite stage on the left and the scene library beside it (a bottom sheet on
-phones), so the library never covers the product. `#sceneButton` in the Photo
-actions only opens the tab; `#sceneClear` returns to Photo. The `.sceneLoading`
-and `.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
+`#tabScene`/`#panelScene`, and it is **live**: `PREVIEW_ONLY_TABS` is empty, so
+the panel is interactive and its title carries no badge. Before the first
+cut-out exists the panel shows the lock note ("Process a photo first"), and the
+scene tools unlock with a result. There is no Scene action in the Photo result
+bar. Adding `scene` back to `PREVIEW_ONLY_TABS` turns the preview lock back on.
+The Scene
+tab owns a workspace: the composite stage on the left and the scene library
+beside it. On phones both sidebars are in-flow bottom panels under the product
+frame (the workspace is a flex column, the frame keeps at least 10.5rem), so the
+photo stays visible while a panel is open; only the panel items scroll. The
+gallery is a horizontal strip of exactly two rows. The
+adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
+tool sidebar docked right by default; its dock buttons move it left/right/bottom.
+On left/right docks the panels cap at 32vw each, so opening both on a narrow
+desktop cannot collapse the product frame. The library has its own dock buttons
+(`data-scene-library-dock`) and the same three edges, applied to
+`#sceneWorkspace[data-library-dock]`; the two panels only close each other when
+they share an edge (or always on a phone), so the library can stay open beside
+the tool sidebar. `#sceneLibraryBtn` brings the gallery back. Download is its own
+tool, not a library footer: `#sceneExportBtn` (a download icon in
+`.sceneActionsBar`) opens `#sceneMenuExport` in the same `#sceneInspector`
+sidebar as adjust/shadow/background/effects. Format, size and the download button
+live only in that panel; there is no `#sceneExport` footer and no export popover.
+Both sidebars are resizable from the edge facing the product
+(`#sceneInspectorResize`, `#sceneDrawerResize`) through one shared
+`wireScenePanelResize` in `main.ts`. They are two views of **one sidebar frame**:
+both read and write the same `--scene-side-size`/`--scene-side-height` (persisted
+as `remove-bg:scene-sidebar`, `{inspectorDock, libraryDock, size, height}`; the
+legacy `remove-bg:scene-inspector` / `remove-bg:scene-library-dock` values are
+still migrated), so swapping the library for a tool never resizes — and never
+re-renders — the product stage. A null size keeps the CSS defaults (18rem wide,
+40% tall), so the panel box is fixed by the dock and the viewport — never by the
+open tool's content or by whether the gallery images have loaded; switching
+tools only scrolls `.sceneInspectorBody`. Dragging either panel stores the size
+and the other reuses it, so the height no longer jumps when returning to Scenes. The studio shell is flush and square-cornered: the
+`.studioBody` has no gutter, `.studioTabBody` carries one small 0.5rem inset
+around the panel, and a studio-scoped `border-radius: 0` squares every surface
+(spinners exempt).
+The sidebar and the synchronous drag renderer are wired and
+interactive.
+`reduceStudio` no longer forces `tab: 'step'` on `preview`/`result` so a late
+refinement cannot yank the user out of Scenes. The `.sceneLoading` and
+`.sceneEmpty` labels are `pointer-events: none`, so a drag survives a
 compositing round-trip. Browser coverage lives in Scenario 1b of
-`scripts/run-browser-tests.mjs` (160 checks).
+`scripts/run-browser-tests.mjs`.
 
 Photography effects extend that same pipeline, never a second editor:
 `src/features/scenes/effects/` holds the typed state/presets/reducers
@@ -73,11 +141,17 @@ physically accurate relighting / depth-aware blur.
 `src/features/background-removal/image-editor-dialog.ts`. Crop is manual (drag a
 rect on the photo, drag the box to move, eight handles to resize) and numeric
 (X/Y/width/height inputs); resize offers width/height inputs, an aspect lock, a
-scale slider and a corner drag. Geometry lives in `image-edit.ts` (clamped to
-`MIN_CROP_SIDE`, max side 8192) and is unit-tested. Resize shows the downscaled
-result live in the dialog (`transform: scale()` about the image centre; upscale is
-capped at 100%) and a second corner drag continues from the current percentage,
-not from 100%. Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`,
+scale slider and any of the four corner handles. Geometry lives in `image-edit.ts` (clamped to
+`MIN_CROP_SIDE`, max side 8192) and is unit-tested. The Photo result stage is a
+rounded container like the crop/resize stage, and the product inside it can be
+dragged (`productOffset`, `clampProductOffset`, `offsetCanvas`) with a "Drag to
+move" hint; double-click/click resets it. Resize shows the result live in the dialog
+(`transform: scale()` about the image centre; a target bigger than the stage grows
+past it and is clipped by the stage, and the frame overlay then hugs the visible
+box with its border and guides hidden — `data-clipped`) and a second corner drag
+continues from the current percentage, not from 100%. The
+stage is a checkerboard with a visible border and 3×3 guides. Applying an edit
+replaces `lastResultCanvas`/`lastPreviewCanvas`,
 recomputes `lastResultAlpha` from the canvas (`alphaBytesFromCanvas`),
 crops/resizes `lastResultImageData` for the compare "before", bumps
 `resultRevision` and writes the edited PNG back to the library entry;
@@ -97,6 +171,21 @@ from its stored blob. The grid supports a name filter, per-card selection,
 select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
 the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
 The library is never persisted across reloads.
+
+## Console & engine controls
+
+The terminal (`#consoleToggle`) and the engine-controls sidebar
+(`#sidebarToggle`) belong to the inference editors: `tabHasEngineControls` is
+true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
+disabled on Scene, Library and Social; on Photo and Bulk they toggle
+independently, and the console keeps streaming a bulk batch's log lines.
+
+## Photo result stage
+
+`#outputSection` carries no card styling of its own — no white background,
+border or padding. The result stage (`#outputFrame`/`#outputBox`) fills the
+Photo panel directly and the `.studioTabBody` 0.5rem inset is the only gap, so
+the Photo tab reads like the other tabs instead of nesting a second card.
 
 ## Retouch toolbar placement
 

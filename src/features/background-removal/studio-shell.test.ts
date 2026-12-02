@@ -10,6 +10,11 @@ const ROOT = resolve(__dirname, '..', '..', '..');
 const MAIN = readFileSync(resolve(ROOT, 'src/main.ts'), 'utf8');
 const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
+const SCENE_PANEL = readFileSync(resolve(ROOT, 'src/features/scenes/scene-panel.ts'), 'utf8');
+const IMAGE_EDIT_DIALOG = readFileSync(
+  resolve(ROOT, 'src/features/background-removal/image-editor-dialog.ts'),
+  'utf8',
+);
 
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
@@ -48,9 +53,9 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/newPhotoBtn\?\.addEventListener\('click', chooseFile\)/);
   });
 
-  it('shows the engine controls sidebar only on the step tab', () => {
-    // The top-bar toggle is enabled on the step editor and disabled on the
-    // Bulk tab, where the sidebar is forced closed.
+  it('shows the engine controls sidebar on the inference tabs', () => {
+    // The top-bar toggle is enabled on the Photo and Bulk editors and disabled
+    // on the queue tabs, where the sidebar is forced closed.
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
     expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
@@ -68,6 +73,17 @@ describe('studio shell wiring (main.ts + index.html)', () => {
       expect(scenePanel).toContain(`id="${id}"`);
     }
     expect(scenePanel).toMatch(/id="sceneAdjustBtn"[\s\S]*id="sceneShadowBtn"[\s\S]*id="sceneBgBtn"/);
+    // The tool panels live in a dockable, resizable sidebar, not floating menus.
+    expect(scenePanel).toContain('id="sceneInspector"');
+    expect(scenePanel).toContain('id="sceneInspectorResize"');
+    expect(scenePanel).toMatch(/data-scene-dock="left"[\s\S]*data-scene-dock="right"[\s\S]*data-scene-dock="bottom"/);
+    expect(MAIN).toMatch(/sceneWorkspaceEl\.dataset\.inspectorDock = pref\.inspectorDock/);
+    expect(MAIN).toMatch(/wireScenePanelResize\(\{\s*handle: sceneInspectorResizeEl/);
+    // Drag frames draw synchronously; they never raise the loading hint.
+    expect(SCENE_PANEL).toMatch(/function renderInteractiveFrame\(\)/);
+    expect(SCENE_PANEL).toMatch(/interactive: true/);
+    expect(CSS).toMatch(/\[data-inspector-dock='left'\]/);
+    expect(CSS).toMatch(/\[data-inspector-dock='bottom'\]/);
     // The stage was moved out of the Photo frame.
     const outputFrame = HTML.slice(HTML.indexOf('id="outputFrame"'), HTML.indexOf('id="panelBulk"'));
     expect(outputFrame).not.toContain('id="sceneStage"');
@@ -78,6 +94,64 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     // The loading hint is a label, never a hit target, so dragging survives a
     // compositing round-trip.
     expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
+  });
+
+  it('docks the scene library and gives download its own tool sidebar', () => {
+    expect(SCENE_PANEL).toMatch(
+      /data-scene-library-dock="left"[\s\S]*data-scene-library-dock="right"[\s\S]*data-scene-library-dock="bottom"/,
+    );
+    expect(MAIN).toMatch(/sceneWorkspaceEl\.dataset\.libraryDock = pref\.libraryDock/);
+    expect(MAIN).toMatch(/applySceneSidebarPref\(\)/);
+    expect(CSS).toMatch(/\[data-library-dock='left'\]/);
+    expect(CSS).toMatch(/\[data-library-dock='bottom'\]/);
+    // One panel per edge (and one per phone screen).
+    expect(MAIN).toMatch(/if \(getSceneLibraryDock\(\) === getSceneInspectorDock\(\) \|\| scenePhoneLayout\.matches\)/);
+    const scenePanel = HTML.slice(
+      HTML.indexOf('id="panelScene"'),
+      HTML.indexOf('id="retouchPanel"'),
+    );
+    expect(scenePanel).toMatch(/id="sceneDrawerResize"/);
+    expect(scenePanel).not.toContain('id="sceneExport"');
+    expect(scenePanel).not.toContain('sceneDrawerFoot');
+    // Download is its own tool: an icon in the scene actions opens a panel.
+    expect(scenePanel).toMatch(/id="sceneExportBtn"[\s\S]*aria-controls="sceneMenuExport"/);
+    expect(scenePanel).toMatch(/id="sceneMenuExport"\s+class="sceneMenu"/);
+    expect(MAIN).toMatch(/export: document\.getElementById\('sceneMenuExport'\)/);
+    expect(MAIN).toMatch(/export: 'Download scene'/);
+    expect(SCENE_PANEL).toMatch(/menus\.export\.innerHTML = exportTemplate\(\)/);
+    expect(SCENE_PANEL).toMatch(/id="sceneDownload"/);
+    expect(SCENE_PANEL).not.toMatch(/sceneExportToggle|sceneExportBody/);
+    // Both panels share one resizable sidebar frame with a 40% default height.
+    expect(MAIN).toMatch(/function wireScenePanelResize\(/);
+    expect(MAIN).toMatch(/wireScenePanelResize\(\{\s*handle: sceneDrawerResizeEl/);
+    expect(MAIN).toMatch(/wireScenePanelResize\(\{\s*handle: sceneInspectorResizeEl/);
+    expect(MAIN).toMatch(/--scene-side-size/);
+    expect(CSS).toMatch(/--scene-side-size/);
+    expect(CSS).toMatch(/--scene-side-height, 40%/);
+    expect(CSS).toMatch(/\.sceneInspector\s*\{[^}]*height:\s*min\(var\(--scene-side-height/s);
+    // On phones the panels stack under the frame instead of covering the photo.
+    expect(CSS).toMatch(/data-library-open='true'\]\[data-library-dock='bottom'\]/);
+    expect(CSS).toMatch(/\.scenePreviewCol\s*\{[^}]*min-height:\s*10\.5rem/s);
+    expect(CSS).toMatch(/\.sceneDrawer[\s\S]*position:\s*relative[\s\S]*height:\s*min\(var\(--scene-side-height/s);
+  });
+
+  it('insets every tab body and drops the Photo tab nested card', () => {
+    expect(CSS).toMatch(/\.studio-layer \.studioTabBody\s*\{[^}]*padding:\s*0\.5rem/s);
+    expect(HTML).toMatch(/id="outputSection" class="relative transition-all"/);
+    expect(HTML).not.toMatch(/id="outputSection"[^>]*bg-white/);
+  });
+
+  it('lets the resize preview exceed the stage and hides the frame overlay', () => {
+    expect(IMAGE_EDIT_DIALOG).toMatch(/const HANDLE_INSET = 6/);
+    expect(IMAGE_EDIT_DIALOG).toMatch(/Math\.max\(0\.01, Math\.min\(target\.width \/ sourceWidth/);
+    expect(IMAGE_EDIT_DIALOG).toMatch(/resizeFrame\.dataset\.clipped = String\(clipped\)/);
+    expect(CSS).toMatch(/\.imageEditResizeFrame\[data-clipped='true'\] \.imageEditGrid\s*\{\s*display:\s*none/);
+    expect(CSS).toMatch(/\.imageEditStage\s*\{[^}]*overflow:\s*hidden/s);
+  });
+
+  it('keeps the console prompt on the same baseline as its text', () => {
+    expect(CSS).toMatch(/\.consoleLine\s*\{[^}]*align-items:\s*baseline/s);
+    expect(CSS).toMatch(/\.consoleLinePrompt\s*\{[^}]*font-size:\s*0\.7rem/s);
   });
 
   it('offers manual and numeric crop and resize on the Photo result', () => {

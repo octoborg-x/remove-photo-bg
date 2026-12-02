@@ -40,12 +40,16 @@ export interface ImageEditorDialog {
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
+/** Keeps the clamped resize frame's corner handles inside the stage. */
+const HANDLE_INSET = 6;
+
 interface DragState {
   kind: 'new' | 'move' | 'resize' | 'scale';
   startX: number;
   startY: number;
   crop: CropRect;
   handle?: Handle;
+  corner?: 'nw' | 'ne' | 'se' | 'sw';
   imageWidth: number;
   imageHeight: number;
   baseWidth: number;
@@ -76,14 +80,20 @@ function template(): string {
         </button>
       </header>
       <div class="imageEditBody">
-        <div id="imageEditStage" class="imageEditStage">
+        <div id="imageEditStage" class="imageEditStage checkerboard-pattern">
           <div class="imageEditCanvasWrap">
             <img id="imageEditImage" class="imageEditImage" alt="Cut-out preview" />
             <div id="imageEditCropBox" class="imageEditCropBox" data-active="true">
               <span class="imageEditGrid" aria-hidden="true"></span>
               ${handles}
             </div>
-            <span id="imageEditResizeHandle" class="imageEditResizeHandle" aria-hidden="true"></span>
+            <div id="imageEditResizeFrame" class="imageEditResizeFrame" hidden>
+              <span class="imageEditGrid" aria-hidden="true"></span>
+              <span class="imageEditResizeCorner" data-corner="nw" aria-hidden="true"></span>
+              <span class="imageEditResizeCorner" data-corner="ne" aria-hidden="true"></span>
+              <span class="imageEditResizeCorner" data-corner="sw" aria-hidden="true"></span>
+              <span id="imageEditResizeHandle" class="imageEditResizeCorner" data-corner="se" aria-hidden="true"></span>
+            </div>
           </div>
         </div>
         <div class="imageEditFields">
@@ -131,7 +141,8 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   const wrapEl = root.querySelector<HTMLElement>('.imageEditCanvasWrap')!;
   const imageEl = root.querySelector<HTMLImageElement>('#imageEditImage')!;
   const cropBox = root.querySelector<HTMLElement>('#imageEditCropBox')!;
-  const resizeHandle = root.querySelector<HTMLElement>('#imageEditResizeHandle')!;
+  const resizeFrame = root.querySelector<HTMLElement>('#imageEditResizeFrame')!;
+  const resizeCorners = Array.from(root.querySelectorAll<HTMLElement>('.imageEditResizeCorner'));
   const cropFields = root.querySelector<HTMLElement>('#imageEditCropFields')!;
   const resizeFields = root.querySelector<HTMLElement>('#imageEditResizeFields')!;
   const hintEl = root.querySelector<HTMLElement>('#imageEditHint')!;
@@ -190,29 +201,47 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     };
   }
 
-  function layoutResizeHandle(): void {
+  function layoutResizeFrame(): void {
+    const wrap = wrapEl.getBoundingClientRect();
     const img = displayedImageRect();
-    resizeHandle.style.left = `${img.left + img.width}px`;
-    resizeHandle.style.top = `${img.top + img.height}px`;
+    const clipped =
+      img.left < -0.5 ||
+      img.top < -0.5 ||
+      img.width > wrap.width + 0.5 ||
+      img.height > wrap.height + 0.5;
+    // A preview bigger than the stage is clipped by it; the frame overlay then
+    // hugs the visible box (and loses its border and guides) so the oversized
+    // product is never painted over by the container's own chrome.
+    resizeFrame.dataset.clipped = String(clipped);
+    const inset = clipped ? HANDLE_INSET : 0;
+    const left = Math.max(inset, img.left);
+    const top = Math.max(inset, img.top);
+    const right = Math.min(wrap.width - inset, img.left + img.width);
+    const bottom = Math.min(wrap.height - inset, img.top + img.height);
+    resizeFrame.style.left = `${left}px`;
+    resizeFrame.style.top = `${top}px`;
+    resizeFrame.style.width = `${Math.max(0, right - left)}px`;
+    resizeFrame.style.height = `${Math.max(0, bottom - top)}px`;
   }
 
-  // Downscaling shows up immediately in the dialog: the image is scaled about
-  // its centre (upscale is capped at 100%, since the fit already fills the
-  // stage), and the corner handle follows the transformed box.
+  // The preview always shows the true target size, scaled about the photo's
+  // centre. A target bigger than the stage is allowed to grow past it: the
+  // stage clips the overflow, so the product is visibly larger than its
+  // container without painting into the dialog's gutter.
   function applyResizePreview(): void {
     if (mode !== 'resize') {
       imageEl.style.transform = '';
       return;
     }
-    const scale = Math.min(1, target.width / sourceWidth, target.height / sourceHeight);
-    imageEl.style.transform = scale < 0.999 ? `scale(${scale})` : '';
-    layoutResizeHandle();
+    const display = Math.max(0.01, Math.min(target.width / sourceWidth, target.height / sourceHeight));
+    imageEl.style.transform = Math.abs(display - 1) > 0.001 ? `scale(${display})` : '';
+    layoutResizeFrame();
   }
 
   function relayout(): void {
     if (!open) return;
     if (mode === 'crop') layoutCropBox();
-    else layoutResizeHandle();
+    else applyResizePreview();
   }
 
   function pointToSource(event: PointerEvent): { x: number; y: number } {
@@ -367,7 +396,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     }
   }
 
-  function startScaleDrag(event: PointerEvent): void {
+  function startScaleDrag(event: PointerEvent, corner: 'nw' | 'ne' | 'se' | 'sw'): void {
     if (event.button !== 0) return;
     // `offsetWidth` is the untransformed fit, so a second drag starts from the
     // current percentage instead of compounding the live preview's scale.
@@ -376,13 +405,14 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
       startX: event.clientX,
       startY: event.clientY,
       crop: { ...crop },
+      corner,
       imageWidth: sourceWidth,
       imageHeight: sourceHeight,
       baseWidth: Math.max(1, imageEl.offsetWidth),
       baseHeight: Math.max(1, imageEl.offsetHeight),
       scalePercent: (target.width / sourceWidth) * 100,
     };
-    resizeHandle.setPointerCapture(event.pointerId);
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     event.preventDefault();
   }
 
@@ -390,7 +420,10 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     if (!drag || drag.kind !== 'scale') return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    const delta = ((dx + dy) / 2 / Math.max(1, drag.baseWidth)) * 100;
+    // Outward motion grows the box from every corner, not only the bottom-right.
+    const xSign = drag.corner?.includes('w') ? -1 : 1;
+    const ySign = drag.corner?.includes('n') ? -1 : 1;
+    const delta = (((dx * xSign + dy * ySign) / 2) / Math.max(1, drag.baseWidth)) * 100;
     resizeFromScale(clamp(Math.round(drag.scalePercent + delta), 10, 300));
   }
 
@@ -400,8 +433,8 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
       setCrop(crop);
     }
     drag = null;
-    const element = stageEl.hasPointerCapture(event.pointerId) ? stageEl : resizeHandle;
-    if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+    const element = event.currentTarget as HTMLElement | null;
+    if (element?.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
   }
 
   function openWith(nextMode: ImageEditMode, input: ImageEditInput): void {
@@ -416,12 +449,12 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     resizeFields.hidden = mode !== 'resize';
     cropBox.dataset.active = String(mode === 'crop');
     cropBox.hidden = mode !== 'crop';
-    resizeHandle.hidden = mode !== 'resize';
+    resizeFrame.hidden = mode !== 'resize';
     imageEl.style.transform = '';
     hintEl.textContent =
       mode === 'crop'
         ? 'Drag on the photo to draw a crop, drag inside to move it, or drag a handle to resize.'
-        : 'Drag the corner, use the Scale slider, or type a width and height — the preview shrinks live.';
+        : 'Drag any corner, use the Scale slider, or type a width and height — the preview resizes live and is clipped when it grows past the stage.';
     imageEl.onload = () => {
       relayout();
     };
@@ -456,14 +489,18 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   stageEl.addEventListener('pointerup', endDrag);
   stageEl.addEventListener('pointercancel', endDrag);
 
-  resizeHandle.addEventListener('pointerdown', (event) => {
-    if (mode === 'resize') startScaleDrag(event);
-  });
-  resizeHandle.addEventListener('pointermove', (event) => {
-    if (mode === 'resize') moveScaleDrag(event);
-  });
-  resizeHandle.addEventListener('pointerup', endDrag);
-  resizeHandle.addEventListener('pointercancel', endDrag);
+  for (const corner of resizeCorners) {
+    corner.addEventListener('pointerdown', (event) => {
+      if (mode === 'resize') {
+        startScaleDrag(event, (corner.dataset.corner as 'nw' | 'ne' | 'se' | 'sw') ?? 'se');
+      }
+    });
+    corner.addEventListener('pointermove', (event) => {
+      if (mode === 'resize') moveScaleDrag(event);
+    });
+    corner.addEventListener('pointerup', endDrag);
+    corner.addEventListener('pointercancel', endDrag);
+  }
 
   for (const input of [xInput, yInput, wInput, hInput]) {
     input.addEventListener('input', () => cropFromFields(input));

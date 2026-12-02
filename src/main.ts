@@ -103,11 +103,12 @@ import {
   onAssetCacheMessage,
   ASSET_BASE,
 } from './features/background-removal/asset-cache';
-import { describeProgress, phaseForStage, PHASE_LABELS } from './features/background-removal/load-progress';
+import { describeProgress, phaseForStage } from './features/background-removal/load-progress';
 import {
   estimateInferenceMs,
   overallPercent,
   phaseExpectedMs,
+  phaseTerm,
   timeFraction,
   type ProcPhase,
 } from './features/background-removal/processing-progress';
@@ -166,7 +167,6 @@ import {
   tabContentLocked,
   tabEnabled,
   tabHasEngineControls,
-  tabPreviewOnly,
   type StudioTab,
 } from './features/background-removal/studio-view';
 import {
@@ -203,14 +203,25 @@ import { createImageEditorDialog } from './features/background-removal/image-edi
 import {
   alphaBytesFromCanvas,
   canvasFromImageData,
+  clampProductOffset,
   cropCanvas,
   cropImageData,
+  offsetCanvas,
   previewCanvas,
   resizeCanvas,
   resizeImageData,
   type CropRect,
   type Size,
 } from './features/background-removal/image-edit';
+import { ensurePersistentStorage } from './storage/quota';
+import {
+  saveWorkspaceItem,
+  loadProjectArtifacts,
+  listProjects,
+  updateProjectMaskSettings,
+  type ProjectRecord,
+  type ProjectArtifacts,
+} from './storage/workspace-db';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
@@ -271,7 +282,6 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
 const libraryGridEl = document.getElementById('libraryGrid');
 const libraryEmptyEl = document.getElementById('libraryEmpty');
 const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
-const libraryPanelEl = document.querySelector<HTMLElement>('#panelLibrary .libraryPanel');
 const libraryClearBtn = document.getElementById('libraryClear') as HTMLButtonElement | null;
 const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
 const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
@@ -293,27 +303,36 @@ const libraryExportSelectedBtn = document.getElementById('libraryExportSelected'
 const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
 const sceneLockedEl = document.getElementById('sceneLocked');
+const sceneLockedTextEl = document.getElementById('sceneLockedText');
 const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
-const sceneButton = document.getElementById('sceneButton') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
+const sceneWorkspaceEl = document.getElementById('sceneWorkspace') as HTMLElement | null;
+const sceneInspectorEl = document.getElementById('sceneInspector') as HTMLElement | null;
+const sceneInspectorTitleEl = document.getElementById('sceneInspectorTitle') as HTMLElement | null;
+const sceneInspectorCloseBtn = document.getElementById('sceneInspectorClose') as HTMLButtonElement | null;
+const sceneInspectorResizeEl = document.getElementById('sceneInspectorResize') as HTMLElement | null;
+const sceneDockButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('.sceneDockBtn'),
+);
 const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
   background: document.getElementById('sceneMenuBg')! as HTMLElement,
   effects: document.getElementById('sceneMenuEffects')! as HTMLElement,
+  export: document.getElementById('sceneMenuExport')! as HTMLElement,
 };
 const sceneMenuButtons = {
   adjust: document.getElementById('sceneAdjustBtn') as HTMLButtonElement | null,
   shadow: document.getElementById('sceneShadowBtn') as HTMLButtonElement | null,
   background: document.getElementById('sceneBgBtn') as HTMLButtonElement | null,
   effects: document.getElementById('sceneEffectsBtn') as HTMLButtonElement | null,
+  export: document.getElementById('sceneExportBtn') as HTMLButtonElement | null,
 };
 
 let sceneMode = false;
 
 const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
-  foot: document.getElementById('sceneExport')!,
   stage: sceneStageEl,
   menus: sceneMenuEls,
   getProduct: () => lastResultCanvas,
@@ -358,6 +377,8 @@ const sidebarResizeEl = document.getElementById('sidebarResize');
 // Header chip: read-only status of the active execution runtime.
 const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
+const enginePopoverEl = document.getElementById('enginePopover') as HTMLElement | null;
+let enginePopoverOpen = false;
 // Manual retouch layer (Result tab only): an overlay edit button on the image
 // and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
@@ -515,6 +536,12 @@ let currentImageName = 'Photo';
 let actualProvider: 'webgpu' | 'wasm' | 'none' = 'none';
 let selectedProvider: 'webgpu' | 'wasm' = 'wasm';
 
+// True between posting a set-model and the worker's load-time/error reply, so a
+// second caller (e.g. Remove background after a paused download) never
+// double-posts the load. Declared before renderStudioView() so the console icon
+// can read it at first paint.
+let modelLoadInFlight = false;
+
 // Disclose the real limits in the UI (MVP §6) rather than hardcoding them in the
 // markup, so a changed limit never leaves stale copy on the page.
 limitBytesEl.textContent = `${Math.round(DEFAULT_UPLOAD_LIMITS.maxBytes / 1048576)} MB`;
@@ -530,7 +557,6 @@ function renderStudioView(): void {
     tabButtons[tab].setAttribute('aria-selected', String(selected));
     tabButtons[tab].disabled = !tabEnabled(studioView, tab) && !selected;
     tabButtons[tab].classList.toggle('editorTab--locked', locked);
-    tabButtons[tab].classList.toggle('editorTab--soon', tabPreviewOnly(tab));
     tabPanels[tab].hidden = !selected;
     tabPanels[tab].inert = locked;
     tabPanels[tab].dataset.locked = String(locked);
@@ -538,17 +564,19 @@ function renderStudioView(): void {
   }
   const phase = stepPhase(studioView);
   // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open. The
-  // preview-only Library tab keeps the menu closed.
+  // which shares the tab row and only shows while that tab is open.
   if (libraryMenuWrapEl) {
-    libraryMenuWrapEl.hidden = studioView.tab !== 'library' || tabPreviewOnly('library');
+    libraryMenuWrapEl.hidden = studioView.tab !== 'library';
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
-  // Scene is navigable before a cut-out, but the workspace stays locked and the
-  // title keeps its disabled colour until a result exists.
+  // The Scene tab needs a cut-out; until one exists the lock note explains why
+  // the workspace is empty.
   if (sceneLockedEl) sceneLockedEl.hidden = studioView.hasResult;
-  if (libraryPanelEl) libraryPanelEl.dataset.soon = String(tabPreviewOnly('library'));
+  if (sceneLockedTextEl) {
+    sceneLockedTextEl.textContent =
+      'Process a photo first — the scene tools unlock with your cut-out.';
+  }
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -560,13 +588,14 @@ function renderStudioView(): void {
   // While a run is in flight, the console is marked busy so the status label
   // animates. (The console is a flat terminal — no thread labels to sweep.)
   consoleCardEl.dataset.running = String(studioView.running);
+  updateConsoleBusy();
   // The refinement banner sits over the already-usable preview while the edge
   // stage runs, and disappears the instant the refined result is swapped in.
   refineNoticeEl.hidden = !studioView.refining;
   outputFrameEl?.classList.toggle('is-refining', studioView.refining);
-  // The console and engine controls belong to the step editor. Leaving that tab
-  // closes them and disables their top-bar toggles so a queue tab cannot turn
-  // them back on.
+  // The console and engine controls belong to the inference editors (Photo and
+  // Bulk). Leaving them closes both and disables their top-bar toggles so a
+  // queue tab cannot turn them back on.
   const engineTab = tabHasEngineControls(studioView.tab);
   if (!engineTab) {
     setConsoleVisible(false);
@@ -579,7 +608,6 @@ function renderStudioView(): void {
   const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
   if (sceneActive !== sceneMode) {
     sceneMode = sceneActive;
-    sceneButton?.setAttribute('aria-pressed', String(sceneActive));
     sceneStageEl.hidden = !sceneActive;
     closeDownloadMenu();
     if (sceneActive) {
@@ -620,38 +648,266 @@ function setStudioTab(tab: StudioTab, force = false): void {
 // starts inference and never changes the cut-out's alpha.
 function setSceneDrawerOpen(next: boolean): void {
   sceneDrawerEl.hidden = !next;
-  sceneButton?.setAttribute('aria-expanded', String(next));
   sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
+  if (sceneWorkspaceEl) sceneWorkspaceEl.dataset.libraryOpen = String(next);
 }
 
-function closeSceneMenus(): void {
-  for (const name of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
-    const el = sceneMenuEls[name];
-    if (el.hidden) continue;
-    el.hidden = true;
-    sceneMenuButtons[name]?.setAttribute('aria-expanded', 'false');
+// ——— Dockable scene sidebars ———
+// The scene library and the tool sidebar are two views of one sidebar frame:
+// they share a width and a height, so swapping views (or opening the library
+// instead of a tool) never resizes the product stage. The size never depends on
+// the open tool's content either.
+type ScenePanelDock = 'left' | 'right' | 'bottom';
+
+interface SceneSidebarPref {
+  inspectorDock: ScenePanelDock;
+  libraryDock: ScenePanelDock;
+  /** Width for the side docks; null keeps the CSS default. */
+  size: number | null;
+  /** Height for the bottom dock and the phone layout; null keeps the default. */
+  height: number | null;
+}
+
+const SCENE_SIDEBAR_KEY = 'remove-bg:scene-sidebar';
+/** Legacy keys: the inspector kept its dock and size, the library its dock. */
+const SCENE_INSPECTOR_KEY = 'remove-bg:scene-inspector';
+const SCENE_LIBRARY_KEY = 'remove-bg:scene-library-dock';
+/** Phones stack the panels under the frame, so only one may be open at once. */
+const scenePhoneLayout = window.matchMedia('(max-width: 639px)');
+const SCENE_TOOL_TITLES: Record<keyof typeof sceneMenuEls, string> = {
+  adjust: 'Adjust product',
+  shadow: 'Shadow',
+  background: 'Background',
+  effects: 'Photography effects',
+  export: 'Download scene',
+};
+const sceneLibraryDockButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-scene-library-dock]'),
+);
+const sceneDrawerResizeEl = document.getElementById('sceneDrawerResize');
+let sceneSidebarPref: SceneSidebarPref | null = null;
+
+const isScenePanelSize = (value: unknown): value is number | null =>
+  value == null || (typeof value === 'number' && Number.isFinite(value));
+
+const isScenePanelDock = (value: unknown): value is ScenePanelDock =>
+  value === 'left' || value === 'right' || value === 'bottom';
+
+function clampScenePanelSize(vertical: boolean, size: number): number {
+  const min = vertical ? 140 : 220;
+  return Math.round(Math.min(560, Math.max(min, size)));
+}
+
+function isSceneSidebarPref(value: unknown): value is SceneSidebarPref {
+  if (!value || typeof value !== 'object') return false;
+  const pref = value as Partial<SceneSidebarPref>;
+  return (
+    isScenePanelDock(pref.inspectorDock) &&
+    isScenePanelDock(pref.libraryDock) &&
+    isScenePanelSize(pref.size) &&
+    isScenePanelSize(pref.height)
+  );
+}
+
+/** Reads the pre-shared keys so an existing dock and size survive the upgrade. */
+function legacySceneSidebarPref(): Partial<SceneSidebarPref> {
+  const inspector = loadPref<Record<string, unknown>>(
+    SCENE_INSPECTOR_KEY,
+    (value): value is Record<string, unknown> => !!value && typeof value === 'object',
+  );
+  const library = loadPref<unknown>(SCENE_LIBRARY_KEY, (value): value is unknown => value != null);
+  const libraryObject =
+    library && typeof library === 'object' ? (library as Record<string, unknown>) : null;
+  const legacy: Partial<SceneSidebarPref> = {};
+  if (isScenePanelDock(inspector?.dock)) legacy.inspectorDock = inspector.dock;
+  if (isScenePanelDock(library)) legacy.libraryDock = library;
+  else if (isScenePanelDock(libraryObject?.dock)) legacy.libraryDock = libraryObject.dock;
+  const size = inspector?.size;
+  const height = inspector?.height;
+  if (isScenePanelSize(size)) legacy.size = size;
+  if (isScenePanelSize(height)) legacy.height = height;
+  return legacy;
+}
+
+function getSceneSidebarPref(): SceneSidebarPref {
+  if (!sceneSidebarPref) {
+    const stored = loadPref<SceneSidebarPref>(SCENE_SIDEBAR_KEY, isSceneSidebarPref);
+    const legacy = stored ? {} : legacySceneSidebarPref();
+    sceneSidebarPref = {
+      inspectorDock: stored?.inspectorDock ?? legacy.inspectorDock ?? 'right',
+      libraryDock: stored?.libraryDock ?? legacy.libraryDock ?? 'right',
+      size: stored?.size ?? legacy.size ?? null,
+      height: stored?.height ?? legacy.height ?? null,
+    };
+  }
+  const pref = sceneSidebarPref;
+  if (pref.size != null) pref.size = clampScenePanelSize(false, pref.size);
+  if (pref.height != null) pref.height = clampScenePanelSize(true, pref.height);
+  return pref;
+}
+
+function saveSceneSidebarPref(): void {
+  savePref(SCENE_SIDEBAR_KEY, getSceneSidebarPref());
+}
+
+function getSceneInspectorDock(): ScenePanelDock {
+  return getSceneSidebarPref().inspectorDock;
+}
+
+function getSceneLibraryDock(): ScenePanelDock {
+  return getSceneSidebarPref().libraryDock;
+}
+
+function setScenePanelSizeVar(name: string, value: number | null): void {
+  if (!sceneWorkspaceEl) return;
+  if (value == null) sceneWorkspaceEl.style.removeProperty(name);
+  else sceneWorkspaceEl.style.setProperty(name, `${value}px`);
+}
+
+function applySceneSidebarPref(): void {
+  if (!sceneWorkspaceEl) return;
+  const pref = getSceneSidebarPref();
+  sceneWorkspaceEl.dataset.inspectorDock = pref.inspectorDock;
+  sceneWorkspaceEl.dataset.libraryDock = pref.libraryDock;
+  setScenePanelSizeVar('--scene-side-size', pref.size);
+  setScenePanelSizeVar('--scene-side-height', pref.height);
+  for (const button of sceneDockButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.sceneDock === pref.inspectorDock));
+  }
+  for (const button of sceneLibraryDockButtons) {
+    button.setAttribute(
+      'aria-pressed',
+      String(button.dataset.sceneLibraryDock === pref.libraryDock),
+    );
   }
 }
 
-function positionSceneMenu(el: HTMLElement, trigger: HTMLElement): void {
-  el.hidden = false;
-  const rect = trigger.getBoundingClientRect();
-  const menu = el.getBoundingClientRect();
-  const top = Math.max(8, Math.min(window.innerHeight - menu.height - 8, rect.bottom + 8));
-  const left = Math.max(8, Math.min(window.innerWidth - menu.width - 8, rect.right - menu.width));
-  el.style.top = `${top}px`;
-  el.style.left = `${left}px`;
+function setSceneSidebarSize(vertical: boolean, size: number): void {
+  const pref = getSceneSidebarPref();
+  if (vertical) pref.height = size;
+  else pref.size = size;
+  applySceneSidebarPref();
+}
+
+// Both sections resize from the edge that faces the product, and both write the
+// same shared size (see the note above).
+interface ScenePanelResizeOptions {
+  handle: HTMLElement | null;
+  dock: () => ScenePanelDock;
+  /** Bottom-docked panels and the stacked phone layout resize vertically. */
+  vertical: () => boolean;
+  apply: (vertical: boolean, size: number) => void;
+  commit: () => void;
+}
+
+function wireScenePanelResize(options: ScenePanelResizeOptions): void {
+  const { handle, dock, vertical, apply, commit } = options;
+  if (!handle) return;
+  let drag: {
+    pointerId: number;
+    start: number;
+    base: number;
+    vertical: boolean;
+    dock: ScenePanelDock;
+  } | null = null;
+  handle.addEventListener('pointerdown', (event) => {
+    const isVertical = vertical();
+    const rect = handle.parentElement?.getBoundingClientRect();
+    drag = {
+      pointerId: event.pointerId,
+      start: isVertical ? event.clientY : event.clientX,
+      base: (isVertical ? rect?.height : rect?.width) ?? 320,
+      vertical: isVertical,
+      dock: dock(),
+    };
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const current = drag.vertical ? event.clientY : event.clientX;
+    const delta = drag.vertical
+      ? drag.start - current
+      : drag.dock === 'left'
+        ? current - drag.start
+        : drag.start - current;
+    apply(drag.vertical, clampScenePanelSize(drag.vertical, drag.base + delta));
+  });
+  const end = (event: PointerEvent): void => {
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    drag = null;
+    if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+    commit();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+}
+
+for (const button of sceneDockButtons) {
+  button.addEventListener('click', () => {
+    const dock = button.dataset.sceneDock;
+    if (!isScenePanelDock(dock)) return;
+    getSceneSidebarPref().inspectorDock = dock;
+    applySceneSidebarPref();
+    saveSceneSidebarPref();
+  });
+}
+
+for (const button of sceneLibraryDockButtons) {
+  button.addEventListener('click', () => {
+    const dock = button.dataset.sceneLibraryDock;
+    if (!isScenePanelDock(dock)) return;
+    getSceneSidebarPref().libraryDock = dock;
+    applySceneSidebarPref();
+    saveSceneSidebarPref();
+  });
+}
+
+applySceneSidebarPref();
+wireScenePanelResize({
+  handle: sceneDrawerResizeEl,
+  dock: getSceneLibraryDock,
+  vertical: () => getSceneLibraryDock() === 'bottom' || scenePhoneLayout.matches,
+  apply: setSceneSidebarSize,
+  commit: saveSceneSidebarPref,
+});
+wireScenePanelResize({
+  handle: sceneInspectorResizeEl,
+  dock: getSceneInspectorDock,
+  vertical: () => getSceneInspectorDock() === 'bottom' || scenePhoneLayout.matches,
+  apply: setSceneSidebarSize,
+  commit: saveSceneSidebarPref,
+});
+
+function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
+  for (const key of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
+    sceneMenuEls[key].hidden = key !== name;
+    sceneMenuButtons[key]?.setAttribute('aria-expanded', String(key === name));
+  }
+  if (!sceneInspectorEl || !sceneWorkspaceEl) return;
+  sceneInspectorEl.hidden = name === null;
+  sceneWorkspaceEl.dataset.inspectorOpen = String(name !== null);
+  if (name) {
+    if (sceneInspectorTitleEl) sceneInspectorTitleEl.textContent = SCENE_TOOL_TITLES[name];
+    // Only one panel per edge (and only one panel at all on a phone): keep the
+    // library when it sits on another side of a wide screen.
+    if (getSceneLibraryDock() === getSceneInspectorDock() || scenePhoneLayout.matches) {
+      setSceneDrawerOpen(false);
+    }
+    applySceneSidebarPref();
+  }
+}
+
+function closeSceneMenus(): void {
+  setSceneTool(null);
 }
 
 function toggleSceneMenu(name: keyof typeof sceneMenuEls): void {
-  const el = sceneMenuEls[name];
-  const trigger = sceneMenuButtons[name];
-  const wasOpen = !el.hidden;
-  closeSceneMenus();
-  if (wasOpen || !trigger) return;
-  positionSceneMenu(el, trigger);
-  trigger.setAttribute('aria-expanded', 'true');
+  const wasOpen = !sceneMenuEls[name].hidden && sceneInspectorEl?.hidden === false;
+  setSceneTool(wasOpen ? null : name);
 }
+
+sceneInspectorCloseBtn?.addEventListener('click', () => closeSceneMenus());
 
 function setSceneMode(on: boolean): void {
   if (on) {
@@ -663,13 +919,11 @@ function setSceneMode(on: boolean): void {
   }
 }
 
-sceneButton?.addEventListener('click', () => {
-  // The photo action opens the Scene tab, where the library and the scene
-  // controls live. The scene stays applied until "Remove scene" is chosen.
-  setSceneMode(true);
-});
 sceneLibraryBtn?.addEventListener('click', () => {
-  setSceneDrawerOpen(sceneDrawerEl.hidden);
+  const opening = sceneDrawerEl.hidden;
+  const sameEdge = getSceneLibraryDock() === getSceneInspectorDock();
+  if (opening && (sameEdge || scenePhoneLayout.matches)) closeSceneMenus();
+  setSceneDrawerOpen(opening);
 });
 for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
   sceneMenuButtons[name]?.addEventListener('click', (event) => {
@@ -679,11 +933,18 @@ for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButto
 }
 document.addEventListener('pointerdown', (event) => {
   const target = event.target as Node;
-  if (Object.values(sceneMenuEls).some((el) => !el.hidden && el.contains(target))) return;
+  if (sceneInspectorEl && !sceneInspectorEl.hidden && sceneInspectorEl.contains(target)) return;
   if (Object.values(sceneMenuButtons).some((btn) => btn?.contains(target))) return;
   closeSceneMenus();
 });
-window.addEventListener('resize', closeSceneMenus);
+// Scrollbars appearing while the sidebar re-docks can change innerWidth by a
+// few pixels; only a real viewport change should dismiss the tool sidebar.
+let sceneViewportWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  const width = window.innerWidth;
+  if (Math.abs(width - sceneViewportWidth) > 80) closeSceneMenus();
+  sceneViewportWidth = width;
+});
 
 // The re-process button's visibility depends on the studio's running/result
 // state, so it is refreshed alongside every view transition (the helper itself
@@ -956,7 +1217,6 @@ document.addEventListener('keydown', (e) => {
     setBrushPopoverOpen(false);
     return;
   }
-  // A scene dropdown closes itself before Escape can close the studio.
   if (Object.values(sceneMenuEls).some((el) => !el.hidden)) {
     closeSceneMenus();
     return;
@@ -1120,16 +1380,28 @@ function savePref(key: string, value: unknown): void {
 let currentImage: HTMLImageElement | null = null;
 let currentImageData: ImageData | null = null;
 let currentObjectUrl: string | null = null;
+
+// ——— Durable workspace (IndexedDB) ———
+// The active project survives a mobile renderer kill: its source blob, raw mask
+// and settings are restored on boot without re-downloading or re-running ONNX.
+const ACTIVE_PROJECT_KEY = 'remove-bg:activeProjectId';
+let activeProjectId: string | null = null;
+let projectCreatedAt = 0;
+/** Session-library entry -> persisted project id (versions share the source). */
+const libraryProjectIds = new Map<number, string>();
+/** The model-input mask of the current run, quantized to 512 × 512 bytes. */
+let lastRawMask: { bytes: Uint8Array; width: number; height: number; inputSize: number } | null =
+  null;
+let maskSettingsTimer: number | null = null;
+let projectWriteQueue: Promise<void> = Promise.resolve();
+/** Restoring re-runs the result path; it must not overwrite the stored record. */
+let restoringWorkspace = false;
 // The step photo's object URL while a bulk batch swaps images through the same
 // loader; the batch restores it when it finishes.
 let protectedObjectUrl: string | null = null;
 let worker: Worker | null = null;
 let modelReady = false;
 let modelError: string | null = null;
-// True between posting a set-model and the worker's load-time/error reply, so a
-// second caller (e.g. Remove background after a paused download) never
-// double-posts the load.
-let modelLoadInFlight = false;
 // Set as soon as the worker posts anything at all; distinguishes "never started"
 // from "working on a long download".
 let workerResponded = false;
@@ -1248,12 +1520,14 @@ function clearOutput(): void {
   // A new photo or a re-process discards any in-progress retouch session. The
   // edit was never committed, so dropping it is exactly a Cancel.
   if (retouchSession || retouchModeOpen) discardRetouchSession();
+  lastRawMask = null;
   outputBox.innerHTML = '';
   outputBox.classList.remove('hasResultCompare');
   resultCompareFigure = null;
   downloadImageBtn.hidden = true;
   downloadImageBtn.removeAttribute('href');
   lastResultCanvas = null;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = null;
   lastResultImageData = null;
   resultCompareBeforeUrl = null;
@@ -1281,6 +1555,9 @@ let lastResultImageData: ImageData | null = null;
 // Cropped/resized original for the compare slider; null falls back to the
 // selected photo's object URL.
 let resultCompareBeforeUrl: string | null = null;
+// Where the product sits inside its frame, as a fraction of the canvas size.
+// Dragging updates the preview; the export applies the same shift.
+let productOffset = { x: 0, y: 0 };
 // The before/after slider in the Result editor, reused across background changes.
 // (`resultCompareFigure`/`resultCompareOn` are declared before the first render.)
 let exportFormat: ExportFormat = initExportFormat();
@@ -1412,7 +1689,10 @@ function refreshExportActions(): void {
   const canvas = onBulk ? (bulkItem ? bulkResults.get(bulkItem.id) ?? null : null) : lastResultCanvas;
   if (canvas) {
     const bg = onBulk ? bulkItem?.background ?? background : background;
-    const bgKey = `${bg.kind}|${bg.hex}|${bg.alpha}`;
+    // The drag offset is applied at export time, so the stored cut-out stays
+    // non-destructive and a reset restores the original framing.
+    const offsetKey = onBulk ? '0|0' : `${productOffset.x}|${productOffset.y}`;
+    const bgKey = `${bg.kind}|${bg.hex}|${bg.alpha}|${offsetKey}`;
     const cached =
       exportCache &&
       exportCache.canvas === canvas &&
@@ -1421,7 +1701,8 @@ function refreshExportActions(): void {
       exportCache.bg === bgKey
         ? exportCache.href
         : null;
-    const href = cached ?? canvasToDataUrl(canvas, exportFormat, bg);
+    const exportCanvas = onBulk ? canvas : offsetCanvas(canvas, productOffset.x, productOffset.y);
+    const href = cached ?? canvasToDataUrl(exportCanvas, exportFormat, bg);
     exportCache = { canvas, revision: resultRevision, format: exportFormat, bg: bgKey, href };
     downloadImageLabelEl.textContent = `Download ${info.label}`;
     downloadImageBtn.href = href;
@@ -1464,7 +1745,6 @@ function updateDownloadUi(): void {
     resizeButton.hidden = !canEditPhoto;
     resizeButton.disabled = !studioView.hasResult;
   }
-  if (sceneButton) sceneButton.hidden = !hasPhoto;
   if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
   if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
   if (!plainPhoto && !hasBulk) closeDownloadMenu();
@@ -1582,6 +1862,7 @@ function renderResultPreview(): void {
         <img class="compareImg compareAfter" alt="Background removed" />
         <img class="compareImg compareBefore" alt="Original photo" />
         <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+        <span class="productDragHint" aria-hidden="true">Drag to move</span>
       </div>
       <input class="compareRange" type="range" min="0" max="100" step="1" value="50"
         aria-label="Reveal the original photo: left is before, right is after" />
@@ -1589,6 +1870,7 @@ function renderResultPreview(): void {
     outputBox.appendChild(figure);
     outputBox.classList.add('hasResultCompare');
     initCompareSliders(outputBox);
+    initProductDrag(figure);
     resultCompareFigure = figure;
     setResultCompare(resultCompareOn);
     if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = false;
@@ -1600,6 +1882,74 @@ function renderResultPreview(): void {
   const before = figure.querySelector<HTMLImageElement>('.compareBefore');
   if (after) after.src = afterSrc;
   if (before) before.src = resultCompareBeforeUrl ?? currentObjectUrl ?? '';
+  applyProductOffset(figure);
+}
+
+function applyProductOffset(figure: HTMLElement | null = resultCompareFigure): void {
+  if (!figure) return;
+  figure.style.setProperty('--product-x', `${productOffset.x * 100}%`);
+  figure.style.setProperty('--product-y', `${productOffset.y * 100}%`);
+  figure.dataset.moved = String(productOffset.x !== 0 || productOffset.y !== 0);
+}
+
+function resetProductOffset(): void {
+  productOffset = { x: 0, y: 0 };
+  applyProductOffset();
+  refreshExportActions();
+}
+
+// The result stage is a container: with the compare slider off, the product can
+// be dragged inside it. The offset is preview-only until export, which shifts
+// the cut-out on an equally sized canvas.
+function initProductDrag(figure: HTMLElement): void {
+  const stage = figure.querySelector<HTMLElement>('.compareStage');
+  if (!stage) return;
+  stage.title = 'Drag to move the product · double-click to reset';
+  let drag: { pointerId: number; x: number; y: number; ox: number; oy: number; w: number; h: number } | null =
+    null;
+  stage.addEventListener('pointerdown', (event) => {
+    if (retouchModeOpen) return;
+    if (figure.dataset.compareOn !== 'false' || event.button !== 0) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    drag = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      ox: productOffset.x,
+      oy: productOffset.y,
+      w: rect.width,
+      h: rect.height,
+    };
+    figure.dataset.dragging = 'true';
+    try {
+      stage.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is an optimisation; the drag state keeps it working.
+    }
+  });
+  stage.addEventListener('pointermove', (event) => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    productOffset = clampProductOffset(
+      drag.ox + (event.clientX - drag.x) / drag.w,
+      drag.oy + (event.clientY - drag.y) / drag.h,
+    );
+    applyProductOffset(figure);
+  });
+  const end = (event: PointerEvent): void => {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag = null;
+    delete figure.dataset.dragging;
+    if (stage.hasPointerCapture(event.pointerId)) stage.releasePointerCapture(event.pointerId);
+    refreshExportActions();
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener('dblclick', (event) => {
+    if (figure.dataset.compareOn !== 'false') return;
+    event.preventDefault();
+    resetProductOffset();
+  });
 }
 
 // ——— Crop / resize the cut-out ———
@@ -1614,6 +1964,7 @@ function commitEditedResult(
   message: string,
 ): void {
   lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
   lastResultImageData = imageData;
   lastResultAlpha = alphaBytesFromCanvas(canvas);
@@ -1631,6 +1982,7 @@ function commitEditedResult(
   renderStudioView();
   updateRetouchUi();
   updateReprocessButton();
+  queuePersistEditedProject(canvas);
   log(message);
 }
 
@@ -2215,6 +2567,7 @@ async function saveRetouch(): Promise<void> {
     if (retouchSession !== s || jobId !== activeJobId) return;
 
     lastResultCanvas = canvas;
+    productOffset = { x: 0, y: 0 };
     lastPreviewCanvas = preview;
     lastResultAlpha = bytes;
     resultRevision += 1;
@@ -2223,6 +2576,7 @@ async function saveRetouch(): Promise<void> {
     applyFormatUi();
     updateDownloadUi();
     updateReprocessButton();
+    queuePersistEditedProject(canvas);
     log(
       `Manual retouch saved: ${s.history.strokes.length} stroke${s.history.strokes.length === 1 ? '' : 's'}, ` +
         `cleanup ${s.cleanupApplied ? 'applied' : 'not applied'}.`,
@@ -2473,6 +2827,13 @@ function setConsoleStatus(text: string, working: boolean): void {
   processingLabel.textContent = text;
   processingLabel.classList.toggle('working', working);
   processingLabel.classList.remove('is-error');
+}
+
+/** The console glyphs sweep a light while a model load or run is active. */
+function updateConsoleBusy(): void {
+  const busy = String(modelLoadInFlight || studioView.running);
+  consoleCardEl.dataset.busy = busy;
+  studioEl.dataset.busy = busy;
 }
 
 function setStage(s: string): void {
@@ -2801,23 +3162,18 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
 
 function renderLibrary(): void {
   if (!libraryGridEl) return;
-  const soon = tabPreviewOnly('library');
-  const visible = soon ? [] : visibleLibraryEntries();
+  const visible = visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
-    libraryEmptyEl.hidden = soon ? false : visible.length > 0;
+    libraryEmptyEl.hidden = visible.length > 0;
     if (libraryEmptyTextEl) {
-      if (soon) {
-        libraryEmptyTextEl.hidden = false;
-        libraryEmptyTextEl.textContent = 'Your processed photos will appear here as history.';
-      } else {
-        const noMatches = session.entries.length > 0 && visible.length === 0;
-        libraryEmptyTextEl.hidden = !noMatches;
-        libraryEmptyTextEl.textContent = noMatches ? 'No images match that name.' : '';
-      }
+      const noMatches = session.entries.length > 0 && visible.length === 0;
+      libraryEmptyTextEl.hidden = false;
+      libraryEmptyTextEl.textContent = noMatches
+        ? 'No images match that name.'
+        : 'Photos you process will appear here.';
     }
   }
-  if (soon) return;
   for (const entry of visible) {
     const checked = libraryChecked.has(entry.id);
     const card = document.createElement('div');
@@ -2963,8 +3319,11 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
   clearOutput();
   currentImageName = entry.name;
   currentPhotoLibraryId = entry.id;
+  setActiveProjectId(libraryProjectIds.get(entry.id) ?? null);
+  projectCreatedAt = Date.now();
   currentRunStoredEntryId = null;
   lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
   lastResultImageData = currentImageData;
   resultCompareBeforeUrl = null;
@@ -3001,6 +3360,7 @@ async function reopenEntry(id: number): Promise<void> {
 function beginLibraryRun(): void {
   currentRunStoredEntryId = null;
   libraryRunToken += 1;
+  lastRawMask = null;
 }
 
 // PNG encodes are serialised so the preview's result cannot land after the
@@ -3072,6 +3432,292 @@ async function storeLibraryResultNow(
     resultUrl: url,
     createdAt: Date.now(),
   });
+}
+
+// ——— Durable workspace ———
+// IndexedDB keeps the source photo and the model's raw mask on the device, so a
+// reload after a mobile renderer kill reopens the exact result without a model
+// download or a second inference. WebDriver sessions start clean unless they
+// opt in with ?persist=1, so automated runs never inherit an earlier project.
+function workspacePersistenceEnabled(): boolean {
+  return !navigator.webdriver || urlParams.get('persist') === '1';
+}
+
+function newProjectId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `project-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function setActiveProjectId(id: string | null): void {
+  activeProjectId = id;
+  try {
+    if (id) localStorage.setItem(ACTIVE_PROJECT_KEY, id);
+    else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+  } catch {
+    // Storage can be blocked; the in-memory id still serves this session.
+  }
+}
+
+function readActiveProjectId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function thumbnailFromCanvas(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  const maxSide = 160;
+  const scale = Math.min(1, maxSide / Math.max(1, Math.max(canvas.width, canvas.height)));
+  const width = Math.max(1, Math.round(canvas.width * scale));
+  const height = Math.max(1, Math.round(canvas.height * scale));
+  const small = document.createElement('canvas');
+  small.width = width;
+  small.height = height;
+  const ctx = small.getContext('2d');
+  if (!ctx) return Promise.resolve(null);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, width, height);
+  return new Promise((resolve) => {
+    if (typeof small.toBlob !== 'function') return resolve(null);
+    small.toBlob((blob) => resolve(blob), 'image/webp', 0.8);
+  });
+}
+
+async function sourceBlobForProject(): Promise<Blob | null> {
+  if (currentPhotoLibraryId != null) {
+    const stored = libraryBlobs.get(currentPhotoLibraryId);
+    if (stored) return stored;
+  }
+  return currentImageData ? canvasToPngBlob(canvasFromImageData(currentImageData)) : null;
+}
+
+function projectMeta(thumbnail: Blob): ProjectRecord | null {
+  if (!activeProjectId || !currentImageData) return null;
+  const now = Date.now();
+  return {
+    id: activeProjectId,
+    name: currentImageName,
+    createdAt: projectCreatedAt || now,
+    updatedAt: now,
+    width: currentImageData.width,
+    height: currentImageData.height,
+    modelId: selectedModel?.id ?? 'unknown',
+    provider: window.smokeProvider ?? selectedProvider,
+    inferenceMs: timings.length ? timings[timings.length - 1] : 0,
+    maskThreshold: maskAdjust.threshold,
+    maskFeather: maskAdjust.feather,
+    thumbnailBlob: thumbnail,
+  };
+}
+
+async function persistActiveProject(
+  resultCanvas: HTMLCanvasElement,
+  fullResMask: Uint8ClampedArray | null,
+): Promise<void> {
+  if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
+  const sourceBlob = await sourceBlobForProject();
+  if (!sourceBlob) return;
+  const thumbnail = await thumbnailFromCanvas(resultCanvas);
+  if (!thumbnail) return;
+  const meta = projectMeta(thumbnail);
+  if (!meta) return;
+  const raw = lastRawMask;
+  const artifacts: ProjectArtifacts = raw
+    ? {
+        id: meta.id,
+        sourceBlob,
+        maskBuffer: raw.bytes.slice().buffer,
+        maskWidth: raw.width,
+        maskHeight: raw.height,
+        maskFullRes: false,
+        inputSize: raw.inputSize,
+      }
+    : {
+        id: meta.id,
+        sourceBlob,
+        maskBuffer: fullResMask ? new Uint8Array(fullResMask).buffer : new ArrayBuffer(0),
+        maskWidth: currentImageData.width,
+        maskHeight: currentImageData.height,
+        maskFullRes: true,
+        inputSize: 0,
+      };
+  await saveWorkspaceItem(meta, artifacts);
+  log('Workspace saved on this device; it reopens after a reload.');
+}
+
+async function persistEditedProject(resultCanvas: HTMLCanvasElement): Promise<void> {
+  if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
+  const [sourceBlob, resultBlob, thumbnail] = await Promise.all([
+    sourceBlobForProject(),
+    canvasToPngBlob(resultCanvas),
+    thumbnailFromCanvas(resultCanvas),
+  ]);
+  if (!sourceBlob || !resultBlob || !thumbnail) return;
+  const meta = projectMeta(thumbnail);
+  if (!meta) return;
+  // The raw mask no longer matches the edited geometry, so the result itself is
+  // the restore source.
+  await saveWorkspaceItem(meta, {
+    id: meta.id,
+    sourceBlob,
+    maskBuffer: new ArrayBuffer(0),
+    maskWidth: 0,
+    maskHeight: 0,
+    maskFullRes: false,
+    inputSize: 0,
+    resultBlob,
+  });
+  log('Edited result saved on this device.');
+}
+
+function queuePersistProject(
+  resultCanvas: HTMLCanvasElement,
+  fullResMask: Uint8ClampedArray | null,
+): void {
+  if (restoringWorkspace) return;
+  const projectId = activeProjectId;
+  projectWriteQueue = projectWriteQueue
+    .then(() => {
+      if (projectId !== activeProjectId) return;
+      return persistActiveProject(resultCanvas, fullResMask);
+    })
+    .catch((e) =>
+      log(`WARNING: could not persist the workspace (${e instanceof Error ? e.message : String(e)}).`),
+    );
+}
+
+function queuePersistEditedProject(resultCanvas: HTMLCanvasElement): void {
+  const projectId = activeProjectId;
+  projectWriteQueue = projectWriteQueue
+    .then(() => {
+      if (projectId !== activeProjectId) return;
+      return persistEditedProject(resultCanvas);
+    })
+    .catch((e) =>
+      log(`WARNING: could not persist the edited result (${e instanceof Error ? e.message : String(e)}).`),
+    );
+}
+
+function scheduleMaskSettingsSave(): void {
+  if (!activeProjectId || !workspacePersistenceEnabled()) return;
+  if (maskSettingsTimer !== null) window.clearTimeout(maskSettingsTimer);
+  maskSettingsTimer = window.setTimeout(() => {
+    maskSettingsTimer = null;
+    if (!activeProjectId) return;
+    void updateProjectMaskSettings(activeProjectId, maskAdjust.threshold, maskAdjust.feather).catch(
+      () => {},
+    );
+  }, 300);
+}
+
+/** Rebuilds the last active project on boot from the stored source + mask. */
+async function restorePersistedProject(): Promise<void> {
+  if (!workspacePersistenceEnabled()) return;
+  const id = readActiveProjectId();
+  if (!id) return;
+  const artifacts = await loadProjectArtifacts(id).catch(() => null);
+  if (!artifacts) return;
+  const meta = (await listProjects().catch(() => [])).find((p) => p.id === id) ?? null;
+
+  const sourceUrl = URL.createObjectURL(artifacts.sourceBlob);
+  let img: HTMLImageElement;
+  try {
+    img = await loadImageElement(sourceUrl);
+  } catch {
+    URL.revokeObjectURL(sourceUrl);
+    return;
+  }
+  const sourceCanvas = canvasFromImage(img);
+  const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    URL.revokeObjectURL(sourceUrl);
+    return;
+  }
+  const image = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+
+  invalidateActiveJob();
+  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+  currentImage = img;
+  currentImageData = image;
+  currentObjectUrl = sourceUrl;
+  currentImageName = meta?.name ?? 'Photo';
+  showInputImage(img);
+  setActiveProjectId(id);
+  projectCreatedAt = meta?.createdAt ?? Date.now();
+  if (meta) {
+    maskAdjust = {
+      threshold: Number.isFinite(meta.maskThreshold) ? meta.maskThreshold : 0,
+      feather: Number.isFinite(meta.maskFeather) ? meta.maskFeather : 0,
+    };
+    applyMaskUi();
+  }
+  clearOutput();
+
+  const libUrl = URL.createObjectURL(artifacts.sourceBlob);
+  const entryId = session.nextId;
+  currentPhotoLibraryId = entryId;
+  libraryBlobs.set(entryId, artifacts.sourceBlob);
+  libraryProjectIds.set(entryId, id);
+  applySession({
+    type: 'add',
+    name: currentImageName,
+    width: image.width,
+    height: image.height,
+    originalUrl: libUrl,
+    createdAt: meta?.createdAt ?? Date.now(),
+  });
+
+  let resultCanvas: HTMLCanvasElement | null = null;
+  let preview: HTMLCanvasElement | null = null;
+  let resultMask: Uint8ClampedArray | null = null;
+
+  if (artifacts.resultBlob) {
+    const resultUrl = URL.createObjectURL(artifacts.resultBlob);
+    try {
+      const resultImg = await loadImageElement(resultUrl);
+      resultCanvas = canvasFromImage(resultImg);
+      preview = previewCanvas(resultCanvas);
+    } finally {
+      URL.revokeObjectURL(resultUrl);
+    }
+  } else if (artifacts.maskBuffer.byteLength > 0) {
+    const inputSize =
+      artifacts.inputSize || Math.round(Math.sqrt(artifacts.maskWidth * artifacts.maskHeight)) || MODEL_SIZE;
+    if (artifacts.maskFullRes) {
+      // Tiled runs store the already-adjusted full-resolution mask, so it must
+      // not go through recovery/thresholding a second time.
+      resultMask = new Uint8ClampedArray(artifacts.maskBuffer);
+    } else {
+      const raw = new Uint8Array(artifacts.maskBuffer);
+      const probabilities = new Float32Array(raw.length);
+      for (let i = 0; i < raw.length; i++) probabilities[i] = raw[i] / 255;
+      const rect = letterboxRect(image.width, image.height, inputSize);
+      const cropped = cropLetterboxMask(probabilityToMask(probabilities), inputSize, rect);
+      const fullMask = upscaleMask(cropped, rect.width, rect.height, image.width, image.height);
+      const { mask: recovered } = recoverForegroundMask(image, fullMask, {
+        minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
+      });
+      resultMask = applyMaskAdjust(recovered, image.width, image.height, maskAdjust);
+    }
+    const composed = await composeResult(image, resultMask);
+    resultCanvas = composed.canvas;
+    preview = composed.preview;
+  }
+
+  if (!resultCanvas || !preview) return;
+  beginLibraryRun();
+  restoringWorkspace = true;
+  try {
+    finishResult(resultCanvas, preview, `${image.width}x${image.height}`, 'final', resultMask);
+  } finally {
+    restoringWorkspace = false;
+  }
+  if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(resultCanvas);
+  log('Restored the last workspace from this device.');
 }
 
 function applyLibrarySaveUi(): void {
@@ -3234,6 +3880,10 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
     const entryId = session.nextId;
     currentPhotoLibraryId = entryId;
     libraryBlobs.set(entryId, librarySource);
+    const projectId = newProjectId();
+    projectCreatedAt = Date.now();
+    setActiveProjectId(projectId);
+    libraryProjectIds.set(entryId, projectId);
     applySession({
       type: 'add',
       name: currentImageName,
@@ -3245,6 +3895,10 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
   } else {
     currentPhotoLibraryId = pendingLibraryEntryId;
     pendingLibraryEntryId = null;
+    setActiveProjectId(
+      currentPhotoLibraryId != null ? libraryProjectIds.get(currentPhotoLibraryId) ?? null : null,
+    );
+    projectCreatedAt = Date.now();
   }
   // Clear any previous error text so a successful load after a rejected one does
   // not leave a stale error on the stage line.
@@ -3273,6 +3927,8 @@ async function loadImageFromUrl(url: string): Promise<void> {
   // The result editor's before/after slider needs the source pixels too.
   if (currentObjectUrl && currentObjectUrl !== url) URL.revokeObjectURL(currentObjectUrl);
   currentObjectUrl = url;
+  projectCreatedAt = Date.now();
+  setActiveProjectId(newProjectId());
   // A new photo invalidates the previous job (same guard as loadImageFromFile).
   invalidateActiveJob();
   showInputImage(img);
@@ -3287,6 +3943,7 @@ function waitForModel(): Promise<void> {
 
 function settleModel(error: string | null): void {
   modelLoadInFlight = false;
+  updateConsoleBusy();
   if (error) {
     modelError = error;
   } else {
@@ -3310,6 +3967,7 @@ function settleModel(error: string | null): void {
 // for Wi-Fi, which the periodic loop handles).
 function handleModelCancel(): void {
   modelLoadInFlight = false;
+  updateConsoleBusy();
   window.smokeModelPaused = true;
   for (const w of modelWaiters.splice(0)) w.reject(new MeteredPauseError());
   setSelectorsDisabled(false);
@@ -3588,7 +4246,14 @@ function handleResultReady(msg: Extract<WorkerProgressMessage, { kind: 'result-r
   // pre-processing used), so crop the padding away before upscaling.
   const inputSize = msg.inputSize ?? MODEL_SIZE;
   const rect = letterboxRect(image.width, image.height, inputSize);
-  const maskU8 = cropLetterboxMask(probabilityToMask(msg.mask), inputSize, rect);
+  const rawMask = probabilityToMask(msg.mask);
+  lastRawMask = {
+    bytes: new Uint8Array(rawMask),
+    width: inputSize,
+    height: inputSize,
+    inputSize,
+  };
+  const maskU8 = cropLetterboxMask(rawMask, inputSize, rect);
   const upscaled = upscaleMask(maskU8, rect.width, rect.height, image.width, image.height);
   // The model occasionally floods the whole frame (keeps the background
   // attached). Detect that and recover a real cut-out from the border-connected
@@ -3729,6 +4394,9 @@ function handleTiledResultReady(
 // worker never holds more than one tile's tensors. The composite happens in
 // handleTiledResultReady once the last tile lands.
 async function runTiledInference(image: ImageData): Promise<void> {
+  // Tiled runs have no single model-input mask; persist the stitched full-res
+  // mask instead (see persistActiveProject).
+  lastRawMask = null;
   const plan = planTiles(image.width, image.height, tileGrid);
   const stitcher = new TileStitcher(image.width, image.height, plan);
   const jobId = activeJobId;
@@ -3855,6 +4523,7 @@ function finishResult(
   mask: Uint8ClampedArray | null = null,
 ): void {
   lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
   lastResultImageData = currentImageData;
   resultCompareBeforeUrl = null;
@@ -3883,6 +4552,7 @@ function finishResult(
     endProcPhase();
     studioResult();
     markJobSettled();
+    queuePersistProject(canvas, mask);
   } else {
     // The Stage-1 preview is already exportable; only the label differs.
     setConsoleStatus('Preview ready — refining edges…', true);
@@ -3895,8 +4565,9 @@ function finishResult(
 
   const pct = (alpha.opaqueFraction * 100).toFixed(1);
   // A valid, displayable result exists now. The client de-duplicates, so the
-  // interim preview and the refined final emit a single success per run.
-  trackProcessingSucceeded();
+  // interim preview and the refined final emit a single success per run. A
+  // restored workspace did not run the model, so it is not a new success.
+  if (!restoringWorkspace) trackProcessingSucceeded();
   log(`Rendered cut-out (${size}) as ${exportFormatInfo(exportFormat).label} on a ${describeChoice(background)} background, ${pct}% opaque.`);
   log(`Output alpha: ${formatOutputAlphaStats(alpha)}.`);
   // A faint whole-frame wash (the ghost), a fully transparent frame, or a frame
@@ -3978,6 +4649,7 @@ function loadSelectedModel(): void {
   if (workerFailed) return;
   if (modelLoadInFlight) return;
   modelLoadInFlight = true;
+  updateConsoleBusy();
   modelReady = false;
   modelError = null;
   window.smokeModelReady = false;
@@ -4065,7 +4737,137 @@ function updateEnginePill(): void {
   if (enginePillLabelEl) enginePillLabelEl.textContent = label;
   enginePillEl.setAttribute('aria-label', `Execution runtime: ${label}`);
   enginePillEl.title = studioView.running ? `Running on ${label}` : `Active execution runtime: ${label}`;
+  if (enginePopoverOpen) renderEnginePopover();
 }
+
+function formatMemory(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  const mb = bytes / 1048576;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
+}
+
+function readHeapUsage(): { used: number; limit: number } | null {
+  const memory = (
+    performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }
+  ).memory;
+  if (!memory || !memory.jsHeapSizeLimit) return null;
+  return { used: memory.usedJSHeapSize, limit: memory.jsHeapSizeLimit };
+}
+
+function engineRuntimeLabel(): string {
+  return enginePillEl?.dataset.runtime === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WASM)';
+}
+
+// The chip is a status control, not a settings menu: it opens a small card with
+// what the engine is doing and how much memory the tab is using.
+function renderEnginePopover(): void {
+  if (!enginePopoverEl) return;
+  const rows: Array<[string, string]> = [];
+  const status = studioView.running
+    ? studioView.percent === null
+      ? 'Working'
+      : `Working · ${studioView.percent}%`
+    : studioView.refining
+      ? 'Refining edges'
+      : 'Idle';
+  rows.push(['Status', status]);
+  rows.push(['Runtime', engineRuntimeLabel()]);
+  rows.push([
+    'Model',
+    selectedModel ? `${selectedModel.label} · ${formatMemory(selectedModel.size)}` : 'Not loaded yet',
+  ]);
+  if (gpuState?.adapter) rows.push(['GPU adapter', gpuState.adapter]);
+  if (navigator.hardwareConcurrency) rows.push(['CPU threads', String(navigator.hardwareConcurrency)]);
+  const heap = readHeapUsage();
+  if (heap) rows.push(['JS heap', `${formatMemory(heap.used)} / ${formatMemory(heap.limit)}`]);
+
+  enginePopoverEl.replaceChildren();
+  const title = document.createElement('div');
+  title.className = 'enginePopoverTitle';
+  title.append(document.createTextNode('Runtime status'));
+  const badge = document.createElement('span');
+  badge.className = 'enginePopoverBadge';
+  badge.textContent = engineRuntimeLabel();
+  title.append(badge);
+  enginePopoverEl.append(title);
+
+  const list = document.createElement('dl');
+  list.className = 'enginePopoverRows';
+  for (const [key, value] of rows) {
+    const dt = document.createElement('dt');
+    dt.textContent = key;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    dd.title = value;
+    list.append(dt, dd);
+  }
+  enginePopoverEl.append(list);
+
+  if (heap) {
+    const bar = document.createElement('div');
+    bar.className = 'enginePopoverBar';
+    const fill = document.createElement('span');
+    fill.className = 'enginePopoverBarFill';
+    fill.style.width = `${Math.min(100, Math.round((heap.used / heap.limit) * 100))}%`;
+    bar.append(fill);
+    enginePopoverEl.append(bar);
+  }
+}
+
+function positionEnginePopover(): void {
+  if (!enginePopoverEl || !enginePillEl) return;
+  const margin = 8;
+  const width = Math.min(304, window.innerWidth - margin * 2);
+  enginePopoverEl.style.width = `${width}px`;
+  const height = enginePopoverEl.offsetHeight;
+  const rect = enginePillEl.getBoundingClientRect();
+  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
+  let top = rect.bottom + 8;
+  if (top + height > window.innerHeight - margin) {
+    top = Math.max(margin, rect.top - height - 8);
+  }
+  enginePopoverEl.style.left = `${left}px`;
+  enginePopoverEl.style.top = `${top}px`;
+}
+
+function setEnginePopoverOpen(open: boolean): void {
+  if (!enginePopoverEl || !enginePillEl) return;
+  enginePopoverOpen = open;
+  if (open) {
+    renderEnginePopover();
+    enginePopoverEl.hidden = false;
+    enginePillEl.setAttribute('aria-expanded', 'true');
+    positionEnginePopover();
+  } else {
+    enginePopoverEl.hidden = true;
+    enginePillEl.setAttribute('aria-expanded', 'false');
+  }
+}
+
+enginePillEl?.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setEnginePopoverOpen(!enginePopoverOpen);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!enginePopoverOpen) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (enginePopoverEl?.contains(target) || enginePillEl?.contains(target)) return;
+  setEnginePopoverOpen(false);
+});
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key !== 'Escape' || !enginePopoverOpen) return;
+    event.stopPropagation();
+    setEnginePopoverOpen(false);
+    enginePillEl?.focus();
+  },
+  true,
+);
+window.addEventListener('resize', () => {
+  if (enginePopoverOpen) positionEnginePopover();
+});
 
 function announceModel(): void {
   if (!selectedModel) return;
@@ -4199,6 +5001,7 @@ function setMaskAdjust(adjust: MaskAdjust): void {
   saveMaskAdjust();
   applyMaskUi();
   updateReprocessButton();
+  scheduleMaskSettingsSave();
   log(`Mask adjust: threshold ${adjust.threshold || 'off'}, feather ${adjust.feather || 'off'}`);
 }
 
@@ -4477,6 +5280,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
       clearOutput();
       currentImageName = item.name;
       lastResultCanvas = canvas;
+      productOffset = { x: 0, y: 0 };
       lastPreviewCanvas = preview;
       lastResultAlpha = canvasAlphaBytes(canvas);
       resultRevision += 1;
@@ -4773,6 +5577,7 @@ function restoreStep(snapshot: StepSnapshot): void {
   currentObjectUrl = snapshot.objectUrl;
   currentImageName = snapshot.imageName;
   lastResultCanvas = snapshot.result;
+  productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = snapshot.preview;
   lastResultImageData = snapshot.resultImageData;
   resultCompareBeforeUrl = snapshot.compareBeforeUrl;
@@ -5281,15 +6086,26 @@ function finishedRun(): void {
   log(`Model: ${model}`);
 }
 
+// One persistent input: a detached element can be collected while the native
+// chooser is open, losing the change event.
+let photoFileInput: HTMLInputElement | null = null;
+
 function chooseFile(): void {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'image/jpeg,image/png,image/webp';
-  input.onchange = async () => {
-    const f = input.files?.[0];
-    if (f) await loadImageFromFile(f);
-  };
-  input.click();
+  if (!photoFileInput) {
+    const input = document.createElement('input');
+    input.id = 'photoFileInput';
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp';
+    input.hidden = true;
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (f) await loadImageFromFile(f);
+      input.value = '';
+    });
+    studioEl.append(input);
+    photoFileInput = input;
+  }
+  photoFileInput.click();
 }
 
 // Drag/drop (MVP §6) and keyboard activation of the drop zone (it is a
@@ -5499,6 +6315,7 @@ function currentProcPercent(downloadPercent = 0): number | null {
 
 function refreshProcPercent(downloadPercent = 0): void {
   studioProgress(currentProcPercent(downloadPercent));
+  if (activeProcPhase) procStageLabelEl.textContent = phaseTerm(activeProcPhase);
 }
 
 let lastLoadStage: LoadStage | null = null;
@@ -5521,7 +6338,7 @@ function resetProgressClock(): void {
 
 // ——— Progress rendering ———
 // Renders a checkpoint to the stage line, updates the progress ring and the
-// step list, and logs each new stage exactly once, so the log reads as an
+// single phase term, and logs each new stage exactly once, so the log reads as an
 // ordered timeline of the load rather than a stream of percentages.
 function updateLoadProgress(msg: {
   stage: LoadStage;
@@ -5541,17 +6358,15 @@ function updateLoadProgress(msg: {
   const pct = Math.max(0, Math.min(100, Math.round(msg.percent)));
   if (phase === 'download') {
     // Only the download has a real, measurable percentage; the panel maps it into
-    // its band of the run.
-    studioProgress(currentProcPercent(pct));
-    procStageLabelEl.textContent = 'Downloading model';
+    // its band of the run beside the global percentage.
+    refreshProcPercent(pct);
   } else {
     // Everything else (runtime, session creation) is not a measurable
     // percentage, so the panel stays indeterminate rather than lying.
     // A cached model reports its download stage during the run; once it is past
     // that, move the panel from the download band into the prepare band.
     if (activeProcPhase === 'download') beginProcPhase('prepare', phaseExpectedMs('prepare', 0));
-    studioProgress(currentProcPercent());
-    procStageLabelEl.textContent = PHASE_LABELS[phase];
+    refreshProcPercent();
   }
 
   if (msg.stage !== lastLoadStage) {
@@ -5800,6 +6615,22 @@ async function boot(): Promise<void> {
   } else {
     autoLoadModel();
   }
+
+  // Durable storage is best-effort and never blocks the first paint. Restore
+  // the last workspace after the model path is wired so a reloaded phone shows
+  // its cut-out even while the model is still absent.
+  void ensurePersistentStorage()
+    .then((health) =>
+      log(
+        health.persisted
+          ? `Storage is persistent (${health.percentUsed}% of quota used).`
+          : 'Storage is best-effort; the browser may evict it under pressure.',
+      ),
+    )
+    .catch(() => {});
+  void restorePersistedProject().catch((e) =>
+    log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`),
+  );
 
   // Keep checking for an unmetered link: if this visit is waiting on a metered
   // connection (or the download failed), the model still downloads in the

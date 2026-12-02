@@ -77,3 +77,15 @@ export const PHASE_EXPECTED_MS: Record<ProcPhase, number> = {
 export function phaseExpectedMs(phase: ProcPhase, inferenceMs: number): number {
   return phase === 'inference' ? inferenceMs : PHASE_EXPECTED_MS[phase];
 }
+
+/** The single short term shown beside the global percentage. */
+export const PHASE_TERMS: Record<ProcPhase, string> = {
+  download: 'Download model',
+  prepare: 'Build inference files',
+  inference: 'Remove background',
+  finalize: 'Remove background',
+};
+
+export function phaseTerm(phase: ProcPhase): string {
+  return PHASE_TERMS[phase];
+}

@@ -9,6 +9,7 @@
 
 import type { ScenePlacement, SceneShadow } from './catalog';
 import {
+  anchorShadow,
   backgroundRect,
   productRect,
   shadowPlan,
@@ -94,16 +95,41 @@ function drawShadowLayer(
   const image = mctx.getImageData(0, 0, maskWidth, maskHeight);
   const alpha = new Uint8ClampedArray(maskWidth * maskHeight);
   for (let i = 0; i < alpha.length; i++) alpha[i] = image.data[i * 4 + 3];
+  let minX = maskWidth;
+  let minY = maskHeight;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < maskHeight; y++) {
+    const row = y * maskWidth;
+    for (let x = 0; x < maskWidth; x++) {
+      if (alpha[row + x] > 8) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return;
   image.data.set(shadowMaskRgba(alpha, maskWidth, maskHeight, layer.blur * scale));
   mctx.putImageData(image, 0, 0);
 
-  const drawHeight = rect.height * layer.scaleY;
-  const drawY = rect.y + rect.height - drawHeight + layer.offsetY;
+  // Anchor on the silhouette's own base, not the canvas edge: a cut-out with
+  // transparent padding would otherwise push the shadow away and leave a gap.
+  const box = anchorShadow(
+    rect,
+    {
+      left: minX / maskWidth,
+      right: (maxX + 1) / maskWidth,
+      bottom: (maxY + 1) / maskHeight,
+    },
+    layer,
+  );
   ctx.save();
   ctx.globalAlpha = layer.opacity;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(mask.canvas, rect.x + layer.offsetX, drawY, rect.width, drawHeight);
+  ctx.drawImage(mask.canvas, box.x, box.y, box.width, box.height);
   ctx.restore();
 }
 

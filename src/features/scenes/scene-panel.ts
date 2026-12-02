@@ -88,8 +88,9 @@ export interface ScenePanel {
   isOpen(): boolean;
   /** True once a scene has actually been composited for the current product. */
   hasScene(): boolean;
-  /** The cut-out changed (new run, retouch, restored bulk result). */
-  refreshProduct(): void;
+  /** The cut-out changed (new run, retouch, restored bulk result). `force`
+   *  invalidates the cached product even when the canvas identity is unchanged. */
+  refreshProduct(force?: boolean): void;
   /**
    * Renders the current scene at an arbitrary size for another export surface
    * (the Social tab). Returns null before the first cut-out or when the scene
@@ -234,9 +235,18 @@ function shadowMenuTemplate(): string {
       <input id="sceneShadowBlur" type="range" min="0" max="200" step="5" value="100" />
     </div>
     <div class="sceneControl">
-      <div class="sceneControlLabel"><label for="sceneShadowOffset">Offset</label><span id="sceneShadowOffsetValue" class="sceneControlValue">100%</span></div>
-      <input id="sceneShadowOffset" type="range" min="0" max="200" step="5" value="100" />
+      <div class="sceneControlLabel"><label for="sceneShadowAngle">Angle</label><span id="sceneShadowAngleValue" class="sceneControlValue">0°</span></div>
+      <input id="sceneShadowAngle" type="range" min="-180" max="180" step="1" value="0" />
     </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowDistance">Distance</label><span id="sceneShadowDistanceValue" class="sceneControlValue">100%</span></div>
+      <input id="sceneShadowDistance" type="range" min="0" max="200" step="5" value="100" />
+    </div>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowBase">Base</label><span id="sceneShadowBaseValue" class="sceneControlValue">50%</span></div>
+      <input id="sceneShadowBase" type="range" min="0" max="100" step="5" value="50" />
+    </div>
+    <p class="sceneMenuHint">Base flattens the shadow onto the product so they stay in contact.</p>
   `;
 }
 
@@ -390,7 +400,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const shadowToggle = must<HTMLInputElement>('sceneShadowToggle');
   const shadowOpacityInput = must<HTMLInputElement>('sceneShadowOpacity');
   const shadowBlurInput = must<HTMLInputElement>('sceneShadowBlur');
-  const shadowOffsetInput = must<HTMLInputElement>('sceneShadowOffset');
+  const shadowAngleInput = must<HTMLInputElement>('sceneShadowAngle');
+  const shadowDistanceInput = must<HTMLInputElement>('sceneShadowDistance');
+  const shadowBaseInput = must<HTMLInputElement>('sceneShadowBase');
   const fitSelect = must<HTMLSelectElement>('sceneFit');
   const backdropInput = must<HTMLInputElement>('sceneBackdrop');
   const posXValue = must<HTMLElement>('scenePosXValue');
@@ -398,7 +410,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const scaleValue = must<HTMLElement>('sceneScaleValue');
   const shadowOpacityValue = must<HTMLElement>('sceneShadowOpacityValue');
   const shadowBlurValue = must<HTMLElement>('sceneShadowBlurValue');
-  const shadowOffsetValue = must<HTMLElement>('sceneShadowOffsetValue');
+  const shadowAngleValue = must<HTMLElement>('sceneShadowAngleValue');
+  const shadowDistanceValue = must<HTMLElement>('sceneShadowDistanceValue');
+  const shadowBaseValue = must<HTMLElement>('sceneShadowBaseValue');
   const effectsToggle = must<HTMLInputElement>('sceneEffectsToggle');
   const effectsSwitchText = must<HTMLElement>('sceneEffectsSwitchText');
   const effectsResetBtn = must<HTMLButtonElement>('sceneEffectsReset');
@@ -530,7 +544,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     shadowToggle.checked = a.shadow.enabled;
     shadowOpacityInput.value = String(Math.round(a.shadow.opacity * 100));
     shadowBlurInput.value = String(Math.round(a.shadow.blur * 100));
-    shadowOffsetInput.value = String(Math.round(a.shadow.offset * 100));
+    shadowAngleInput.value = String(Math.round(a.shadow.angle));
+    shadowDistanceInput.value = String(Math.round(a.shadow.offset * 100));
+    shadowBaseInput.value = String(Math.round(a.shadow.base * 100));
     fitSelect.value = a.fit;
     backdropInput.value = state.backdrop;
     formatSelect.value = state.format;
@@ -540,10 +556,14 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     scaleValue.textContent = `${Math.round(a.scale * 100)}%`;
     shadowOpacityValue.textContent = `${Math.round(a.shadow.opacity * 100)}%`;
     shadowBlurValue.textContent = `${Math.round(a.shadow.blur * 100)}%`;
-    shadowOffsetValue.textContent = `${Math.round(a.shadow.offset * 100)}%`;
+    shadowAngleValue.textContent = `${a.shadow.angle > 0 ? '+' : ''}${Math.round(a.shadow.angle)}°`;
+    shadowDistanceValue.textContent = `${Math.round(a.shadow.offset * 100)}%`;
+    shadowBaseValue.textContent = `${Math.round(a.shadow.base * 100)}%`;
     shadowOpacityInput.disabled = !a.shadow.enabled;
     shadowBlurInput.disabled = !a.shadow.enabled;
-    shadowOffsetInput.disabled = !a.shadow.enabled;
+    shadowAngleInput.disabled = !a.shadow.enabled;
+    shadowDistanceInput.disabled = !a.shadow.enabled;
+    shadowBaseInput.disabled = !a.shadow.enabled;
     stageEl.dataset.shadows = a.shadow.enabled ? 'on' : 'off';
     syncEffectsControls();
     updateStageMeta();
@@ -1158,8 +1178,20 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       interactive: true,
     });
   });
-  shadowOffsetInput.addEventListener('input', () => {
-    applyState(updateShadow(state, { offset: Number(shadowOffsetInput.value) / 100 }), {
+  shadowAngleInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { angle: Number(shadowAngleInput.value) }), {
+      sync: true,
+      interactive: true,
+    });
+  });
+  shadowDistanceInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { offset: Number(shadowDistanceInput.value) / 100 }), {
+      sync: true,
+      interactive: true,
+    });
+  });
+  shadowBaseInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { base: Number(shadowBaseInput.value) / 100 }), {
       sync: true,
       interactive: true,
     });
@@ -1239,10 +1271,10 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   drawerCloseBtn.addEventListener('click', () => options.onCloseDrawer?.());
   clearBtn.addEventListener('click', () => options.onExit?.());
 
-  function refreshProduct(): void {
+  function refreshProduct(force = false): void {
     if (disposed) return;
     const product = options.getProduct();
-    if (product === productSource) {
+    if (product === productSource && !force) {
       updateExportAvailability();
       return;
     }

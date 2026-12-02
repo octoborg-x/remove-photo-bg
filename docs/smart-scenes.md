@@ -65,11 +65,14 @@ new pack needs no editor changes.
 1. **Background** — `cover` fills the frame and crops; `contain` shows the whole
    image and paints the chosen backdrop colour behind it.
 2. **Shadows** — two layers derived from the product's alpha mask:
-   - ambient: wide blur, low opacity, offset down and out;
+   - ambient: wide blur, low opacity, cast along `angle` at `distance`;
    - contact: tight blur, higher opacity, squashed to the product's base.
    The mask is downscaled to at most 384 px before blurring, so a 4000 px photo
-   costs the same as a small one. Shadows are drawn before the product and never
-   touch the source asset.
+   costs the same as a small one. Both layers are anchored to the opaque
+   silhouette's own bottom edge (not the product rectangle), so transparent
+   padding cannot open a gap between the product and its shadow. `base` flattens
+   the ambient layer onto that edge. Shadows are drawn before the product and
+   never touch the source asset.
 3. **Product** — aspect-preserving box inside the scene's `maxWidth`/`maxHeight`,
    multiplied by the user's scale, moved by the position sliders, clamped inside
    the frame.

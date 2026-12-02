@@ -600,8 +600,27 @@ describe('result toolbar, compare, and quality report', () => {
 
   it('fades the Photo view when a bulk image is opened', () => {
     expect(MAIN).toMatch(/function replayStepFade\(/);
-    expect(MAIN).toMatch(/await loadImageFromFile\(file\);\s*replayStepFade\(\)/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file, librarySavingEnabled, false\);\s*replayStepFade\(\)/);
     expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
+  });
+
+  it('waits for the play button when a Library or Bulk photo opens', () => {
+    expect(MAIN).toMatch(/autoProcess = true/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file, false, false\)/);
+    expect(MAIN).toMatch(/function startProcessing\(/);
+    expect(MAIN).toMatch(/inputProcessBtn\?\.addEventListener\('click'/);
+    expect(MAIN).toMatch(/processBtn\?\.addEventListener\('click'/);
+  });
+
+  it('offers an open-in menu from Library and Bulk cards', () => {
+    expect(MAIN).toMatch(/function createCardEditButton\(/);
+    expect(MAIN).toMatch(/showOpenInMenu\(/);
+    expect(MAIN).toMatch(/openInSceneBtn\?\.addEventListener\('click'/);
+  });
+
+  it('refreshes the Scene product after an edit', () => {
+    expect(MAIN).toMatch(/scenePanel\.refreshProduct\(true\)/);
+    expect(SCENE_PANEL).toMatch(/refreshProduct\(force = false\)/);
   });
 
   it('fades every appearing button and respects reduced motion', () => {

@@ -1808,6 +1808,20 @@
   .resultIconBtn[hidden] {
     display: none;
   }
+  /* The play action is the last icon and stays visually apart from the edit
+     tools: it starts a manual process/re-process from the Photo result. */
+  .processBtn {
+    margin-left: 0.35rem;
+    border-color: color-mix(in oklab, var(--color-blue-500) 45%, var(--color-slate-200));
+    color: var(--color-blue-700);
+  }
+  .processBtn:hover {
+    background: var(--color-blue-50);
+    color: var(--color-blue-800, #1e40af);
+  }
+  .processBtn[hidden] {
+    display: none;
+  }
 
   /* Download dropdown: an icon button opens this fixed menu with the image
      type select and the download action. */
@@ -1960,6 +1974,41 @@
   .inputPreview:focus-visible .inputPreviewHint {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
+  }
+  /* Manual start: an image opened from the Library or Bulk queue waits here
+     until the user presses play. */
+  .inputProcessBtn {
+    position: absolute;
+    right: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    padding: 0;
+    border-radius: 9999px;
+    border: 1px solid color-mix(in oklab, var(--color-blue-500) 55%, transparent);
+    background: color-mix(in oklab, var(--color-white) 88%, transparent);
+    color: var(--color-blue-700);
+    box-shadow: 0 8px 22px rgb(15 23 42 / 0.22);
+    cursor: pointer;
+    z-index: 3;
+    transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease;
+  }
+  .inputProcessBtn:hover {
+    background: var(--color-white);
+    color: var(--color-blue-800, #1e40af);
+    transform: translateY(-50%) scale(1.05);
+  }
+  .inputProcessBtn svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    margin-left: 0.1rem;
+  }
+  .inputProcessBtn[hidden] {
+    display: none;
   }
   .dropZone {
     flex: none;
@@ -5754,6 +5803,83 @@ button {
   }
   .libraryRemove:hover {
     background: rgb(15 23 42 / 0.85);
+  }
+
+  /* Shared thumbnail wrapper + edit action for Library and Bulk cards. The
+     pencil sits at the bottom-left of the image and opens the "open in" menu. */
+  .cardThumbWrap {
+    position: relative;
+    display: block;
+    line-height: 0;
+  }
+  .cardEditBtn {
+    position: absolute;
+    left: 0.3rem;
+    bottom: 0.3rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.45rem;
+    height: 1.45rem;
+    padding: 0;
+    border-radius: 0.45rem;
+    border: 1px solid rgb(255 255 255 / 0.35);
+    background: rgb(15 23 42 / 0.68);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.12s ease, transform 0.12s ease;
+  }
+  .cardEditBtn:hover {
+    background: var(--color-blue-600);
+    transform: scale(1.06);
+  }
+  .cardEditBtn svg {
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+
+  /* Shared "open in" menu anchored to the edit action. */
+  .openInMenu {
+    position: fixed;
+    z-index: 220;
+    min-width: 10.5rem;
+    padding: 0.35rem;
+    border-radius: 0.7rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    box-shadow: 0 18px 40px rgb(15 23 42 / 0.22);
+  }
+  .openInMenu[hidden] {
+    display: none;
+  }
+  .openInMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.6rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--color-slate-700);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .openInMenuItem:hover:not(:disabled) {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .openInMenuItem:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .openInMenuItem svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
   }
   .libraryToolbar {
     display: flex;

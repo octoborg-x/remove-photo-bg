@@ -52,6 +52,8 @@ describe('scene selection', () => {
       opacity: 1.5,
       blur: 0.5,
       offset: 0.25,
+      angle: 0,
+      base: 0.5,
     });
   });
 
@@ -150,5 +152,21 @@ describe('render key', () => {
     expect(sceneRenderKey(base, 400, 300, 1)).not.toBe(key);
     expect(sceneRenderKey(base, 800, 600, 2)).not.toBe(key);
     expect(sceneRenderKey(setBackdrop(base, '#000000'), 800, 600, 1)).not.toBe(key);
+    expect(
+      sceneRenderKey(
+        { ...base, adjustments: updateShadow(base, { angle: 45 }).adjustments },
+        800,
+        600,
+        1,
+      ),
+    ).not.toBe(key);
+    expect(
+      sceneRenderKey(
+        { ...base, adjustments: updateShadow(base, { base: 0.8 }).adjustments },
+        800,
+        600,
+        1,
+      ),
+    ).not.toBe(key);
   });
 });

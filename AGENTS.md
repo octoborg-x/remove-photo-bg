@@ -86,6 +86,13 @@ photo stays visible while a panel is open; only the panel items scroll. The
 gallery is a horizontal strip of exactly two rows. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom.
+Shadow controls are opacity, blur, angle, distance and base: `shadowPlan` rotates
+the scene's cast vector by the user's angle, and `anchorShadow` pins both layers
+to the opaque silhouette's own bottom edge so transparent padding cannot leave a
+gap between the product and its shadow. A crop, resize or retouch calls
+`scenePanel.refreshProduct(true)`, which invalidates the cached product even
+when the canvas identity is unchanged, so Scene always composites the edited
+cut-out.
 On left/right docks the panels cap at 32vw each, so opening both on a narrow
 desktop cannot collapse the product frame. The library has its own dock buttons
 (`data-scene-library-dock`) and the same three edges, applied to
@@ -171,6 +178,18 @@ from its stored blob. The grid supports a name filter, per-card selection,
 select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
 the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
 The library is never persisted across reloads.
+
+## Opening images from Library / Bulk
+
+Library and Bulk cards carry a pencil at the bottom-left (`data-edit-action`,
+`createCardEditButton` in `main.ts`) that opens the shared `#openInMenu` with
+**Open in Photo** and **Open in Scene**. Scene is disabled for an entry without a
+cut-out. A photo opened from either queue loads with `loadImageFromFile(file,
+..., false)`: it does **not** start inference. The Photo input preview shows a
+play button (`#inputProcessBtn`), and the result bar shows `#processBtn`, both
+wired to `startProcessing()` → `runSmoke()`; a local file picked by the user
+still auto-starts. `reopenEntry` and `openBulkItemInStep` both pass
+`autoProcess = false`.
 
 ## Console & engine controls
 

@@ -294,6 +294,15 @@ const libraryStatTotalEl = document.getElementById('libraryStatTotal');
 const libraryFilterInput = document.getElementById('libraryFilter') as HTMLInputElement | null;
 const librarySelectAllEl = document.getElementById('librarySelectAll') as HTMLInputElement | null;
 const libraryExportSelectedBtn = document.getElementById('libraryExportSelected') as HTMLButtonElement | null;
+// Manual process/re-process play buttons and the shared Library/Bulk "open in"
+// menu. The Photo tab never starts inference by itself when a photo came from
+// one of those queues; the user fires it with the play button.
+const inputProcessBtn = document.getElementById('inputProcessBtn') as HTMLButtonElement | null;
+const processBtn = document.getElementById('processBtn') as HTMLButtonElement | null;
+const openInMenuEl = document.getElementById('openInMenu');
+const openInPhotoBtn = document.getElementById('openInPhoto') as HTMLButtonElement | null;
+const openInSceneBtn = document.getElementById('openInScene') as HTMLButtonElement | null;
+let openInContext: { kind: 'library' | 'bulk'; id: number } | null = null;
 
 // Smart Scenes owns the Scene tab: the preview canvas paints the stage, the
 // library sits beside it, and the adjust/shadow/background controls are dropdown
@@ -587,6 +596,8 @@ function renderStudioView(): void {
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
+  if (inputProcessBtn) inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
+  if (processBtn) processBtn.hidden = !(phase === 'result' && studioView.hasResult && !studioView.running);
   if (studioView.percent === null) {
     procPctEl.textContent = '—';
   } else {
@@ -1529,6 +1540,7 @@ function clearOutput(): void {
   lastResultImageData = null;
   resultCompareBeforeUrl = null;
   lastResultAlpha = null;
+  scenePanel.refreshProduct(true);
   setResultCompare(false);
   if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = true;
   outputSection.hidden = true;
@@ -1969,6 +1981,9 @@ function commitEditedResult(
     ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
     : null;
   resultRevision += 1;
+  // Keep the Scene tab's cached product in step with the edited cut-out even
+  // while the Scene tab is closed: a resize must change the composited product.
+  scenePanel.refreshProduct(true);
   // Keep the library entry in step with the edited cut-out so re-opening it
   // restores what the user sees, not the pre-crop pixels.
   storeLibraryResult(canvas);
@@ -2568,6 +2583,7 @@ async function saveRetouch(): Promise<void> {
     lastPreviewCanvas = preview;
     lastResultAlpha = bytes;
     resultRevision += 1;
+    scenePanel.refreshProduct(true);
     outputSection.hidden = false;
     renderResultPreview();
     applyFormatUi();
@@ -3159,6 +3175,7 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
 
 function renderLibrary(): void {
   if (!libraryGridEl) return;
+  hideOpenInMenu();
   const visible = visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
@@ -3198,7 +3215,17 @@ function renderLibrary(): void {
     thumb.className = 'libraryThumb';
     thumb.alt = '';
     thumb.src = entry.resultUrl ?? entry.originalUrl;
-    card.appendChild(thumb);
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'cardThumbWrap';
+    thumbWrap.appendChild(thumb);
+    thumbWrap.appendChild(
+      createCardEditButton(
+        { kind: 'library', id: entry.id },
+        Boolean(entry.resultUrl),
+        entry.name,
+      ),
+    );
+    card.appendChild(thumbWrap);
 
     const meta = document.createElement('div');
     meta.className = 'libraryMeta';
@@ -3326,12 +3353,14 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
   resultCompareBeforeUrl = null;
   lastResultAlpha = canvasAlphaBytes(canvas);
   resultRevision += 1;
+  scenePanel.refreshProduct(true);
   resultSettingsKey = engineSettingsKey();
   applySession({ type: 'activate', id: entry.id });
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
   studioResult();
+  setStudioTab('step', true);
   log(`Reopened library cut-out (${entry.width}x${entry.height}).`);
 }
 
@@ -3349,7 +3378,7 @@ async function reopenEntry(id: number): Promise<void> {
   pendingLibraryEntryId = id;
   applySession({ type: 'activate', id });
   const file = new File([blob], entry.name, { type: blob.type });
-  await loadImageFromFile(file, false);
+  await loadImageFromFile(file, false, false);
 }
 
 // Mark the start of a new run: its preview and refined final update one entry,
@@ -3794,7 +3823,11 @@ libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLib
 applyLibrarySaveUi();
 renderLibrary();
 
-async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled): Promise<void> {
+async function loadImageFromFile(
+  file: File,
+  addToLibrary = librarySavingEnabled,
+  autoProcess = true,
+): Promise<void> {
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
   const typeCheck = validateFileTypeAndSize(file);
@@ -3899,11 +3932,17 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
   }
   // Clear any previous error text so a successful load after a rejected one does
   // not leave a stale error on the stage line.
-  setStage(modelReady ? 'Removing the background…' : 'Photo ready — waiting for the model…');
-  // Do not log the filename (MVP §8: no filenames, EXIF, or raw user input).
-  log(`Loaded image: ${canvas.width}x${canvas.height}`);
-  // Choosing the photo is the action: start removing the background right away.
-  autoStartIfReady();
+  // Choosing a local photo is the action, so it starts right away. A photo
+  // opened from the Library or Bulk queue waits for the play button instead.
+  if (autoProcess) {
+    setStage(modelReady ? 'Removing the background…' : 'Photo ready — waiting for the model…');
+    // Do not log the filename (MVP §8: no filenames, EXIF, or raw user input).
+    log(`Loaded image: ${canvas.width}x${canvas.height}`);
+    autoStartIfReady();
+  } else {
+    setStage('Photo ready — press play to remove the background.');
+    log(`Loaded image: ${canvas.width}x${canvas.height} (waiting for the play button).`);
+  }
 }
 
 async function loadImageFromUrl(url: string): Promise<void> {
@@ -4003,6 +4042,18 @@ function autoStartIfReady(): void {
       activeRunPromise = null;
     });
   }
+}
+
+/**
+ * The manual run: a photo opened from the Library or Bulk queue waits for this
+ * play action, and the same action re-processes a finished cut-out with the
+ * current engine settings.
+ */
+function startProcessing(): void {
+  if (!currentImageData || studioView.running) return;
+  setSidebarCollapsed(true);
+  setStudioTab('step', true);
+  void runSmoke();
 }
 
 async function initWorker(): Promise<void> {
@@ -4526,6 +4577,7 @@ function finishResult(
   resultCompareBeforeUrl = null;
   lastResultAlpha = mask ? new Uint8ClampedArray(mask) : null;
   resultRevision += 1;
+  scenePanel.refreshProduct(true);
   // Add (or update) this run's session-library entry with the pixels shown.
   storeLibraryResult(canvas);
 
@@ -5281,6 +5333,7 @@ async function openBulkItemInStep(id: number): Promise<void> {
       lastPreviewCanvas = preview;
       lastResultAlpha = canvasAlphaBytes(canvas);
       resultRevision += 1;
+      scenePanel.refreshProduct(true);
       resultSettingsKey = engineSettingsKey();
       outputSection.hidden = false;
       setStudioTab('step', true);
@@ -5297,12 +5350,74 @@ async function openBulkItemInStep(id: number): Promise<void> {
   if (!blob) return;
   setStudioTab('step', true);
   const file = new File([blob], item.name, { type: blob.type || 'image/png' });
-  await loadImageFromFile(file);
+  await loadImageFromFile(file, librarySavingEnabled, false);
   replayStepFade();
+}
+
+function hideOpenInMenu(): void {
+  if (openInMenuEl) openInMenuEl.hidden = true;
+  openInContext = null;
+}
+
+function showOpenInMenu(
+  anchor: HTMLElement,
+  context: { kind: 'library' | 'bulk'; id: number },
+  sceneAvailable: boolean,
+): void {
+  if (!openInMenuEl) return;
+  openInContext = context;
+  if (openInSceneBtn) openInSceneBtn.disabled = !sceneAvailable;
+  openInMenuEl.hidden = false;
+  const rect = anchor.getBoundingClientRect();
+  const width = openInMenuEl.offsetWidth;
+  const height = openInMenuEl.offsetHeight;
+  const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+  const top =
+    rect.bottom + height + 8 > window.innerHeight
+      ? Math.max(8, rect.top - height - 4)
+      : rect.bottom + 4;
+  openInMenuEl.style.left = `${left}px`;
+  openInMenuEl.style.top = `${top}px`;
+}
+
+async function openImageIn(target: 'photo' | 'scene'): Promise<void> {
+  const context = openInContext;
+  hideOpenInMenu();
+  if (!context) return;
+  if (context.kind === 'library') {
+    await reopenEntry(context.id);
+  } else {
+    await openBulkItemInStep(context.id);
+  }
+  if (target === 'scene' && lastResultCanvas) setStudioTab('scene', true);
+}
+
+function createCardEditButton(
+  context: { kind: 'library' | 'bulk'; id: number },
+  sceneAvailable: boolean,
+  name: string,
+): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'cardEditBtn';
+  button.dataset.editAction = '';
+  button.setAttribute('aria-label', `Open ${name} in Photo or Scene`);
+  button.title = 'Open in Photo or Scene';
+  button.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>';
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    showOpenInMenu(button, context, sceneAvailable);
+  });
+  button.addEventListener('keydown', (event) => event.stopPropagation());
+  return button;
 }
 
 function renderBulk(): void {
   if (!bulkGridEl) return;
+  hideOpenInMenu();
   bulkGridEl.innerHTML = '';
   if (bulkEmptyEl) bulkEmptyEl.hidden = bulkState.items.length > 0;
   const capacity = bulkCapacity(bulkState);
@@ -5353,7 +5468,13 @@ function renderBulk(): void {
       thumb.style.backgroundImage = 'none';
       thumb.style.backgroundColor = toRgba(item.background);
     }
-    card.appendChild(thumb);
+    const thumbWrap = document.createElement('div');
+    thumbWrap.className = 'cardThumbWrap';
+    thumbWrap.appendChild(thumb);
+    thumbWrap.appendChild(
+      createCardEditButton({ kind: 'bulk', id: item.id }, bulkResults.has(item.id), item.name),
+    );
+    card.appendChild(thumbWrap);
 
     const meta = document.createElement('div');
     meta.className = 'bulkMeta';
@@ -5947,6 +6068,31 @@ reprocessBtn?.addEventListener('click', () => {
   setStudioTab('step', true);
   void runSmoke();
 });
+
+inputProcessBtn?.addEventListener('click', (event) => {
+  // The preview itself opens the file picker; the play button must not.
+  event.stopPropagation();
+  startProcessing();
+});
+inputProcessBtn?.addEventListener('keydown', (event) => event.stopPropagation());
+processBtn?.addEventListener('click', () => startProcessing());
+
+openInPhotoBtn?.addEventListener('click', () => void openImageIn('photo'));
+openInSceneBtn?.addEventListener('click', () => void openImageIn('scene'));
+document.addEventListener('pointerdown', (event) => {
+  if (!openInMenuEl || openInMenuEl.hidden) return;
+  const target = event.target as Element | null;
+  if (openInMenuEl.contains(event.target as Node)) return;
+  if (target?.closest?.('.cardEditBtn')) return;
+  hideOpenInMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && openInMenuEl && !openInMenuEl.hidden) {
+    hideOpenInMenu();
+  }
+});
+window.addEventListener('resize', hideOpenInMenu);
+window.addEventListener('scroll', hideOpenInMenu, true);
 
 // Restore every engine control to its default: the GPU gate's provider, mask
 // threshold/feather off, tiling off, and the stock edge-refinement config.

@@ -29,6 +29,38 @@ and the CSP stays `connect-src 'self'`. See `docs/analytics-architecture.md`,
 uploads everywhere except the text-only analytics module, which is separately
 asserted to contain no image code.
 
+## Durable workspace (IndexedDB)
+
+`src/storage/workspace-db.ts` persists the last few photo projects locally so a
+reload or a mobile renderer kill can show the existing result without a second
+inference. `saveWorkspaceItem` writes a metadata record (name, dimensions,
+model/provider, timing, mask settings, WebP thumbnail) plus a separate artifacts
+record (downscaled source blob, quantized 8-bit raw mask, input size). The mask is
+kept at the model's input resolution (512² ≈ 262 KB) and upscaled with bilinear
+smoothing on restore, so a retouch starts from the same cut-out. `listProjects`
+is newest-first, and `pruneOldProjects` drops the oldest artifacts beyond
+`MAX_STORED_PROJECTS` (30) or `MAX_STORED_BYTES` (100 MB), always keeping the
+newest project. Nothing leaves the browser. Crop, resize and retouch store the
+finished PNG as `resultBlob` (with an empty mask) so restore is exact; a tiled
+run stores its already-adjusted full-resolution mask and restore skips mask
+recovery for it.
+
+`src/storage/quota.ts` is best-effort only: `ensurePersistentStorage()` asks for
+`navigator.storage.persist()` and never blocks on failure. `main.ts` persists the
+source when a photo is added, then result/mask after each final (including crop,
+resize and retouch), through a serialized `projectWriteQueue`. Writes are gated
+by `navigator.webdriver` (Puppeteer stays deterministic); append `?persist=1` to
+opt in under automation. `restorePersistedProject()` runs after the model wiring
+and uses `finishResult()` with the stored canvas, so the restore path reuses the
+normal result/library UI but skips success analytics.
+
+The service worker (`public/sw.js`) precaches the app shell from the
+build-generated `/precache-manifest.json` into a build-keyed
+`remove-bg-shell-*` cache; in dev there is no manifest, the shell cache stays
+empty, and shell requests are never intercepted, so HMR and page-level request
+interception keep working. Models keep their own per-sha buckets; WASM stays in
+the `CACHE_VERSION` bucket instead of being duplicated in the shell cache.
+
 ## Smart Scenes (static product backgrounds)
 
 `src/features/scenes/` composites the existing cut-out onto static WebP
@@ -59,11 +91,11 @@ desktop cannot collapse the product frame. The library has its own dock buttons
 (`data-scene-library-dock`) and the same three edges, applied to
 `#sceneWorkspace[data-library-dock]`; the two panels only close each other when
 they share an edge (or always on a phone), so the library can stay open beside
-the tool sidebar. `#sceneLibraryBtn` brings the gallery back. Format, size and
-download stay behind `#sceneExportToggle`, a download icon button in the library
-footer (`#sceneExport.sceneDrawerFoot`, built by `scene-panel.ts`) that expands
-`#sceneExportBody`; the gallery scrolls under the foot, there is no download
-icon in `.sceneActionsBar` and no export popover.
+the tool sidebar. `#sceneLibraryBtn` brings the gallery back. Download is its own
+tool, not a library footer: `#sceneExportBtn` (a download icon in
+`.sceneActionsBar`) opens `#sceneMenuExport` in the same `#sceneInspector`
+sidebar as adjust/shadow/background/effects. Format, size and the download button
+live only in that panel; there is no `#sceneExport` footer and no export popover.
 Both sidebars are resizable from the edge facing the product
 (`#sceneInspectorResize`, `#sceneDrawerResize`) through one shared
 `wireScenePanelResize` in `main.ts`. They are two views of **one sidebar frame**:
@@ -71,9 +103,11 @@ both read and write the same `--scene-side-size`/`--scene-side-height` (persiste
 as `remove-bg:scene-sidebar`, `{inspectorDock, libraryDock, size, height}`; the
 legacy `remove-bg:scene-inspector` / `remove-bg:scene-library-dock` values are
 still migrated), so swapping the library for a tool never resizes — and never
-re-renders — the product stage. A null size keeps the CSS default (18rem), so the
-panel box is fixed by the dock and the viewport — never by the open tool's
-content; switching tools only scrolls `.sceneInspectorBody`. The studio shell is flush and square-cornered: the
+re-renders — the product stage. A null size keeps the CSS defaults (18rem wide,
+40% tall), so the panel box is fixed by the dock and the viewport — never by the
+open tool's content or by whether the gallery images have loaded; switching
+tools only scrolls `.sceneInspectorBody`. Dragging either panel stores the size
+and the other reuses it, so the height no longer jumps when returning to Scenes. The studio shell is flush and square-cornered: the
 `.studioBody` has no gutter, `.studioTabBody` carries one small 0.5rem inset
 around the panel, and a studio-scoped `border-radius: 0` squares every surface
 (spinners exempt).

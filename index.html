@@ -2106,6 +2106,22 @@
                                 <circle cx="12" cy="12" r="3.2" />
                               </svg>
                             </button>
+                            <button
+                              id="sceneExportBtn"
+                              type="button"
+                              class="resultIconBtn"
+                              aria-haspopup="dialog"
+                              aria-expanded="false"
+                              aria-controls="sceneMenuExport"
+                              aria-label="Download scene"
+                              title="Download scene"
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                              </svg>
+                            </button>
                           </div>
                         </div>
                         <div id="sceneFrame" class="sceneFrame">
@@ -2121,7 +2137,6 @@
                       </div>
                       <aside id="sceneDrawer" class="sceneDrawer" aria-label="Scene library" hidden>
                         <div id="sceneEditor"></div>
-                        <div id="sceneExport" class="sceneDrawerFoot"></div>
                         <div
                           id="sceneDrawerResize"
                           class="sceneDrawerResize"
@@ -2162,6 +2177,7 @@
                             <div id="sceneMenuShadow" class="sceneMenu" role="dialog" aria-label="Scene shadow" hidden></div>
                             <div id="sceneMenuBg" class="sceneMenu" role="dialog" aria-label="Scene background" hidden></div>
                             <div id="sceneMenuEffects" class="sceneMenu sceneMenuEffects" role="dialog" aria-label="Photography effects" hidden></div>
+                            <div id="sceneMenuExport" class="sceneMenu" role="dialog" aria-label="Download scene" hidden></div>
                           </div>
                         </div>
                         <div id="sceneInspectorResize" class="sceneInspectorResize" role="separator" aria-label="Resize scene tools" title="Drag to resize"></div>

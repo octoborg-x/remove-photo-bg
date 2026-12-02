@@ -213,6 +213,15 @@ import {
   type CropRect,
   type Size,
 } from './features/background-removal/image-edit';
+import { ensurePersistentStorage } from './storage/quota';
+import {
+  saveWorkspaceItem,
+  loadProjectArtifacts,
+  listProjects,
+  updateProjectMaskSettings,
+  type ProjectRecord,
+  type ProjectArtifacts,
+} from './storage/workspace-db';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
@@ -310,19 +319,20 @@ const sceneMenuEls = {
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
   background: document.getElementById('sceneMenuBg')! as HTMLElement,
   effects: document.getElementById('sceneMenuEffects')! as HTMLElement,
+  export: document.getElementById('sceneMenuExport')! as HTMLElement,
 };
 const sceneMenuButtons = {
   adjust: document.getElementById('sceneAdjustBtn') as HTMLButtonElement | null,
   shadow: document.getElementById('sceneShadowBtn') as HTMLButtonElement | null,
   background: document.getElementById('sceneBgBtn') as HTMLButtonElement | null,
   effects: document.getElementById('sceneEffectsBtn') as HTMLButtonElement | null,
+  export: document.getElementById('sceneExportBtn') as HTMLButtonElement | null,
 };
 
 let sceneMode = false;
 
 const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
-  foot: document.getElementById('sceneExport')!,
   stage: sceneStageEl,
   menus: sceneMenuEls,
   getProduct: () => lastResultCanvas,
@@ -669,6 +679,7 @@ const SCENE_TOOL_TITLES: Record<keyof typeof sceneMenuEls, string> = {
   shadow: 'Shadow',
   background: 'Background',
   effects: 'Photography effects',
+  export: 'Download scene',
 };
 const sceneLibraryDockButtons = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-scene-library-dock]'),
@@ -1369,6 +1380,22 @@ function savePref(key: string, value: unknown): void {
 let currentImage: HTMLImageElement | null = null;
 let currentImageData: ImageData | null = null;
 let currentObjectUrl: string | null = null;
+
+// ——— Durable workspace (IndexedDB) ———
+// The active project survives a mobile renderer kill: its source blob, raw mask
+// and settings are restored on boot without re-downloading or re-running ONNX.
+const ACTIVE_PROJECT_KEY = 'remove-bg:activeProjectId';
+let activeProjectId: string | null = null;
+let projectCreatedAt = 0;
+/** Session-library entry -> persisted project id (versions share the source). */
+const libraryProjectIds = new Map<number, string>();
+/** The model-input mask of the current run, quantized to 512 × 512 bytes. */
+let lastRawMask: { bytes: Uint8Array; width: number; height: number; inputSize: number } | null =
+  null;
+let maskSettingsTimer: number | null = null;
+let projectWriteQueue: Promise<void> = Promise.resolve();
+/** Restoring re-runs the result path; it must not overwrite the stored record. */
+let restoringWorkspace = false;
 // The step photo's object URL while a bulk batch swaps images through the same
 // loader; the batch restores it when it finishes.
 let protectedObjectUrl: string | null = null;
@@ -1493,6 +1520,7 @@ function clearOutput(): void {
   // A new photo or a re-process discards any in-progress retouch session. The
   // edit was never committed, so dropping it is exactly a Cancel.
   if (retouchSession || retouchModeOpen) discardRetouchSession();
+  lastRawMask = null;
   outputBox.innerHTML = '';
   outputBox.classList.remove('hasResultCompare');
   resultCompareFigure = null;
@@ -1954,6 +1982,7 @@ function commitEditedResult(
   renderStudioView();
   updateRetouchUi();
   updateReprocessButton();
+  queuePersistEditedProject(canvas);
   log(message);
 }
 
@@ -2547,6 +2576,7 @@ async function saveRetouch(): Promise<void> {
     applyFormatUi();
     updateDownloadUi();
     updateReprocessButton();
+    queuePersistEditedProject(canvas);
     log(
       `Manual retouch saved: ${s.history.strokes.length} stroke${s.history.strokes.length === 1 ? '' : 's'}, ` +
         `cleanup ${s.cleanupApplied ? 'applied' : 'not applied'}.`,
@@ -3289,6 +3319,8 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
   clearOutput();
   currentImageName = entry.name;
   currentPhotoLibraryId = entry.id;
+  setActiveProjectId(libraryProjectIds.get(entry.id) ?? null);
+  projectCreatedAt = Date.now();
   currentRunStoredEntryId = null;
   lastResultCanvas = canvas;
   productOffset = { x: 0, y: 0 };
@@ -3328,6 +3360,7 @@ async function reopenEntry(id: number): Promise<void> {
 function beginLibraryRun(): void {
   currentRunStoredEntryId = null;
   libraryRunToken += 1;
+  lastRawMask = null;
 }
 
 // PNG encodes are serialised so the preview's result cannot land after the
@@ -3399,6 +3432,292 @@ async function storeLibraryResultNow(
     resultUrl: url,
     createdAt: Date.now(),
   });
+}
+
+// ——— Durable workspace ———
+// IndexedDB keeps the source photo and the model's raw mask on the device, so a
+// reload after a mobile renderer kill reopens the exact result without a model
+// download or a second inference. WebDriver sessions start clean unless they
+// opt in with ?persist=1, so automated runs never inherit an earlier project.
+function workspacePersistenceEnabled(): boolean {
+  return !navigator.webdriver || urlParams.get('persist') === '1';
+}
+
+function newProjectId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `project-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function setActiveProjectId(id: string | null): void {
+  activeProjectId = id;
+  try {
+    if (id) localStorage.setItem(ACTIVE_PROJECT_KEY, id);
+    else localStorage.removeItem(ACTIVE_PROJECT_KEY);
+  } catch {
+    // Storage can be blocked; the in-memory id still serves this session.
+  }
+}
+
+function readActiveProjectId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function thumbnailFromCanvas(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  const maxSide = 160;
+  const scale = Math.min(1, maxSide / Math.max(1, Math.max(canvas.width, canvas.height)));
+  const width = Math.max(1, Math.round(canvas.width * scale));
+  const height = Math.max(1, Math.round(canvas.height * scale));
+  const small = document.createElement('canvas');
+  small.width = width;
+  small.height = height;
+  const ctx = small.getContext('2d');
+  if (!ctx) return Promise.resolve(null);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, width, height);
+  return new Promise((resolve) => {
+    if (typeof small.toBlob !== 'function') return resolve(null);
+    small.toBlob((blob) => resolve(blob), 'image/webp', 0.8);
+  });
+}
+
+async function sourceBlobForProject(): Promise<Blob | null> {
+  if (currentPhotoLibraryId != null) {
+    const stored = libraryBlobs.get(currentPhotoLibraryId);
+    if (stored) return stored;
+  }
+  return currentImageData ? canvasToPngBlob(canvasFromImageData(currentImageData)) : null;
+}
+
+function projectMeta(thumbnail: Blob): ProjectRecord | null {
+  if (!activeProjectId || !currentImageData) return null;
+  const now = Date.now();
+  return {
+    id: activeProjectId,
+    name: currentImageName,
+    createdAt: projectCreatedAt || now,
+    updatedAt: now,
+    width: currentImageData.width,
+    height: currentImageData.height,
+    modelId: selectedModel?.id ?? 'unknown',
+    provider: window.smokeProvider ?? selectedProvider,
+    inferenceMs: timings.length ? timings[timings.length - 1] : 0,
+    maskThreshold: maskAdjust.threshold,
+    maskFeather: maskAdjust.feather,
+    thumbnailBlob: thumbnail,
+  };
+}
+
+async function persistActiveProject(
+  resultCanvas: HTMLCanvasElement,
+  fullResMask: Uint8ClampedArray | null,
+): Promise<void> {
+  if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
+  const sourceBlob = await sourceBlobForProject();
+  if (!sourceBlob) return;
+  const thumbnail = await thumbnailFromCanvas(resultCanvas);
+  if (!thumbnail) return;
+  const meta = projectMeta(thumbnail);
+  if (!meta) return;
+  const raw = lastRawMask;
+  const artifacts: ProjectArtifacts = raw
+    ? {
+        id: meta.id,
+        sourceBlob,
+        maskBuffer: raw.bytes.slice().buffer,
+        maskWidth: raw.width,
+        maskHeight: raw.height,
+        maskFullRes: false,
+        inputSize: raw.inputSize,
+      }
+    : {
+        id: meta.id,
+        sourceBlob,
+        maskBuffer: fullResMask ? new Uint8Array(fullResMask).buffer : new ArrayBuffer(0),
+        maskWidth: currentImageData.width,
+        maskHeight: currentImageData.height,
+        maskFullRes: true,
+        inputSize: 0,
+      };
+  await saveWorkspaceItem(meta, artifacts);
+  log('Workspace saved on this device; it reopens after a reload.');
+}
+
+async function persistEditedProject(resultCanvas: HTMLCanvasElement): Promise<void> {
+  if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
+  const [sourceBlob, resultBlob, thumbnail] = await Promise.all([
+    sourceBlobForProject(),
+    canvasToPngBlob(resultCanvas),
+    thumbnailFromCanvas(resultCanvas),
+  ]);
+  if (!sourceBlob || !resultBlob || !thumbnail) return;
+  const meta = projectMeta(thumbnail);
+  if (!meta) return;
+  // The raw mask no longer matches the edited geometry, so the result itself is
+  // the restore source.
+  await saveWorkspaceItem(meta, {
+    id: meta.id,
+    sourceBlob,
+    maskBuffer: new ArrayBuffer(0),
+    maskWidth: 0,
+    maskHeight: 0,
+    maskFullRes: false,
+    inputSize: 0,
+    resultBlob,
+  });
+  log('Edited result saved on this device.');
+}
+
+function queuePersistProject(
+  resultCanvas: HTMLCanvasElement,
+  fullResMask: Uint8ClampedArray | null,
+): void {
+  if (restoringWorkspace) return;
+  const projectId = activeProjectId;
+  projectWriteQueue = projectWriteQueue
+    .then(() => {
+      if (projectId !== activeProjectId) return;
+      return persistActiveProject(resultCanvas, fullResMask);
+    })
+    .catch((e) =>
+      log(`WARNING: could not persist the workspace (${e instanceof Error ? e.message : String(e)}).`),
+    );
+}
+
+function queuePersistEditedProject(resultCanvas: HTMLCanvasElement): void {
+  const projectId = activeProjectId;
+  projectWriteQueue = projectWriteQueue
+    .then(() => {
+      if (projectId !== activeProjectId) return;
+      return persistEditedProject(resultCanvas);
+    })
+    .catch((e) =>
+      log(`WARNING: could not persist the edited result (${e instanceof Error ? e.message : String(e)}).`),
+    );
+}
+
+function scheduleMaskSettingsSave(): void {
+  if (!activeProjectId || !workspacePersistenceEnabled()) return;
+  if (maskSettingsTimer !== null) window.clearTimeout(maskSettingsTimer);
+  maskSettingsTimer = window.setTimeout(() => {
+    maskSettingsTimer = null;
+    if (!activeProjectId) return;
+    void updateProjectMaskSettings(activeProjectId, maskAdjust.threshold, maskAdjust.feather).catch(
+      () => {},
+    );
+  }, 300);
+}
+
+/** Rebuilds the last active project on boot from the stored source + mask. */
+async function restorePersistedProject(): Promise<void> {
+  if (!workspacePersistenceEnabled()) return;
+  const id = readActiveProjectId();
+  if (!id) return;
+  const artifacts = await loadProjectArtifacts(id).catch(() => null);
+  if (!artifacts) return;
+  const meta = (await listProjects().catch(() => [])).find((p) => p.id === id) ?? null;
+
+  const sourceUrl = URL.createObjectURL(artifacts.sourceBlob);
+  let img: HTMLImageElement;
+  try {
+    img = await loadImageElement(sourceUrl);
+  } catch {
+    URL.revokeObjectURL(sourceUrl);
+    return;
+  }
+  const sourceCanvas = canvasFromImage(img);
+  const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    URL.revokeObjectURL(sourceUrl);
+    return;
+  }
+  const image = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
+
+  invalidateActiveJob();
+  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+  currentImage = img;
+  currentImageData = image;
+  currentObjectUrl = sourceUrl;
+  currentImageName = meta?.name ?? 'Photo';
+  showInputImage(img);
+  setActiveProjectId(id);
+  projectCreatedAt = meta?.createdAt ?? Date.now();
+  if (meta) {
+    maskAdjust = {
+      threshold: Number.isFinite(meta.maskThreshold) ? meta.maskThreshold : 0,
+      feather: Number.isFinite(meta.maskFeather) ? meta.maskFeather : 0,
+    };
+    applyMaskUi();
+  }
+  clearOutput();
+
+  const libUrl = URL.createObjectURL(artifacts.sourceBlob);
+  const entryId = session.nextId;
+  currentPhotoLibraryId = entryId;
+  libraryBlobs.set(entryId, artifacts.sourceBlob);
+  libraryProjectIds.set(entryId, id);
+  applySession({
+    type: 'add',
+    name: currentImageName,
+    width: image.width,
+    height: image.height,
+    originalUrl: libUrl,
+    createdAt: meta?.createdAt ?? Date.now(),
+  });
+
+  let resultCanvas: HTMLCanvasElement | null = null;
+  let preview: HTMLCanvasElement | null = null;
+  let resultMask: Uint8ClampedArray | null = null;
+
+  if (artifacts.resultBlob) {
+    const resultUrl = URL.createObjectURL(artifacts.resultBlob);
+    try {
+      const resultImg = await loadImageElement(resultUrl);
+      resultCanvas = canvasFromImage(resultImg);
+      preview = previewCanvas(resultCanvas);
+    } finally {
+      URL.revokeObjectURL(resultUrl);
+    }
+  } else if (artifacts.maskBuffer.byteLength > 0) {
+    const inputSize =
+      artifacts.inputSize || Math.round(Math.sqrt(artifacts.maskWidth * artifacts.maskHeight)) || MODEL_SIZE;
+    if (artifacts.maskFullRes) {
+      // Tiled runs store the already-adjusted full-resolution mask, so it must
+      // not go through recovery/thresholding a second time.
+      resultMask = new Uint8ClampedArray(artifacts.maskBuffer);
+    } else {
+      const raw = new Uint8Array(artifacts.maskBuffer);
+      const probabilities = new Float32Array(raw.length);
+      for (let i = 0; i < raw.length; i++) probabilities[i] = raw[i] / 255;
+      const rect = letterboxRect(image.width, image.height, inputSize);
+      const cropped = cropLetterboxMask(probabilityToMask(probabilities), inputSize, rect);
+      const fullMask = upscaleMask(cropped, rect.width, rect.height, image.width, image.height);
+      const { mask: recovered } = recoverForegroundMask(image, fullMask, {
+        minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
+      });
+      resultMask = applyMaskAdjust(recovered, image.width, image.height, maskAdjust);
+    }
+    const composed = await composeResult(image, resultMask);
+    resultCanvas = composed.canvas;
+    preview = composed.preview;
+  }
+
+  if (!resultCanvas || !preview) return;
+  beginLibraryRun();
+  restoringWorkspace = true;
+  try {
+    finishResult(resultCanvas, preview, `${image.width}x${image.height}`, 'final', resultMask);
+  } finally {
+    restoringWorkspace = false;
+  }
+  if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(resultCanvas);
+  log('Restored the last workspace from this device.');
 }
 
 function applyLibrarySaveUi(): void {
@@ -3561,6 +3880,10 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
     const entryId = session.nextId;
     currentPhotoLibraryId = entryId;
     libraryBlobs.set(entryId, librarySource);
+    const projectId = newProjectId();
+    projectCreatedAt = Date.now();
+    setActiveProjectId(projectId);
+    libraryProjectIds.set(entryId, projectId);
     applySession({
       type: 'add',
       name: currentImageName,
@@ -3572,6 +3895,10 @@ async function loadImageFromFile(file: File, addToLibrary = librarySavingEnabled
   } else {
     currentPhotoLibraryId = pendingLibraryEntryId;
     pendingLibraryEntryId = null;
+    setActiveProjectId(
+      currentPhotoLibraryId != null ? libraryProjectIds.get(currentPhotoLibraryId) ?? null : null,
+    );
+    projectCreatedAt = Date.now();
   }
   // Clear any previous error text so a successful load after a rejected one does
   // not leave a stale error on the stage line.
@@ -3600,6 +3927,8 @@ async function loadImageFromUrl(url: string): Promise<void> {
   // The result editor's before/after slider needs the source pixels too.
   if (currentObjectUrl && currentObjectUrl !== url) URL.revokeObjectURL(currentObjectUrl);
   currentObjectUrl = url;
+  projectCreatedAt = Date.now();
+  setActiveProjectId(newProjectId());
   // A new photo invalidates the previous job (same guard as loadImageFromFile).
   invalidateActiveJob();
   showInputImage(img);
@@ -3917,7 +4246,14 @@ function handleResultReady(msg: Extract<WorkerProgressMessage, { kind: 'result-r
   // pre-processing used), so crop the padding away before upscaling.
   const inputSize = msg.inputSize ?? MODEL_SIZE;
   const rect = letterboxRect(image.width, image.height, inputSize);
-  const maskU8 = cropLetterboxMask(probabilityToMask(msg.mask), inputSize, rect);
+  const rawMask = probabilityToMask(msg.mask);
+  lastRawMask = {
+    bytes: new Uint8Array(rawMask),
+    width: inputSize,
+    height: inputSize,
+    inputSize,
+  };
+  const maskU8 = cropLetterboxMask(rawMask, inputSize, rect);
   const upscaled = upscaleMask(maskU8, rect.width, rect.height, image.width, image.height);
   // The model occasionally floods the whole frame (keeps the background
   // attached). Detect that and recover a real cut-out from the border-connected
@@ -4058,6 +4394,9 @@ function handleTiledResultReady(
 // worker never holds more than one tile's tensors. The composite happens in
 // handleTiledResultReady once the last tile lands.
 async function runTiledInference(image: ImageData): Promise<void> {
+  // Tiled runs have no single model-input mask; persist the stitched full-res
+  // mask instead (see persistActiveProject).
+  lastRawMask = null;
   const plan = planTiles(image.width, image.height, tileGrid);
   const stitcher = new TileStitcher(image.width, image.height, plan);
   const jobId = activeJobId;
@@ -4213,6 +4552,7 @@ function finishResult(
     endProcPhase();
     studioResult();
     markJobSettled();
+    queuePersistProject(canvas, mask);
   } else {
     // The Stage-1 preview is already exportable; only the label differs.
     setConsoleStatus('Preview ready — refining edges…', true);
@@ -4225,8 +4565,9 @@ function finishResult(
 
   const pct = (alpha.opaqueFraction * 100).toFixed(1);
   // A valid, displayable result exists now. The client de-duplicates, so the
-  // interim preview and the refined final emit a single success per run.
-  trackProcessingSucceeded();
+  // interim preview and the refined final emit a single success per run. A
+  // restored workspace did not run the model, so it is not a new success.
+  if (!restoringWorkspace) trackProcessingSucceeded();
   log(`Rendered cut-out (${size}) as ${exportFormatInfo(exportFormat).label} on a ${describeChoice(background)} background, ${pct}% opaque.`);
   log(`Output alpha: ${formatOutputAlphaStats(alpha)}.`);
   // A faint whole-frame wash (the ghost), a fully transparent frame, or a frame
@@ -4660,6 +5001,7 @@ function setMaskAdjust(adjust: MaskAdjust): void {
   saveMaskAdjust();
   applyMaskUi();
   updateReprocessButton();
+  scheduleMaskSettingsSave();
   log(`Mask adjust: threshold ${adjust.threshold || 'off'}, feather ${adjust.feather || 'off'}`);
 }
 
@@ -5744,15 +6086,26 @@ function finishedRun(): void {
   log(`Model: ${model}`);
 }
 
+// One persistent input: a detached element can be collected while the native
+// chooser is open, losing the change event.
+let photoFileInput: HTMLInputElement | null = null;
+
 function chooseFile(): void {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'image/jpeg,image/png,image/webp';
-  input.onchange = async () => {
-    const f = input.files?.[0];
-    if (f) await loadImageFromFile(f);
-  };
-  input.click();
+  if (!photoFileInput) {
+    const input = document.createElement('input');
+    input.id = 'photoFileInput';
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp';
+    input.hidden = true;
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (f) await loadImageFromFile(f);
+      input.value = '';
+    });
+    studioEl.append(input);
+    photoFileInput = input;
+  }
+  photoFileInput.click();
 }
 
 // Drag/drop (MVP §6) and keyboard activation of the drop zone (it is a
@@ -6262,6 +6615,22 @@ async function boot(): Promise<void> {
   } else {
     autoLoadModel();
   }
+
+  // Durable storage is best-effort and never blocks the first paint. Restore
+  // the last workspace after the model path is wired so a reloaded phone shows
+  // its cut-out even while the model is still absent.
+  void ensurePersistentStorage()
+    .then((health) =>
+      log(
+        health.persisted
+          ? `Storage is persistent (${health.percentUsed}% of quota used).`
+          : 'Storage is best-effort; the browser may evict it under pressure.',
+      ),
+    )
+    .catch(() => {});
+  void restorePersistedProject().catch((e) =>
+    log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`),
+  );
 
   // Keep checking for an unmetered link: if this visit is waiting on a metered
   // connection (or the download failed), the model still downloads in the

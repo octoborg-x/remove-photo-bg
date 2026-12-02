@@ -142,7 +142,25 @@ async function chooseFile(page, filePath) {
     const outcome = await chooserPromise;
     if (outcome.chooser) {
       await outcome.chooser.accept([filePath]);
-      return;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const picked = await page
+        .evaluate(() => {
+          const input = document.getElementById('photoFileInput');
+          if ((input?.files?.length ?? 0) > 0) return true;
+          // The app may already have hidden the drop zone and started the run.
+          const dropZone = document.getElementById('dropZone');
+          const preview = document.getElementById('inputPreview');
+          return !!dropZone?.hidden && !!preview && !preview.hidden;
+        })
+        .catch(() => false);
+      if (picked) return;
+      // Chromium occasionally resolves the chooser without wiring the file to
+      // the input. Upload directly to the input the click created.
+      const input = await page.$('#photoFileInput');
+      if (input) {
+        await input.uploadFile(filePath);
+        return;
+      }
     }
   }
   throw new Error(`could not open the file chooser for ${filePath}`);
@@ -1770,30 +1788,45 @@ try {
       `library ${widthLibrary} tool ${widthTool} effects ${widthEffects} back ${widthBack}`,
     );
 
-    const exportToggle = await page.evaluate(() => {
-      const toggle = document.getElementById('sceneExportToggle');
-      const body = document.getElementById('sceneExportBody');
-      const foot = () => Math.round(document.getElementById('sceneExport').getBoundingClientRect().height);
-      const before = { expanded: toggle?.getAttribute('aria-expanded'), hidden: body?.hidden, foot: foot() };
-      toggle?.click();
-      const after = {
-        expanded: toggle?.getAttribute('aria-expanded'),
-        hidden: body?.hidden,
-        foot: foot(),
-        download: !!document.getElementById('sceneDownload'),
+    // Download is its own tool: a download icon in the scene actions opens a
+    // dedicated sidebar panel (no library footer, no popover).
+    const exportTool = await page.evaluate(() => {
+      const button = document.getElementById('sceneExportBtn');
+      const panel = document.getElementById('sceneMenuExport');
+      const before = {
+        expanded: button?.getAttribute('aria-expanded'),
+        hidden: panel?.hidden,
+        inspectorHidden: document.getElementById('sceneInspector')?.hidden,
       };
-      toggle?.click();
+      button?.click();
+      const after = {
+        expanded: button?.getAttribute('aria-expanded'),
+        hidden: panel?.hidden,
+        inspectorHidden: document.getElementById('sceneInspector')?.hidden,
+        title: document.getElementById('sceneInspectorTitle')?.textContent,
+        download: !!document.getElementById('sceneDownload'),
+        format: !!document.getElementById('sceneFormat'),
+        size: !!document.getElementById('sceneSize'),
+        legacyToggle: !!document.getElementById('sceneExportToggle'),
+        legacyFoot: !!document.getElementById('sceneExport'),
+      };
+      button?.click();
       return { before, after };
     });
     record(
-      'the scene download options stay behind their own icon button in the sidebar',
-      exportToggle.before.expanded === 'false' &&
-        exportToggle.before.hidden === true &&
-        exportToggle.after.expanded === 'true' &&
-        exportToggle.after.hidden === false &&
-        exportToggle.after.foot > exportToggle.before.foot + 40 &&
-        exportToggle.after.download,
-      `collapsed ${JSON.stringify(exportToggle.before)} expanded ${JSON.stringify(exportToggle.after)}`,
+      'the scene download is its own tool with a download icon and its own sidebar',
+      exportTool.before.expanded === 'false' &&
+        exportTool.before.hidden === true &&
+        exportTool.after.expanded === 'true' &&
+        exportTool.after.hidden === false &&
+        exportTool.after.inspectorHidden === false &&
+        exportTool.after.title === 'Download scene' &&
+        exportTool.after.download &&
+        exportTool.after.format &&
+        exportTool.after.size &&
+        !exportTool.after.legacyToggle &&
+        !exportTool.after.legacyFoot,
+      `before ${JSON.stringify(exportTool.before)} after ${JSON.stringify(exportTool.after)}`,
     );
 
     // Phones: the scene library is a bottom sheet with two horizontal rows.
@@ -1803,6 +1836,13 @@ try {
       () => document.getElementById('tabScene')?.getAttribute('aria-selected') === 'true',
       { timeout: 10000 },
     );
+    // The download-tool test above may have closed both sidebars; reopen the
+    // library before measuring the phone sheet.
+    await page.evaluate(() => {
+      if (document.getElementById('sceneDrawer')?.hidden) {
+        document.getElementById('sceneLibraryBtn')?.click();
+      }
+    });
     // The sheet slides in; measure it once the bottom edge has settled.
     await page.waitForFunction(
       () => {
@@ -1816,10 +1856,7 @@ try {
       const drawer = document.getElementById('sceneDrawer');
       const gallery = document.getElementById('sceneGallery');
       const scroll = document.querySelector('.sceneScroll');
-      const foot = document.getElementById('sceneExport');
       const dr = drawer.getBoundingClientRect();
-      const sr = scroll.getBoundingClientRect();
-      const fr = foot.getBoundingClientRect();
       const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
       const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
       return {
@@ -1836,19 +1873,13 @@ try {
         uploadInside: drawer.contains(document.querySelector('.sceneCustomUpload')),
         // The product frame stays above the docked library, never behind it.
         productVisible: canvas.height > 24 && canvas.bottom <= dr.top + 1,
-        // Format, size and download are pinned in the library footer, and the
-        // toolbar no longer carries a download icon.
-        footPinned: Math.abs(fr.bottom - dr.bottom) < 2,
-        footBelowScroll: fr.top >= sr.bottom - 1,
-        footVisible: fr.height > 0 && fr.width > 0,
-        format: !!document.getElementById('sceneFormat'),
-        size: !!document.getElementById('sceneSize'),
-        download: !!document.getElementById('sceneDownload'),
-        noToolbarIcon: !document.getElementById('sceneDownloadBtn'),
+        // Download is a toolbar icon that opens its own sidebar tool.
+        toolbarExport: !!document.getElementById('sceneExportBtn'),
+        legacyFoot: !!document.getElementById('sceneExport'),
       };
     });
     record(
-      'the scene library docks under the product on phones with two rows and pinned chrome',
+      'the scene library docks under the product on phones with two rows',
       !sheet.inert &&
         sheet.locked === 'false' &&
         sheet.lockNoteHidden &&
@@ -1861,42 +1892,29 @@ try {
         sheet.headPinned &&
         sheet.uploadInside &&
         sheet.productVisible &&
-        sheet.footPinned &&
-        sheet.footBelowScroll &&
-        sheet.footVisible &&
-        sheet.format &&
-        sheet.size &&
-        sheet.download &&
-        sheet.noToolbarIcon,
-      `locked ${sheet.locked} rows ${sheet.rows}@${sheet.rowHeight}px product ${sheet.productVisible} foot pinned ${sheet.footPinned} icon ${!sheet.noToolbarIcon}`,
+        sheet.toolbarExport &&
+        !sheet.legacyFoot,
+      `locked ${sheet.locked} rows ${sheet.rows}@${sheet.rowHeight}px product ${sheet.productVisible} toolbar export ${sheet.toolbarExport}`,
     );
 
-    // The footer is pinned: scrolling the gallery never moves the controls, so
-    // their offset inside the drawer is unchanged.
-    const footOffset = () =>
+    // Scrolling the gallery never resizes the library panel.
+    const drawerBox = () =>
       page.evaluate(() => {
-        const r = document.getElementById('sceneExport').getBoundingClientRect();
         const d = document.getElementById('sceneDrawer').getBoundingClientRect();
-        return {
-          top: Math.round(r.top - d.top),
-          bottom: Math.round(r.bottom - d.bottom),
-          drawerHeight: Math.round(d.height),
-        };
+        return { top: Math.round(d.top), height: Math.round(d.height) };
       });
-    const footBefore = await footOffset();
+    const drawerBeforeScroll = await drawerBox();
     await page.evaluate(() => {
       const scroll = document.querySelector('.sceneScroll');
       scroll.scrollTop = scroll.scrollHeight;
     });
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const footAfter = await footOffset();
+    const drawerAfterScroll = await drawerBox();
     record(
-      'the scene download controls stay pinned to the library while the gallery scrolls',
-      footBefore.top === footAfter.top &&
-        footBefore.bottom === 0 &&
-        footAfter.bottom === 0 &&
-        footBefore.drawerHeight === footAfter.drawerHeight,
-      `before ${JSON.stringify(footBefore)} after ${JSON.stringify(footAfter)}`,
+      'the scene library keeps its height while the gallery scrolls',
+      drawerBeforeScroll.height === drawerAfterScroll.height &&
+        Math.abs(drawerBeforeScroll.top - drawerAfterScroll.top) <= 12,
+      `before ${JSON.stringify(drawerBeforeScroll)} after ${JSON.stringify(drawerAfterScroll)}`,
     );
     await page.evaluate(() => {
       const scroll = document.querySelector('.sceneScroll');
@@ -1923,30 +1941,48 @@ try {
     );
     await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
 
-    // The tools panel keeps one fixed height while the open tool changes.
+    // Every scene view (library and each tool) keeps one remembered height, and
+    // that height defaults to 40% of the workspace instead of depending on the
+    // gallery's images or the open tool's content.
+    const panelHeight = () =>
+      page.evaluate(() => {
+        const drawer = document.getElementById('sceneDrawer');
+        const inspector = document.getElementById('sceneInspector');
+        const el = drawer.hidden ? inspector : drawer;
+        const workspace = document.getElementById('sceneWorkspace').getBoundingClientRect();
+        return {
+          height: Math.round(el.getBoundingClientRect().height),
+          workspace: Math.round(workspace.height),
+        };
+      });
     await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
     await new Promise((resolve) => setTimeout(resolve, 400));
-    const toolHeights = await page.evaluate(() => ({
-      effects: Math.round(document.getElementById('sceneInspector').getBoundingClientRect().height),
-    }));
+    const effectsHeight = await panelHeight();
+    await page.evaluate(() => document.getElementById('sceneExportBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const exportHeight = await panelHeight();
     await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
     await new Promise((resolve) => setTimeout(resolve, 400));
-    toolHeights.adjust = await page.evaluate(() =>
-      Math.round(document.getElementById('sceneInspector').getBoundingClientRect().height),
-    );
-    record(
-      'the scene tool sidebar keeps one fixed height across tools',
-      toolHeights.adjust > 120 && toolHeights.adjust === toolHeights.effects,
-      `adjust ${toolHeights.adjust} effects ${toolHeights.effects}`,
-    );
-
-    // The library resizes from its top edge on a phone.
+    const adjustHeight = await panelHeight();
     await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
     await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
     await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
       timeout: 5000,
     });
     await new Promise((resolve) => setTimeout(resolve, 350));
+    const libraryHeight = await panelHeight();
+    const defaultHeight = Math.round(libraryHeight.workspace * 0.4);
+    record(
+      'the scene sidebar remembers one height across every tool and the library, defaulting to 40%',
+      effectsHeight.height === exportHeight.height &&
+        exportHeight.height === adjustHeight.height &&
+        adjustHeight.height === libraryHeight.height &&
+        Math.abs(libraryHeight.height - defaultHeight) <= 2,
+      `effects ${effectsHeight.height} export ${exportHeight.height} adjust ${adjustHeight.height} library ${libraryHeight.height} default ${defaultHeight} of ${libraryHeight.workspace}`,
+    );
+
+    // The library resizes from its top edge on a phone, and the new height is
+    // remembered when a tool replaces it.
     const drawerBefore = await page.evaluate(() => {
       const handle = document.getElementById('sceneDrawerResize').getBoundingClientRect();
       return {
@@ -1962,15 +1998,21 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 350));
     const drawerAfter = await page.evaluate(() => ({
       height: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().height),
-      footBottom: Math.round(document.getElementById('sceneExport').getBoundingClientRect().bottom),
       drawerBottom: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().bottom),
     }));
-    record(
-      'the scene library resizes from its top edge on a phone',
-      drawerAfter.height >= drawerBefore.height + 40 &&
-        drawerAfter.footBottom === drawerAfter.drawerBottom,
-      `${drawerBefore.height} -> ${drawerAfter.height} foot ${drawerAfter.footBottom}/${drawerAfter.drawerBottom}`,
+    await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const inspectorAfterResize = await page.evaluate(() =>
+      Math.round(document.getElementById('sceneInspector').getBoundingClientRect().height),
     );
+    record(
+      'the scene library resizes from its top edge on a phone and the tool reuses that height',
+      drawerAfter.height >= drawerBefore.height + 40 &&
+        Math.abs(drawerAfter.drawerBottom - 844) <= 12 &&
+        Math.abs(inspectorAfterResize - drawerAfter.height) <= 2,
+      `${drawerBefore.height} -> ${drawerAfter.height}, bottom ${drawerAfter.drawerBottom}, tool ${inspectorAfterResize}`,
+    );
+    await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
 
     // Narrow desktops: two sidebars must share the workspace, not starve the
     // product frame (its column used to collapse when both panels were open).

@@ -61,12 +61,16 @@ import { encodeSceneCanvas, sceneFormatSupported, triggerDownload } from './scen
 export interface ScenePanelOptions {
   /** The scrolling part of the library: title, categories, gallery, packs. */
   root: HTMLElement;
-  /** The export footer pinned to the bottom of the scene library. */
-  foot: HTMLElement;
   /** The preview stage that sits over the photo frame. */
   stage: HTMLElement;
-  /** Dropdown containers for the product, shadow, background and effects controls. */
-  menus: { adjust: HTMLElement; shadow: HTMLElement; background: HTMLElement; effects: HTMLElement };
+  /** Panels for the product, shadow, background, effects and export tools. */
+  menus: {
+    adjust: HTMLElement;
+    shadow: HTMLElement;
+    background: HTMLElement;
+    effects: HTMLElement;
+    export: HTMLElement;
+  };
   /** The current transparent cut-out, or null before the first result. */
   getProduct: () => HTMLCanvasElement | null;
   /** The drawer's close button: keep the scene, hide the library. */
@@ -162,31 +166,22 @@ function template(): string {
 
 function exportTemplate(): string {
   return `
-    <button id="sceneExportToggle" type="button" class="sceneExportToggle" aria-expanded="false" aria-controls="sceneExportBody">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="7 10 12 15 17 10" />
-        <line x1="12" y1="15" x2="12" y2="3" />
-      </svg>
-      <span class="sceneExportToggleLabel">Download scene</span>
-      <svg class="sceneExportChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </button>
-    <p id="sceneStatus" class="sceneStatus" role="status" aria-live="polite"></p>
-    <div id="sceneExportBody" class="sceneExportBody" hidden>
-      <div class="sceneExportBar">
-        <label class="sceneField" for="sceneFormat">
-          <span>Format</span>
-          <select id="sceneFormat" class="sceneSelect"></select>
-        </label>
-        <label class="sceneField" for="sceneSize">
-          <span>Size</span>
-          <select id="sceneSize" class="sceneSelect"></select>
-        </label>
-        <button id="sceneDownload" type="button" class="sceneDownload btn-obsidian">Download scene</button>
-      </div>
+    <div class="sceneMenuHead">
+      <h5>Download scene</h5>
     </div>
+    <p class="sceneMenuHint">Pick a format and size, then download the scene composite.</p>
+    <div class="sceneExportBar">
+      <label class="sceneField" for="sceneFormat">
+        <span>Format</span>
+        <select id="sceneFormat" class="sceneSelect"></select>
+      </label>
+      <label class="sceneField" for="sceneSize">
+        <span>Size</span>
+        <select id="sceneSize" class="sceneSelect"></select>
+      </label>
+      <button id="sceneDownload" type="button" class="sceneDownload btn-obsidian">Download scene</button>
+    </div>
+    <p id="sceneStatus" class="sceneStatus" role="status" aria-live="polite"></p>
   `;
 }
 
@@ -350,15 +345,14 @@ function effectsMenuTemplate(): string {
 }
 
 export function createScenePanel(options: ScenePanelOptions): ScenePanel {
-  const { root, foot, stage, menus } = options;
+  const { root, stage, menus } = options;
   root.classList.add('sceneEditor');
   root.innerHTML = template();
-  foot.classList.add('sceneDrawerFoot');
-  foot.innerHTML = exportTemplate();
   menus.adjust.innerHTML = adjustMenuTemplate();
   menus.shadow.innerHTML = shadowMenuTemplate();
   menus.background.innerHTML = backgroundMenuTemplate();
   menus.effects.innerHTML = effectsMenuTemplate();
+  menus.export.innerHTML = exportTemplate();
 
   const must = <T extends HTMLElement>(id: string): T => {
     const el = document.getElementById(id);
@@ -379,8 +373,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const formatSelect = must<HTMLSelectElement>('sceneFormat');
   const sizeSelect = must<HTMLSelectElement>('sceneSize');
   const downloadBtn = must<HTMLButtonElement>('sceneDownload');
-  const exportToggleBtn = must<HTMLButtonElement>('sceneExportToggle');
-  const exportBodyEl = must<HTMLElement>('sceneExportBody');
   const drawerCloseBtn = must<HTMLButtonElement>('sceneDrawerClose');
   const resetBtn = must<HTMLButtonElement>('sceneReset');
   const clearBtn = must<HTMLButtonElement>('sceneClear');
@@ -1200,12 +1192,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   effectsCompareBtn.addEventListener('blur', () => setComparing(false));
 
   downloadBtn.addEventListener('click', () => void exportScene());
-  exportToggleBtn.addEventListener('click', () => {
-    const expanding = exportBodyEl.hidden;
-    exportBodyEl.hidden = !expanding;
-    exportToggleBtn.setAttribute('aria-expanded', String(expanding));
-    exportToggleBtn.classList.toggle('is-open', expanding);
-  });
   drawerCloseBtn.addEventListener('click', () => options.onCloseDrawer?.());
   clearBtn.addEventListener('click', () => options.onExit?.());
 

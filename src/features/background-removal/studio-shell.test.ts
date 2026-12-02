@@ -96,7 +96,7 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).toMatch(/\.sceneLoading,\s*\.sceneEmpty\s*\{\s*pointer-events:\s*none/s);
   });
 
-  it('docks the scene library and pins its download options behind an icon', () => {
+  it('docks the scene library and gives download its own tool sidebar', () => {
     expect(SCENE_PANEL).toMatch(
       /data-scene-library-dock="left"[\s\S]*data-scene-library-dock="right"[\s\S]*data-scene-library-dock="bottom"/,
     );
@@ -110,23 +110,24 @@ describe('studio shell wiring (main.ts + index.html)', () => {
       HTML.indexOf('id="panelScene"'),
       HTML.indexOf('id="retouchPanel"'),
     );
-    expect(scenePanel).toMatch(/id="sceneExport"\s+class="sceneDrawerFoot"/);
     expect(scenePanel).toMatch(/id="sceneDrawerResize"/);
-    expect(scenePanel).not.toContain('id="sceneDownloadBtn"');
-    expect(MAIN).not.toMatch(/function setSceneExportOpen\(/);
-    expect(CSS).toMatch(/\.sceneDrawerFoot\s*\{[^}]*border-top/s);
-    // Format, size and download sit behind their own icon toggle in the sidebar.
-    expect(SCENE_PANEL).toMatch(/id="sceneExportToggle"[\s\S]*aria-controls="sceneExportBody"/);
-    expect(SCENE_PANEL).toMatch(/id="sceneExportBody" class="sceneExportBody" hidden/);
-    expect(SCENE_PANEL).toMatch(/exportBodyEl\.hidden = !expanding/);
-    expect(CSS).toMatch(/\.sceneExportBody\[hidden\]\s*\{\s*display:\s*none/);
-    // Both panels share one resizable sidebar frame.
+    expect(scenePanel).not.toContain('id="sceneExport"');
+    expect(scenePanel).not.toContain('sceneDrawerFoot');
+    // Download is its own tool: an icon in the scene actions opens a panel.
+    expect(scenePanel).toMatch(/id="sceneExportBtn"[\s\S]*aria-controls="sceneMenuExport"/);
+    expect(scenePanel).toMatch(/id="sceneMenuExport"\s+class="sceneMenu"/);
+    expect(MAIN).toMatch(/export: document\.getElementById\('sceneMenuExport'\)/);
+    expect(MAIN).toMatch(/export: 'Download scene'/);
+    expect(SCENE_PANEL).toMatch(/menus\.export\.innerHTML = exportTemplate\(\)/);
+    expect(SCENE_PANEL).toMatch(/id="sceneDownload"/);
+    expect(SCENE_PANEL).not.toMatch(/sceneExportToggle|sceneExportBody/);
+    // Both panels share one resizable sidebar frame with a 40% default height.
     expect(MAIN).toMatch(/function wireScenePanelResize\(/);
     expect(MAIN).toMatch(/wireScenePanelResize\(\{\s*handle: sceneDrawerResizeEl/);
     expect(MAIN).toMatch(/wireScenePanelResize\(\{\s*handle: sceneInspectorResizeEl/);
     expect(MAIN).toMatch(/--scene-side-size/);
     expect(CSS).toMatch(/--scene-side-size/);
-    expect(CSS).toMatch(/--scene-side-height/);
+    expect(CSS).toMatch(/--scene-side-height, 40%/);
     expect(CSS).toMatch(/\.sceneInspector\s*\{[^}]*height:\s*min\(var\(--scene-side-height/s);
     // On phones the panels stack under the frame instead of covering the photo.
     expect(CSS).toMatch(/data-library-open='true'\]\[data-library-dock='bottom'\]/);

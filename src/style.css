@@ -4210,62 +4210,22 @@ button {
     width: 0.85rem;
     height: 0.85rem;
   }
-  /* Format, size and download stay pinned to the bottom of the library. */
-  .sceneDrawerFoot {
-    flex: none;
-    padding: 0.55rem 0.7rem 0.7rem;
-    display: flex;
+  /* Download is a tool panel like adjust/shadow/background/effects. */
+  .sceneMenu .sceneExportBar {
     flex-direction: column;
-    gap: 0.35rem;
-    background: color-mix(in srgb, var(--color-white) 92%, transparent);
-    border-top: 1px solid var(--color-slate-200);
-  }
-  .sceneDrawerFoot .sceneExportBar {
+    align-items: stretch;
+    gap: 0.55rem;
     padding-top: 0;
     border-top: 0;
   }
-  /* The download controls stay behind their own icon button in the sidebar. */
-  .sceneExportToggle {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    width: 100%;
-    padding: 0.45rem 0.6rem;
-    border: 1px solid var(--color-slate-200);
-    border-radius: 0.6rem;
-    background: var(--color-white);
-    color: var(--color-slate-800);
-    font-size: 0.78rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .sceneExportToggle:hover {
-    background: var(--color-slate-100);
-  }
-  .sceneExportToggle svg {
-    width: 0.95rem;
-    height: 0.95rem;
+  .sceneMenu .sceneExportBar .sceneField {
     flex: none;
   }
-  .sceneExportToggleLabel {
-    flex: 1 1 auto;
-    text-align: left;
+  .sceneMenu .sceneExportBar .sceneDownload {
+    width: 100%;
   }
-  .sceneExportChevron {
-    transition: transform 0.15s ease;
-  }
-  .sceneExportToggle.is-open .sceneExportChevron {
-    transform: rotate(180deg);
-  }
-  .sceneExportBody {
-    display: flex;
-    flex-direction: column;
-  }
-  .sceneExportBody[hidden] {
-    display: none;
-  }
-  .sceneDrawerFoot .sceneStatus {
-    margin: 0;
+  .sceneMenu .sceneStatus {
+    margin: 0.2rem 0 0;
   }
   /* Both sidebars resize from the edge that faces the product. */
   .sceneDrawerResize {
@@ -5114,7 +5074,7 @@ button {
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 20rem), 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 40%), 60%);
   grid-template-areas: "preview inspector" "drawer drawer";
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-dock='left'] {
@@ -5123,14 +5083,14 @@ button {
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-open='true'][data-inspector-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 18rem), 36%)
-    min(var(--scene-side-height, 18rem), 36%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 40%), 35%)
+    min(var(--scene-side-height, 40%), 35%);
   grid-template-areas: "preview" "drawer" "inspector";
 }
 .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr) auto;
   /* Never let the bottom dock starve the stage on a short window. */
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 18rem), 45%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 40%), 60%);
   grid-template-areas: "preview drawer" "inspector inspector";
 }
 .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'][data-library-dock='left'] {
@@ -5147,17 +5107,6 @@ button {
   max-height: none;
   align-self: stretch;
   border-radius: 0;
-}
-/* A bottom-docked library makes the frame wide: keep the popover's selects
-   compact and right-aligned instead of stretching them across the row. */
-.sceneWorkspace[data-library-dock='bottom'] .sceneExportBar {
-  justify-content: flex-end;
-}
-.sceneWorkspace[data-library-dock='bottom'] .sceneField {
-  flex: 0 1 10rem;
-}
-.sceneWorkspace[data-library-dock='bottom'] .sceneStatus {
-  text-align: right;
 }
 .sceneInspector[hidden] {
   display: none;
@@ -5294,7 +5243,7 @@ button {
     flex: 0 0 auto;
     width: auto;
     max-width: none;
-    height: min(var(--scene-side-height, 56vh), calc(100% - 11rem));
+    height: min(var(--scene-side-height, 40%), calc(100% - 11rem));
     max-height: none;
     align-self: stretch;
   }
@@ -5307,7 +5256,7 @@ button {
        resizing the sidebar. */
     flex: 0 0 auto;
     width: auto;
-    height: min(var(--scene-side-height, 56vh), calc(100% - 11rem));
+    height: min(var(--scene-side-height, 40%), calc(100% - 11rem));
     max-height: none;
     z-index: 1;
     border: 0;

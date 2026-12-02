@@ -212,6 +212,15 @@ redraw.
 
 `PREMIUM_PACKS` lists five collections (Luxury, Seasonal, Moroccan,
 Professional Studio, Lifestyle) with `PRO`/`SOON` badges and one-line copy. They
-are rendered as disabled cards with a lock icon and a gradient placeholder — no
-premium assets are shipped, nothing is purchasable, and clicking them cannot
-change the editor.
+are rendered as disabled cards with a lock icon and a gradient placeholder, so
+clicking them cannot change the editor.
+
+`PREMIUM_SCENES` holds eight concept backgrounds for the same collections,
+including Ramadan, Eid and national-celebration artwork grouped under Seasonal.
+The individual WebPs live in `public/scenes/premium/` with thumbnails in
+`public/scenes/thumbnails/premium-*.webp`. Every entry has
+`status: 'coming-soon'`, is kept out of `FREE_SCENES`, and is not wired into
+selection. The landing page shows them as a non-interactive preview. Nothing is
+purchasable and there is no checkout flow; the collections stay Coming Soon
+until production artwork, placement tuning, entitlement checks and exports are
+complete.

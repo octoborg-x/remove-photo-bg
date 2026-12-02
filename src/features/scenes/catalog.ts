@@ -65,6 +65,7 @@ export interface SceneCategoryOption {
 export const SCENE_ASSET_ROOT = '/scenes';
 export const SCENE_THUMBNAIL_ROOT = `${SCENE_ASSET_ROOT}/thumbnails`;
 export const SCENE_FREE_ROOT = `${SCENE_ASSET_ROOT}/free`;
+export const SCENE_PREMIUM_ROOT = `${SCENE_ASSET_ROOT}/premium`;
 
 export const SCENE_CATEGORY_OPTIONS: readonly SceneCategoryOption[] = [
   { id: 'all', label: 'All' },
@@ -228,7 +229,63 @@ export const PREMIUM_PACKS: readonly ScenePack[] = [
   },
 ];
 
+/**
+ * Premium artwork that is prepared but not selectable yet. These entries give
+ * the landing preview and future scene wiring one source of truth; they are
+ * deliberately kept out of `FREE_SCENES` and every entry stays `coming-soon`
+ * until entitlement, selection and export work end-to-end.
+ */
+export type PremiumSceneStatus = 'coming-soon';
+
+export interface PremiumScenePreview {
+  id: string;
+  pack: ScenePackId;
+  name: string;
+  occasion: string | null;
+  /** Small WebP used by the landing preview. */
+  thumbnail: string;
+  /** Full concept background. */
+  background: string;
+  status: PremiumSceneStatus;
+}
+
+function premiumScene(
+  id: string,
+  pack: ScenePackId,
+  name: string,
+  file: string,
+  occasion: string | null = null,
+): PremiumScenePreview {
+  return {
+    id: `premium-${id}`,
+    pack,
+    name,
+    occasion,
+    thumbnail: `${SCENE_THUMBNAIL_ROOT}/premium-${id}.webp`,
+    background: `${SCENE_PREMIUM_ROOT}/${file}.webp`,
+    status: 'coming-soon',
+  };
+}
+
+export const PREMIUM_SCENES: readonly PremiumScenePreview[] = [
+  premiumScene('luxury-editorial', 'luxury', 'Luxury Editorial', 'luxury-editorial'),
+  premiumScene('seasonal-botanical', 'seasonal', 'Seasonal Botanical', 'seasonal-botanical'),
+  premiumScene('moroccan-riad', 'moroccan', 'Moroccan Riad', 'moroccan-riad'),
+  premiumScene('professional-studio', 'studio', 'Professional Studio', 'professional-studio'),
+  premiumScene('lifestyle-home', 'lifestyle', 'Lifestyle Home', 'lifestyle-home'),
+  premiumScene('ramadan-nights', 'seasonal', 'Ramadan Nights', 'ramadan-nights', 'Ramadan'),
+  premiumScene('eid-celebration', 'seasonal', 'Eid Celebration', 'eid-celebration', 'Eid'),
+  premiumScene(
+    'national-celebration',
+    'seasonal',
+    'National Celebration',
+    'national-celebration',
+    'National celebrations',
+  ),
+];
+
 export const FREE_PACK_SCENE_COUNT = FREE_SCENES.length;
+
 
 /** Scenes in the chosen category, or all of them for 'all'. */
 export function filterScenes(filter: SceneCategoryFilter): readonly Scene[] {
@@ -254,6 +311,11 @@ export function sceneCountByCategory(): Record<SceneCategory, number> {
 /** Every asset the Free Pack references, for preflight and tests. */
 export function freeSceneAssetPaths(): string[] {
   return FREE_SCENES.flatMap((scene) => [scene.thumbnail, scene.background]);
+}
+
+/** Every asset the premium preview references, for preflight and tests. */
+export function premiumSceneAssetPaths(): string[] {
+  return PREMIUM_SCENES.flatMap((scene) => [scene.thumbnail, scene.background]);
 }
 
 export type SceneCardState = 'free' | 'unavailable' | 'locked';

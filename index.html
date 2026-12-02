@@ -5,34 +5,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <title>SmartCutAI — Free In-Browser AI Background Remover, No Upload</title>
+    <title>SmartCutAI — Free Product Photo Editor &amp; In-Browser Background Remover</title>
     <meta
       name="description"
-      content="Free in-browser AI background remover — no upload, no account, no credit packs, no watermark. Up to 20 MB &amp; 4096 px longest side, PNG/JPG/WebP export."
+      content="Create professional product photos in your browser: remove and customize the background, compose 12 free product scenes and export social-ready PNGs. Free, private, on-device editing."
     />
     <link rel="canonical" href="https://remove-photo-bg.vercel.app/" />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta
       name="keywords"
-      content="client-side background remover, in-browser AI background removal, WebGPU background remover, private remove bg, BiRefNet ONNX Web, no-upload background remover"
+      content="product photo editor, in-browser background remover, product background, social media image export, client-side background removal, WebGPU background remover, private remove bg, BiRefNet ONNX Web, no-upload background remover"
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SmartCutAI" />
     <meta property="og:url" content="https://remove-photo-bg.vercel.app/" />
-    <meta property="og:title" content="SmartCutAI — Free In-Browser AI Background Remover, No Upload" />
+    <meta property="og:title" content="SmartCutAI — Free Product Photo Editor &amp; In-Browser Background Remover" />
     <meta
       property="og:description"
-      content="Free in-browser AI background remover — no upload, no account, no credit packs, no watermark. Up to 20 MB &amp; 4096 px longest side, PNG/JPG/WebP export."
+      content="Customize the background, create polished product visuals and prepare social-ready exports in your browser. Free and on-device."
     />
     <meta property="og:image" content="https://remove-photo-bg.vercel.app/assets/brand/smartcutai-og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="SmartCutAI — cut out backgrounds without ever uploading a photo" />
+    <meta property="og:image:alt" content="SmartCutAI — make every product photo ready to sell" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="SmartCutAI — 100% Private In-Browser Background Remover" />
+    <meta name="twitter:title" content="SmartCutAI — Free Product Photo Editor, On-Device" />
     <meta
       name="twitter:description"
-      content="BiRefNet runs locally via ONNX Runtime Web and WebGPU. Fast, free, and 100% private."
+      content="Remove and customize backgrounds, compose product scenes and export social-ready images. Free and private in your browser."
     />
     <meta name="twitter:image" content="https://remove-photo-bg.vercel.app/assets/brand/smartcutai-og.png" />
     <!-- Structured data: product + FAQ + how-to (SEO and generative-engine discoverability). -->
@@ -46,14 +46,18 @@
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Any modern browser",
             "url": "https://remove-photo-bg.vercel.app/",
-            "description": "Free in-browser AI background remover for product photos. Images are processed on-device with WebGPU (GPU) or SIMD WebAssembly (CPU) and are never uploaded. No account, no credit packs, no watermark.",
+            "description": "Free product-photo editor that runs in the browser. Remove and customize the background, compose 12 free product scenes and export social-ready PNGs. Images are processed on-device and are never uploaded. No account, no credit packs, no watermark.",
             "browserRequirements": "Requires WebAssembly SIMD or WebGPU",
+            "isAccessibleForFree": true,
             "softwareHelp": {
               "@type": "CreativeWork",
               "url": "https://remove-photo-bg.vercel.app/MODEL_CARD.md"
             },
             "featureList": [
               "On-device background removal",
+              "Custom background controls",
+              "12 free product scenes",
+              "Social-format export presets",
               "Tiled inference",
               "Guided-filter edge refinement",
               "Flood-mask recovery",
@@ -66,6 +70,14 @@
           {
             "@type": "FAQPage",
             "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Is there a paid VIP plan?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Not yet. The product-photo editor is free now. VIP is planned: premium background collections, 50-image batches, bulk social export and Automation presets. Nothing is purchasable until those features ship, and the premium artwork on the page is a preview only."
+                }
+              },
               {
                 "@type": "Question",
                 "name": "How accurate is it?",
@@ -224,6 +236,7 @@
           <a href="#how" class="hover:text-slate-900 transition-colors whitespace-nowrap">Architecture</a>
           <a href="#benchmarks" class="hover:text-slate-900 transition-colors whitespace-nowrap">Benchmarks</a>
           <a href="#support" class="hover:text-slate-900 transition-colors whitespace-nowrap">Capabilities</a>
+          <a href="#plans" class="hover:text-slate-900 transition-colors whitespace-nowrap">Plans</a>
           <a href="#faq" class="hover:text-slate-900 transition-colors whitespace-nowrap">FAQ</a>
         </nav>
 
@@ -298,6 +311,7 @@
         <a href="#how" class="menuNavLink">Architecture</a>
         <a href="#benchmarks" class="menuNavLink">Benchmarks</a>
         <a href="#support" class="menuNavLink">Capabilities</a>
+        <a href="#plans" class="menuNavLink">Plans</a>
         <a href="#faq" class="menuNavLink">FAQ</a>
         <button type="button" class="menuNavLink menuNavAction" data-studio-launch>Open Studio</button>
       </nav>
@@ -326,16 +340,15 @@
       <section class="pt-7 sm:pt-10 pb-2 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
         <div class="max-w-3xl mx-auto text-center" data-assemble="from-bottom" style="--assemble-delay: 40ms">
           <p class="text-[11px] sm:text-xs font-mono uppercase tracking-[0.14em] text-slate-500 mb-3">
-            On-Device BiRefNet · WebGPU (GPU) &amp; SIMD WASM (CPU) · Background Model 512 (INT8/FP16)
+            Product Photo Studio
           </p>
 
           <h1 class="text-4xl sm:text-5xl lg:text-[3.25rem] font-bold text-slate-900 tracking-[-0.03em] leading-[1.08] text-balance">
-            Cut out backgrounds without ever uploading a photo.
+            Make every product photo ready to sell.
           </h1>
 
           <p class="mt-4 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto text-balance leading-relaxed">
-            Free, clean cut-outs for product photos, done right in your browser. No account, no credit packs, no watermark —
-            your photo never touches a server.
+            Customize the background, create polished product visuals and prepare social-ready exports — right in your browser.
           </p>
 
           <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -345,7 +358,7 @@
               data-studio-launch
               class="btn-obsidian inline-flex items-center gap-2 h-11 px-6 rounded-lg font-medium text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
-              <span>Open Studio</span>
+              <span>Open the free editor</span>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14" />
                 <path d="m12 5 7 7-7 7" />
@@ -355,7 +368,7 @@
               href="#showcase"
               class="btn-surface inline-flex items-center gap-2 h-11 px-5 rounded-lg font-medium text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
-              Inspect Live Cut-Outs
+              Explore the Studio
             </a>
             <button
               type="button"
@@ -368,7 +381,10 @@
           </div>
 
           <p class="mt-4 text-xs sm:text-sm text-slate-500 font-medium">
-            Your photo never leaves this device · Up to 20 MB &amp; 4096 px longest side · PNG, JPG &amp; WebP export · Processes up to 5 photos at once
+            Your photos are processed on your device.
+          </p>
+          <p class="mt-1 text-[11px] sm:text-xs text-slate-400">
+            Up to 20 MB &amp; 4096 px longest side · PNG, JPG &amp; WebP export · Free batch of up to 5 photos
           </p>
         </div>
 
@@ -1099,10 +1115,217 @@
         </div>
       </section>
 
+      <!-- Free vs VIP offer -->
+      <section id="plans" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
+        <div class="text-center max-w-2xl mx-auto mb-10" data-assemble="from-bottom" style="--assemble-delay: 0ms">
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">04 · Free &amp; VIP</p>
+          <h2 class="text-2xl sm:text-4xl font-bold text-slate-900 tracking-[-0.025em] text-balance">
+            Start free. Add more when it ships.
+          </h2>
+          <p class="text-sm sm:text-base text-slate-600 mt-2">
+            The product-photo editor is free and stays free. VIP adds premium backgrounds and higher-volume workflows as
+            each one is finished and tested.
+          </p>
+        </div>
+
+        <div class="planGrid" data-assemble="from-bottom" style="--assemble-delay: 80ms">
+          <article class="planCard" aria-labelledby="planFreeTitle">
+            <div class="planCardHead">
+              <div>
+                <p class="planKicker">Free now</p>
+                <h3 id="planFreeTitle" class="planTitle">Free Editor</h3>
+              </div>
+              <span class="planPrice">$0</span>
+            </div>
+            <p class="planDescription">Everything you need to prepare a polished product photo.</p>
+            <ul class="planBenefits">
+              <li>Customize your background</li>
+              <li>Professional background ready for your product</li>
+              <li>Social formats export</li>
+              <li>Free batch workflow (up to 5 images per batch)</li>
+              <li>Private, on-device editing</li>
+            </ul>
+            <div class="planDetail">
+              <p>
+                <strong>Background controls.</strong> Remove the original background, then fill with transparency,
+                white, a custom colour or an eyedropper sample. Refine the edge with threshold, feather and the retouch
+                brush.
+              </p>
+              <p>
+                <strong>Free scenes.</strong> 12 static product environments across cosmetics, electronics, fashion and
+                food, with placement, scale, shadow and photography-effect controls.
+              </p>
+              <p>
+                <strong>Social export.</strong> 15 presets across Instagram, Facebook, X, LinkedIn, Pinterest, TikTok,
+                YouTube and WhatsApp, downloaded as PNG files in one ZIP.
+              </p>
+            </div>
+            <button type="button" data-studio-launch class="btn-obsidian planCta">
+              Open the free editor
+            </button>
+            <p class="planFootnote">No account, no credit packs, no watermark.</p>
+          </article>
+
+          <article class="planCard planCard--vip" aria-labelledby="planVipTitle">
+            <div class="planCardHead">
+              <div>
+                <p class="planKicker">VIP planned</p>
+                <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
+              </div>
+              <span class="planBadge">Coming soon</span>
+            </div>
+            <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
+            <ul class="planBenefits">
+              <li>Everything in Free</li>
+              <li>Premium background collections</li>
+              <li>Process 50 images per batch</li>
+              <li>Bulk Social formats export</li>
+              <li>Automation with reusable Editor Presets <span class="planSoon">Coming soon</span></li>
+            </ul>
+            <p class="planFootnote planFootnote--vip">
+              VIP entitlements are planned, not available yet. Premium artwork is shown as a preview only; there is no
+              checkout or purchase flow.
+            </p>
+            <a href="#premium" class="btn-surface planCta">Explore VIP</a>
+          </article>
+        </div>
+      </section>
+
+      <!-- Premium collection preview -->
+      <section id="premium" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 max-w-4xl mx-auto mb-10" data-assemble="from-right" style="--assemble-delay: 0ms">
+          <div>
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">05 · Premium Collections</p>
+            <h2 class="text-2xl sm:text-4xl font-bold text-slate-900 tracking-[-0.025em] text-balance">
+              Premium backgrounds, in preview.
+            </h2>
+            <p class="text-sm sm:text-base text-slate-600 mt-2 max-w-2xl">
+              Five collections are being prepared: Luxury, Seasonal, Moroccan, Professional Studio and Lifestyle, with
+              special-occasion artwork for Ramadan, Eid and national celebrations.
+            </p>
+          </div>
+          <span class="premiumStatus self-start sm:self-end">Coming soon</span>
+        </div>
+
+        <div class="premiumGrid" data-assemble="from-bottom" style="--assemble-delay: 90ms">
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-luxury-editorial.webp" width="360" height="480" loading="lazy" alt="Luxury editorial background with dark marble, gold trim and a raised product plinth" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Luxury Editorial</span>
+              <span class="premiumCollection">Luxury Collection</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-seasonal-botanical.webp" width="360" height="480" loading="lazy" alt="Seasonal botanical background with green leaves, white blossom and soft daylight" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Seasonal Botanical</span>
+              <span class="premiumCollection">Seasonal Collection</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-moroccan-riad.webp" width="360" height="480" loading="lazy" alt="Moroccan riad background with a terracotta arch, mosaic tiles and a brass lantern" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Moroccan Riad</span>
+              <span class="premiumCollection">Moroccan Collection</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-professional-studio.webp" width="360" height="480" loading="lazy" alt="Clean professional studio background with a soft white seamless wall and floor" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Professional Studio</span>
+              <span class="premiumCollection">Professional Studio Collection</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-lifestyle-home.webp" width="360" height="480" loading="lazy" alt="Lifestyle home background with a wooden shelf, plant and soft natural light" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Lifestyle Home</span>
+              <span class="premiumCollection">Lifestyle Collection</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-ramadan-nights.webp" width="360" height="480" loading="lazy" alt="Ramadan nights background with a deep blue arch, crescent moon and glowing lantern" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Ramadan Nights</span>
+              <span class="premiumCollection">Seasonal · Ramadan</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-eid-celebration.webp" width="360" height="480" loading="lazy" alt="Eid celebration background with a gold crescent, ornate arch and marble floor" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">Eid Celebration</span>
+              <span class="premiumCollection">Seasonal · Eid</span>
+            </figcaption>
+          </figure>
+
+          <figure class="premiumCard">
+            <div class="premiumThumb">
+              <img src="./scenes/thumbnails/premium-national-celebration.webp" width="360" height="480" loading="lazy" alt="National celebration background with green, red and white fabric drapes and gold confetti" />
+              <span class="premiumSoon">Coming soon</span>
+            </div>
+            <figcaption class="premiumCaption">
+              <span class="premiumName">National Celebration</span>
+              <span class="premiumCollection">Seasonal · National celebrations</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <p class="premiumProvenance">
+          Concept artwork generated for SmartCutAI from an eight-panel visual direction sheet. These are early concepts,
+          not final production artwork, and contain no text, logos, watermarks or people. The collections stay Coming
+          Soon until production-resolution artwork, placement tuning, entitlement checks and exports are complete.
+        </p>
+      </section>
+
+      <!-- Automation teaser -->
+      <section id="automation" class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
+        <div class="automationTeaser" data-assemble="from-bottom" style="--assemble-delay: 0ms">
+          <div class="automationCopy">
+            <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">06 · Automation</p>
+            <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-[-0.025em] text-balance">
+              One setup. A whole product batch.
+            </h2>
+            <p class="text-sm sm:text-base text-slate-600 mt-2 leading-relaxed">
+              Create reusable Photo and Scene presets, then apply your preferred retouching, product scenes and social
+              export formats to a batch — all in one automated workflow.
+            </p>
+            <p class="automationStatus"><span class="planSoon">Coming soon</span> The Automation tab does not exist yet.</p>
+          </div>
+          <a href="#plans" class="btn-surface automationCta">Explore VIP</a>
+        </div>
+      </section>
+
       <!-- Plain-Language Capabilities Carousel -->
       <section id="support" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div class="text-center max-w-2xl mx-auto mb-10" data-assemble="from-bottom" style="--assemble-delay: 0ms">
-          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">04 · Plain-Language Reference</p>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">07 · Plain-Language Reference</p>
           <h2 class="text-2xl sm:text-4xl font-bold text-slate-900 tracking-[-0.025em]">
             What SmartCutAI Supports
           </h2>
@@ -1229,13 +1452,25 @@
       <!-- FAQ Section -->
       <section id="faq" class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24">
         <div class="text-center mb-10" data-assemble="from-bottom" style="--assemble-delay: 0ms">
-          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">05 · Documentation</p>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">08 · Documentation</p>
           <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-[-0.025em]">
             Frequently Asked Questions
           </h2>
         </div>
 
         <div class="space-y-3">
+          <details class="group saas-card saas-card-interactive p-5">
+            <summary class="flex items-center justify-between font-semibold text-sm sm:text-base text-slate-900 cursor-pointer select-none">
+              <span>Is there a paid VIP plan?</span>
+              <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
+            </summary>
+            <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+              Not yet. The product-photo editor is free now. VIP is planned — premium background collections, 50-image
+              batches, bulk social export and Automation presets — but nothing is purchasable until those features ship.
+              The premium artwork on this page is a preview only.
+            </p>
+          </details>
+
           <details class="group saas-card saas-card-interactive p-5">
             <summary class="flex items-center justify-between font-semibold text-sm sm:text-base text-slate-900 cursor-pointer select-none">
               <span>How accurate is it?</span>
@@ -1302,7 +1537,7 @@
         class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-24"
       >
         <div class="text-center mb-10">
-          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">06 · Specifications</p>
+          <p class="font-mono text-xs uppercase tracking-[0.12em] text-blue-600 mb-2">09 · Specifications</p>
           <h2 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-[-0.025em]">
             How SmartCutAI compares
           </h2>
@@ -2557,6 +2792,7 @@
             <li><a href="#how" class="hover:text-slate-900 transition-colors">Architecture</a></li>
             <li><a href="#benchmarks" class="hover:text-slate-900 transition-colors">Benchmarks</a></li>
             <li><a href="#support" class="hover:text-slate-900 transition-colors">Capabilities</a></li>
+            <li><a href="#plans" class="hover:text-slate-900 transition-colors">Plans</a></li>
             <li><a href="#faq" class="hover:text-slate-900 transition-colors">FAQ</a></li>
           </ul>
         </div>

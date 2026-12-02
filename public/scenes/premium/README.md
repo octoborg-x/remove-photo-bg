@@ -1,27 +1,46 @@
 # Premium scene artwork
 
-This directory is reserved for individual premium product-photography backgrounds.
+This directory holds individual premium product-photography backgrounds.
 
-## Required files
+## Files
 
-- `luxury-editorial.webp` — Luxury collection
-- `seasonal-botanical.webp` — Seasonal collection
-- `moroccan-riad.webp` — Moroccan collection
-- `professional-studio.webp` — Professional Studio collection
-- `lifestyle-home.webp` — Lifestyle collection
-- `ramadan-nights.webp` — Ramadan seasonal sub-collection
-- `eid-celebration.webp` — Eid seasonal sub-collection
-- `national-celebration.webp` — National celebrations seasonal sub-collection
+| Collection / occasion | File |
+| --- | --- |
+| Luxury | `luxury-editorial.webp` |
+| Seasonal | `seasonal-botanical.webp` |
+| Moroccan | `moroccan-riad.webp` |
+| Professional Studio | `professional-studio.webp` |
+| Lifestyle | `lifestyle-home.webp` |
+| Ramadan (Seasonal sub-collection) | `ramadan-nights.webp` |
+| Eid (Seasonal sub-collection) | `eid-celebration.webp` |
+| National celebrations (Seasonal sub-collection) | `national-celebration.webp` |
 
-## Asset status
+Each background is a 512 × 683 RGB WebP concept. Matching 360 × 480 gallery
+thumbnails live in `public/scenes/thumbnails/premium-<name>.webp`.
 
-The initial visual concepts were generated as an eight-panel concept sheet during preparation of the product brief. The eight panels are not yet committed here as separate production assets. Replace/re-render each panel as an individual, high-resolution background before enabling the corresponding scene in the product.
+## Provenance
 
-Do not add placeholder gradients or zero-byte image files. Keep the corresponding collection cards marked **Coming Soon** until each full-size image and thumbnail exists, catalogue metadata is added, placement is tuned, provenance is documented, and the VIP entitlement path is tested.
+The eight files were cropped from the owner-supplied
+`smartcut-premium-scene-concepts.zip` eight-panel concept sheet. They are
+AI-generated visual concepts, not final production artwork. They contain no
+text, logos, watermarks or people. The source archive is not committed to the
+repository.
+
+## Status
+
+These are early concept assets. The premium collections stay **Coming Soon**
+until each scene is re-rendered at production resolution, placement and shadow
+settings are tuned per scene, provenance/licence review is recorded, and the VIP
+entitlement, selection and export path is implemented and tested end-to-end.
+
+The landing page shows the concepts as a non-interactive preview only. Nothing
+here is selectable or purchasable, and there is no checkout flow.
 
 ## Production requirements
 
-- Individual WebP backgrounds, no embedded text, logo, watermark or people.
+- Re-render each scene individually at production resolution.
+- No embedded text, logo, watermark or people.
 - Matching gallery thumbnails in the repository's thumbnail convention.
-- Consistent crop-safe composition with clear product placement area.
-- Record generation/provenance and licence review before enabling commercial-use claims.
+- Consistent crop-safe composition with a clear product placement area.
+- Record generation/provenance and licence review before enabling commercial-use
+  claims.

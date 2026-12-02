@@ -1,19 +1,25 @@
 import { describe, it, expect } from 'vitest';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   FREE_SCENES,
   FREE_PACK_SCENE_COUNT,
   PREMIUM_PACKS,
+  PREMIUM_SCENES,
   SCENE_CATEGORY_OPTIONS,
   SCENE_CATEGORY_LABELS,
   defaultScene,
   filterScenes,
   freeSceneAssetPaths,
   premiumBadgeLabel,
+  premiumSceneAssetPaths,
   sceneById,
   sceneCardState,
   sceneCountByCategory,
   type Scene,
 } from './catalog';
+
+const ROOT = resolve(__dirname, '..', '..', '..');
 
 const REQUIRED_FREE_IDS = [
   'free-cosmetics-beige-stone',
@@ -169,5 +175,49 @@ describe('premium collections', () => {
     expect(byId.get('lifestyle')?.description).toBe(
       'Beautiful environments for everyday lifestyle products.',
     );
+  });
+});
+
+describe('premium scene previews', () => {
+  it('registers the eight concept backgrounds', () => {
+    expect(PREMIUM_SCENES.map((s) => s.id)).toEqual([
+      'premium-luxury-editorial',
+      'premium-seasonal-botanical',
+      'premium-moroccan-riad',
+      'premium-professional-studio',
+      'premium-lifestyle-home',
+      'premium-ramadan-nights',
+      'premium-eid-celebration',
+      'premium-national-celebration',
+    ]);
+    expect(new Set(PREMIUM_SCENES.map((s) => s.id)).size).toBe(PREMIUM_SCENES.length);
+  });
+
+  it('keeps every concept coming-soon and outside the free catalog', () => {
+    const freeIds = new Set(FREE_SCENES.map((s) => s.id));
+    const premiumPackIds = new Set(PREMIUM_PACKS.map((p) => p.id));
+    for (const scene of PREMIUM_SCENES) {
+      expect(scene.status).toBe('coming-soon');
+      expect(scene.pack).not.toBe('free');
+      expect(premiumPackIds.has(scene.pack)).toBe(true);
+      expect(freeIds.has(scene.id)).toBe(false);
+    }
+  });
+
+  it('groups Ramadan, Eid and national celebrations under Seasonal', () => {
+    const seasonal = PREMIUM_SCENES.filter((s) => s.occasion !== null);
+    expect(seasonal.map((s) => s.occasion)).toEqual(['Ramadan', 'Eid', 'National celebrations']);
+    expect(seasonal.every((s) => s.pack === 'seasonal')).toBe(true);
+  });
+
+  it('resolves the committed background and thumbnail files', () => {
+    const paths = premiumSceneAssetPaths();
+    expect(paths).toHaveLength(16);
+    expect(new Set(paths).size).toBe(16);
+    for (const path of paths) {
+      expect(path.startsWith('/scenes/')).toBe(true);
+      const onDisk = resolve(ROOT, 'public', path.replace(/^\//, ''));
+      expect(existsSync(onDisk), `${path} is missing`).toBe(true);
+    }
   });
 });

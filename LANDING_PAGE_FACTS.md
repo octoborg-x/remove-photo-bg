@@ -16,6 +16,11 @@ figure on the page changes.
 | 59 of 64 outputs are usable cut-outs | 59 / 64 non-empty (5 empty or near-empty: `hair-fur-07`, `hair-fur-08`, `complex-bg-05`, `complex-bg-07`, `thin-structure-04`) | `artifacts/wasm-64-2026-11-26/quality.json` (2026-11-26 re-run), `EVALUATION.md` |
 | No image upload; restrictive CSP; SHA-256-pinned model | 0 third-party requests in the smoke harness; CSP in `scripts/write-headers.mjs`; SHA-256 in the manifest | `PHASE2_REPORT.md`, `PHASE3_REPORT.md`, `scripts/run-smoke.mjs` |
 | Input limits 20 MB / 4096 px; PNG·JPG·WebP output | `DEFAULT_UPLOAD_LIMITS`, `EXPORT_FORMATS` | `src/features/background-removal/image-validation.ts`, `src/features/background-removal/export-image.ts` |
+| 12 free product scenes | 12 static environments (3 each: cosmetics, electronics, fashion, food) | `src/features/scenes/catalog.ts` (`FREE_SCENES`), `src/features/scenes/catalog.test.ts` |
+| Social export presets | 15 presets across 8 platforms, exported as PNG files in one ZIP | `src/features/social/social-formats.ts`, `src/features/social/social-panel.ts` |
+| Free batch allowance | Up to 5 active images per batch | `src/features/background-removal/bulk-batch.ts` (`BULK_LIMIT`) |
+| Premium background concepts | 8 concept WebPs shown as Coming Soon; not selectable or purchasable | `public/scenes/premium/README.md`, `PREMIUM_SCENES` in `src/features/scenes/catalog.ts` |
+| VIP 50-image batch, bulk social export, Automation | Planned entitlements; not implemented or purchasable | `LANDING_PAGE_BRIEF.md` status table; no shipping code |
 
 ## Demo images
 

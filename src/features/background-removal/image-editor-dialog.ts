@@ -40,9 +40,8 @@ export interface ImageEditorDialog {
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
-/** Pixels kept clear around the resize preview, enough for the corner handles,
- *  so a scaled-up photo never paints into the stage's inset gutter. */
-const PREVIEW_INSET = 14;
+/** Keeps the clamped resize frame's corner handles inside the stage. */
+const HANDLE_INSET = 6;
 
 interface DragState {
   kind: 'new' | 'move' | 'resize' | 'scale';
@@ -203,37 +202,38 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   }
 
   function layoutResizeFrame(): void {
+    const wrap = wrapEl.getBoundingClientRect();
     const img = displayedImageRect();
-    resizeFrame.style.left = `${img.left}px`;
-    resizeFrame.style.top = `${img.top}px`;
-    resizeFrame.style.width = `${img.width}px`;
-    resizeFrame.style.height = `${img.height}px`;
+    const clipped =
+      img.left < -0.5 ||
+      img.top < -0.5 ||
+      img.width > wrap.width + 0.5 ||
+      img.height > wrap.height + 0.5;
+    // A preview bigger than the stage is clipped by it; the frame overlay then
+    // hugs the visible box (and loses its border and guides) so the oversized
+    // product is never painted over by the container's own chrome.
+    resizeFrame.dataset.clipped = String(clipped);
+    const inset = clipped ? HANDLE_INSET : 0;
+    const left = Math.max(inset, img.left);
+    const top = Math.max(inset, img.top);
+    const right = Math.min(wrap.width - inset, img.left + img.width);
+    const bottom = Math.min(wrap.height - inset, img.top + img.height);
+    resizeFrame.style.left = `${left}px`;
+    resizeFrame.style.top = `${top}px`;
+    resizeFrame.style.width = `${Math.max(0, right - left)}px`;
+    resizeFrame.style.height = `${Math.max(0, bottom - top)}px`;
   }
 
-  // Downscaling shows up immediately in the dialog: the image is scaled about
-  // its centre. Upscaling is shown until the photo fills the stage, then capped
-  // so the whole photo and its corner handles stay visible inside the stage's
-  // rounded container (never under its inset gap).
+  // The preview always shows the true target size, scaled about the photo's
+  // centre. A target bigger than the stage is allowed to grow past it: the
+  // stage clips the overflow, so the product is visibly larger than its
+  // container without painting into the dialog's gutter.
   function applyResizePreview(): void {
     if (mode !== 'resize') {
       imageEl.style.transform = '';
       return;
     }
-    const relative = Math.min(target.width / sourceWidth, target.height / sourceHeight);
-    // Until the preview has layout metrics, never scale past the fitted size.
-    let display = Math.min(relative, 1);
-    const imgWidth = imageEl.offsetWidth;
-    const imgHeight = imageEl.offsetHeight;
-    if (imgWidth > 0 && imgHeight > 0) {
-      // Measure the stage, not the wrap: the wrap is the image's own slot and
-      // scaling to it would push the frame and handles into the stage gutter.
-      const availableWidth = Math.max(1, stageEl.clientWidth - PREVIEW_INSET * 2);
-      const availableHeight = Math.max(1, stageEl.clientHeight - PREVIEW_INSET * 2);
-      const maxFit = Math.min(availableWidth / imgWidth, availableHeight / imgHeight);
-      // Never shrink below the photo's fitted size: the inset only caps the
-      // upscaled preview, so 100% still matches the stage's normal fit.
-      display = Math.min(relative, Math.max(1, maxFit));
-    }
+    const display = Math.max(0.01, Math.min(target.width / sourceWidth, target.height / sourceHeight));
     imageEl.style.transform = Math.abs(display - 1) > 0.001 ? `scale(${display})` : '';
     layoutResizeFrame();
   }
@@ -454,7 +454,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     hintEl.textContent =
       mode === 'crop'
         ? 'Drag on the photo to draw a crop, drag inside to move it, or drag a handle to resize.'
-        : 'Drag any corner, use the Scale slider, or type a width and height — the preview shrinks live.';
+        : 'Drag any corner, use the Scale slider, or type a width and height — the preview resizes live and is clipped when it grows past the stage.';
     imageEl.onload = () => {
       relayout();
     };

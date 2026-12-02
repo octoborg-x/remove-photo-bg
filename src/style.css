@@ -4239,6 +4239,49 @@ button {
     padding-top: 0;
     border-top: 0;
   }
+  /* The download controls stay behind their own icon button in the sidebar. */
+  .sceneExportToggle {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.6rem;
+    background: var(--color-white);
+    color: var(--color-slate-800);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .sceneExportToggle:hover {
+    background: var(--color-slate-100);
+  }
+  .sceneExportToggle svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
+  }
+  .sceneExportToggleLabel {
+    flex: 1 1 auto;
+    text-align: left;
+  }
+  .sceneExportChevron {
+    transition: transform 0.15s ease;
+  }
+  .sceneExportToggle.is-open .sceneExportChevron {
+    transform: rotate(180deg);
+  }
+  .sceneExportBody {
+    display: flex;
+    flex-direction: column;
+  }
+  .sceneExportBody[hidden] {
+    display: none;
+  }
+  .sceneDrawerFoot .sceneStatus {
+    margin: 0;
+  }
   /* Both sidebars resize from the edge that faces the product. */
   .sceneDrawerResize {
     position: absolute;
@@ -5086,7 +5129,7 @@ button {
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-library-height, 20rem), 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 20rem), 42%);
   grid-template-areas: "preview inspector" "drawer drawer";
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-dock='left'] {
@@ -5095,14 +5138,14 @@ button {
 }
 .sceneWorkspace[data-library-open='true'][data-library-dock='bottom'][data-inspector-open='true'][data-inspector-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-library-height, 18rem), 36%)
-    min(var(--scene-inspector-height, 16rem), 36%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 18rem), 36%)
+    min(var(--scene-side-height, 18rem), 36%);
   grid-template-areas: "preview" "drawer" "inspector";
 }
 .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'] {
   grid-template-columns: minmax(0, 1fr) auto;
   /* Never let the bottom dock starve the stage on a short window. */
-  grid-template-rows: minmax(0, 1fr) min(var(--scene-inspector-height, 16rem), 45%);
+  grid-template-rows: minmax(0, 1fr) min(var(--scene-side-height, 18rem), 45%);
   grid-template-areas: "preview drawer" "inspector inspector";
 }
 .sceneWorkspace[data-inspector-open='true'][data-inspector-dock='bottom'][data-library-dock='left'] {
@@ -5266,7 +5309,7 @@ button {
     flex: 0 0 auto;
     width: auto;
     max-width: none;
-    height: min(var(--scene-library-height, 58vh), calc(100% - 11rem));
+    height: min(var(--scene-side-height, 56vh), calc(100% - 11rem));
     max-height: none;
     align-self: stretch;
   }
@@ -5279,7 +5322,7 @@ button {
        resizing the sidebar. */
     flex: 0 0 auto;
     width: auto;
-    height: min(var(--scene-inspector-height, 55vh), calc(100% - 11rem));
+    height: min(var(--scene-side-height, 56vh), calc(100% - 11rem));
     max-height: none;
     z-index: 1;
     border: 0;
@@ -5330,7 +5373,7 @@ button {
     inset: auto;
     /* Cap both sidebars so the product frame always keeps a real share of the
        workspace when the library and the tools are open on opposite edges. */
-    width: min(var(--scene-library-size, 20rem), 32vw);
+    width: min(var(--scene-side-size, 18rem), 32vw);
     height: auto;
     max-height: none;
     align-self: stretch;
@@ -5341,7 +5384,7 @@ button {
   }
   .sceneWorkspace[data-inspector-dock='left'] .sceneInspector,
   .sceneWorkspace[data-inspector-dock='right'] .sceneInspector {
-    width: min(var(--scene-inspector-size, 16rem), 32vw);
+    width: min(var(--scene-side-size, 18rem), 32vw);
   }
 }
 
@@ -5498,6 +5541,14 @@ button {
   background-position: 0 0, 0 0, 0 1px, 1px 0;
 }
 .imageEditResizeFrame[hidden] {
+  display: none;
+}
+/* Past the stage the product is clipped, so the frame's dashed edge and guides
+   would sit on the container, not on the photo. Keep only the corner handles. */
+.imageEditResizeFrame[data-clipped='true'] {
+  border-color: transparent;
+}
+.imageEditResizeFrame[data-clipped='true'] .imageEditGrid {
   display: none;
 }
 .imageEditResizeCorner {
@@ -6478,8 +6529,20 @@ button {
   margin-right: auto;
 }
 .sceneDrawerHead {
-  flex-wrap: wrap;
-  row-gap: 0.3rem;
+  flex-wrap: nowrap;
+}
+.sceneDrawerHead .sceneDrawerTitle {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+/* The badge needs room the 18rem sidebar frame does not have. */
+.sceneDrawer {
+  container-type: inline-size;
+}
+@container (max-width: 19rem) {
+  .sceneCatalogBadge {
+    display: none;
+  }
 }
 .sceneFrame .sceneStage {
   padding: 0;

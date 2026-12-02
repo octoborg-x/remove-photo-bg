@@ -1716,6 +1716,62 @@ try {
       `scene ${photoActions.sceneAction} crop ${photoActions.crop} resize ${photoActions.resize} hint ${photoActions.dragHint}`,
     );
 
+    // Desktop: the library and the tool sidebar share one frame, so swapping
+    // views never resizes the product stage.
+    await page.click('#tabScene');
+    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === false, {
+      timeout: 10000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const stageWidth = () =>
+      page.evaluate(() =>
+        Math.round(document.getElementById('sceneStage').getBoundingClientRect().width),
+      );
+    const widthLibrary = await stageWidth();
+    await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const widthTool = await stageWidth();
+    await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const widthEffects = await stageWidth();
+    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const widthBack = await stageWidth();
+    record(
+      'the scene library and the tools share one sidebar frame without resizing the product',
+      widthLibrary > 200 &&
+        widthLibrary === widthTool &&
+        widthTool === widthEffects &&
+        widthEffects === widthBack,
+      `library ${widthLibrary} tool ${widthTool} effects ${widthEffects} back ${widthBack}`,
+    );
+
+    const exportToggle = await page.evaluate(() => {
+      const toggle = document.getElementById('sceneExportToggle');
+      const body = document.getElementById('sceneExportBody');
+      const foot = () => Math.round(document.getElementById('sceneExport').getBoundingClientRect().height);
+      const before = { expanded: toggle?.getAttribute('aria-expanded'), hidden: body?.hidden, foot: foot() };
+      toggle?.click();
+      const after = {
+        expanded: toggle?.getAttribute('aria-expanded'),
+        hidden: body?.hidden,
+        foot: foot(),
+        download: !!document.getElementById('sceneDownload'),
+      };
+      toggle?.click();
+      return { before, after };
+    });
+    record(
+      'the scene download options stay behind their own icon button in the sidebar',
+      exportToggle.before.expanded === 'false' &&
+        exportToggle.before.hidden === true &&
+        exportToggle.after.expanded === 'true' &&
+        exportToggle.after.hidden === false &&
+        exportToggle.after.foot > exportToggle.before.foot + 40 &&
+        exportToggle.after.download,
+      `collapsed ${JSON.stringify(exportToggle.before)} expanded ${JSON.stringify(exportToggle.after)}`,
+    );
+
     // Phones: the scene library is a bottom sheet with two horizontal rows.
     await page.setViewport({ width: 390, height: 844 });
     await page.click('#tabScene');
@@ -2179,6 +2235,47 @@ try {
       typedResize.width === 320 && typedResize.height === 240,
       `${typedResize.width}×${typedResize.height} ${typedResize.scale}`,
     );
+
+    const oversizeResize = await page.evaluate(() => {
+      const width = document.getElementById('imageEditWidth');
+      width.value = '1600';
+      width.dispatchEvent(new Event('input', { bubbles: true }));
+      const stage = document.getElementById('imageEditStage');
+      const stageRect = stage.getBoundingClientRect();
+      const img = document.getElementById('imageEditImage').getBoundingClientRect();
+      const frame = document.getElementById('imageEditResizeFrame');
+      const fr = frame.getBoundingClientRect();
+      return {
+        stageOverflow: getComputedStyle(stage).overflow,
+        imageWidth: Math.round(img.width),
+        imageHeight: Math.round(img.height),
+        stageWidth: Math.round(stageRect.width),
+        stageHeight: Math.round(stageRect.height),
+        clipped: frame.dataset.clipped,
+        grid: getComputedStyle(frame.querySelector('.imageEditGrid')).display,
+        frameInside:
+          fr.left >= stageRect.left - 1 &&
+          fr.right <= stageRect.right + 1 &&
+          fr.top >= stageRect.top - 1 &&
+          fr.bottom <= stageRect.bottom + 1,
+      };
+    });
+    record(
+      'a resize target bigger than the stage is clipped and drops the frame overlay',
+      oversizeResize.stageOverflow === 'hidden' &&
+        (oversizeResize.imageWidth > oversizeResize.stageWidth ||
+          oversizeResize.imageHeight > oversizeResize.stageHeight) &&
+        oversizeResize.clipped === 'true' &&
+        oversizeResize.grid === 'none' &&
+        oversizeResize.frameInside,
+      `image ${oversizeResize.imageWidth}×${oversizeResize.imageHeight} stage ${oversizeResize.stageWidth}×${oversizeResize.stageHeight} clipped ${oversizeResize.clipped} frameInside ${oversizeResize.frameInside}`,
+    );
+    // Back to the small target the rest of the flow applies.
+    await page.evaluate(() => {
+      const width = document.getElementById('imageEditWidth');
+      width.value = '320';
+      width.dispatchEvent(new Event('input', { bubbles: true }));
+    });
 
     await page.click('#imageEditApply');
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {

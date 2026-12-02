@@ -60,19 +60,20 @@ desktop cannot collapse the product frame. The library has its own dock buttons
 `#sceneWorkspace[data-library-dock]`; the two panels only close each other when
 they share an edge (or always on a phone), so the library can stay open beside
 the tool sidebar. `#sceneLibraryBtn` brings the gallery back. Format, size and
-download are pinned in the library footer (`#sceneExport.sceneDrawerFoot`,
-built by `scene-panel.ts`), so the gallery scrolls under them; there is no
-download icon in `.sceneActionsBar` and no export popover.
+download stay behind `#sceneExportToggle`, a download icon button in the library
+footer (`#sceneExport.sceneDrawerFoot`, built by `scene-panel.ts`) that expands
+`#sceneExportBody`; the gallery scrolls under the foot, there is no download
+icon in `.sceneActionsBar` and no export popover.
 Both sidebars are resizable from the edge facing the product
 (`#sceneInspectorResize`, `#sceneDrawerResize`) through one shared
-`wireScenePanelResize` in `main.ts`. Sizes are persisted per panel and per axis
-— `--scene-inspector-size`/`--scene-library-size` for side docks,
-`--scene-inspector-height`/`--scene-library-height` for the bottom dock and the
-phone layout (`remove-bg:scene-inspector`, `remove-bg:scene-library-dock`, both
-`{dock, size, height}`; the library key also accepts the legacy dock string).
-A null size keeps the CSS default, so the panel box is fixed by the dock and the
-viewport — never by the open tool's content; switching tools only scrolls
-`.sceneInspectorBody`. The studio shell is flush and square-cornered: the
+`wireScenePanelResize` in `main.ts`. They are two views of **one sidebar frame**:
+both read and write the same `--scene-side-size`/`--scene-side-height` (persisted
+as `remove-bg:scene-sidebar`, `{inspectorDock, libraryDock, size, height}`; the
+legacy `remove-bg:scene-inspector` / `remove-bg:scene-library-dock` values are
+still migrated), so swapping the library for a tool never resizes — and never
+re-renders — the product stage. A null size keeps the CSS default (18rem), so the
+panel box is fixed by the dock and the viewport — never by the open tool's
+content; switching tools only scrolls `.sceneInspectorBody`. The studio shell is flush and square-cornered: the
 `.studioBody` has no gutter, `.studioTabBody` carries one small 0.5rem inset
 around the panel, and a studio-scoped `border-radius: 0` squares every surface
 (spinners exempt).
@@ -111,9 +112,10 @@ scale slider and any of the four corner handles. Geometry lives in `image-edit.t
 rounded container like the crop/resize stage, and the product inside it can be
 dragged (`productOffset`, `clampProductOffset`, `offsetCanvas`) with a "Drag to
 move" hint; double-click/click resets it. Resize shows the result live in the dialog
-(`transform: scale()` about the image centre; upscaling is shown until the photo
-fills the stage, then capped so the whole photo and its handles stay visible) and
-a second corner drag continues from the current percentage, not from 100%. The
+(`transform: scale()` about the image centre; a target bigger than the stage grows
+past it and is clipped by the stage, and the frame overlay then hugs the visible
+box with its border and guides hidden — `data-clipped`) and a second corner drag
+continues from the current percentage, not from 100%. The
 stage is a checkerboard with a visible border and 3×3 guides. Applying an edit
 replaces `lastResultCanvas`/`lastPreviewCanvas`,
 recomputes `lastResultAlpha` from the canvas (`alphaBytesFromCanvas`),

@@ -3,12 +3,14 @@
 
 export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social' | 'automation';
 
-/**
- * The studio is photo-only: the tab strip and the render loop cover the Photo
- * editor. The other `StudioTab` ids stay in the type so the hidden panels and
- * the feature modules still compile, but they are not navigable.
- */
-export const STUDIO_TABS: readonly StudioTab[] = ['step'];
+export const STUDIO_TABS: readonly StudioTab[] = [
+  'step',
+  'scene',
+  'bulk',
+  'library',
+  'social',
+  'automation',
+];
 
 /**
  * Tabs that are locked while a future feature is unfinished: they stay
@@ -131,10 +133,9 @@ export function tabContentLocked(_state: StudioViewState, tab: StudioTab): boole
   return tabPreviewOnly(tab);
 }
 
-/** The console and engine controls belong to the Photo editor; every other
- *  tab is an empty surface in the photo-only studio. */
+/** The console and engine controls belong to the editors that run inference. */
 export function tabHasEngineControls(tab: StudioTab): boolean {
-  return tab === 'step';
+  return tab === 'step' || tab === 'bulk';
 }
 
 // The console is user-visible, so it must not leak the private repository, the

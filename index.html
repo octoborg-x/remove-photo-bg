@@ -1538,6 +1538,11 @@
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
+                  <button id="tabScene" class="editorTab" role="tab" data-tab="scene" aria-selected="false" aria-controls="panelScene">Scene</button>
+                  <button id="tabBulk" class="editorTab" role="tab" data-tab="bulk" aria-selected="false" aria-controls="panelBulk">Bulk</button>
+                  <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
+                  <button id="tabSocial" class="editorTab" role="tab" data-tab="social" aria-selected="false" aria-controls="panelSocial">Social</button>
+                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation</button>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button
@@ -2043,7 +2048,7 @@
                   </div>
 
                   <!-- Bulk Tab -->
-                  <div id="panelBulk" data-empty-tab="true" class="editorPanel" role="tabpanel" aria-labelledby="tabBulk" hidden>
+                  <div id="panelBulk" class="editorPanel" role="tabpanel" aria-labelledby="tabBulk" hidden>
                     <div class="bulkPanel">
                       <div class="bulkHead">
                         <div class="bulkToolbar" role="group" aria-label="Bulk operations">
@@ -2131,7 +2136,7 @@
                   </div>
 
                   <!-- Scene Tab: static environments over the existing cut-out -->
-                  <div id="panelScene" data-empty-tab="true" class="editorPanel scenePanel" role="tabpanel" aria-labelledby="tabScene" hidden>
+                  <div id="panelScene" class="editorPanel scenePanel" role="tabpanel" aria-labelledby="tabScene" hidden>
                     <div id="sceneLocked" class="panelLockNote" hidden>
                       <span class="panelLockIcon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -2301,7 +2306,7 @@
                   </div>
 
                   <!-- Library Tab: the photos processed in this browser session -->
-                  <div id="panelLibrary" data-empty-tab="true" class="editorPanel" role="tabpanel" aria-labelledby="tabLibrary" hidden>
+                  <div id="panelLibrary" class="editorPanel" role="tabpanel" aria-labelledby="tabLibrary" hidden>
                     <div class="libraryPanel">
                       <div class="libraryToolbar" role="group" aria-label="Library operations">
                         <div class="libraryToolbarLeft">
@@ -2346,12 +2351,12 @@
                   </div>
 
                   <!-- Social Tab: export the cut-out at platform-specific sizes -->
-                  <div id="panelSocial" data-empty-tab="true" class="editorPanel socialPanel" role="tabpanel" aria-labelledby="tabSocial" hidden>
+                  <div id="panelSocial" class="editorPanel socialPanel" role="tabpanel" aria-labelledby="tabSocial" hidden>
                     <div id="socialPanel"></div>
                   </div>
 
                   <!-- Automation Tab: preset library and batch workflow -->
-                  <div id="panelAutomation" data-empty-tab="true" class="editorPanel" role="tabpanel" aria-labelledby="tabAutomation" hidden>
+                  <div id="panelAutomation" class="editorPanel" role="tabpanel" aria-labelledby="tabAutomation" hidden>
                     <div id="automationPanel"></div>
                   </div>
 

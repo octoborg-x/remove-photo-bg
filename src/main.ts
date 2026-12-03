@@ -596,10 +596,12 @@ function renderStudioView(): void {
     tabPanels[tab].setAttribute('aria-disabled', String(locked));
   }
   const phase = stepPhase(studioView);
-  // The Library tab is an empty surface in the photo-only studio, so its
-  // kebab menu never appears in the shared tab row.
-  if (libraryMenuWrapEl) libraryMenuWrapEl.hidden = true;
-  closeLibraryMenu();
+  // Library saving and storage details live in the Library tab's kebab menu,
+  // which shares the tab row and only shows while that tab is open.
+  if (libraryMenuWrapEl) {
+    libraryMenuWrapEl.hidden = studioView.tab !== 'library';
+  }
+  if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
   // The Scene tab needs a cut-out; until one exists the lock note explains why
   // the workspace is empty.
@@ -667,7 +669,6 @@ function renderStudioView(): void {
 }
 
 function setStudioTab(tab: StudioTab, force = false): void {
-  if (!STUDIO_TABS.includes(tab)) return;
   if (!force && !tabEnabled(studioView, tab)) return;
   closeDownloadMenu();
   // Retouch belongs to the step result; leaving the step tab discards an open
@@ -3915,7 +3916,7 @@ async function restorePersistedProject(): Promise<void> {
 }
 
 function applyLibrarySaveUi(): void {
-  if (tabButtons.library) tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
+  tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
   if (librarySaveStateEl) librarySaveStateEl.textContent = librarySavingEnabled ? 'On' : 'Off';
   if (librarySaveToggleEl) {
     librarySaveToggleEl.setAttribute('aria-checked', String(librarySavingEnabled));

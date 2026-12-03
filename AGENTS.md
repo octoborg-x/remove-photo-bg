@@ -3,16 +3,15 @@
 Guidance for AI agents working in this repository. `MVP_OPENHANDS.md` holds the product
 spec and `PHASE*_REPORT.md` the history.
 
-## Photo-only studio
+## Studio tabs
 
-The Studio is currently **photo-only**. `STUDIO_TABS` is `['step']` and the tab
-strip contains only `#tabStep`; the `#tabScene`, `#tabBulk`, `#tabLibrary`,
-`#tabSocial` and `#tabAutomation` buttons are gone. Their panels stay in the DOM
-hidden (`data-empty-tab="true"` and the `hidden` attribute) so the Scene, Bulk,
-Library, Social and Automation modules keep their element references. Remove the
-attribute, add the button back and restore the tab id in `STUDIO_TABS` to bring a
-tab back. `tabHasEngineControls()` is true only for `step`. The browser suite
-asserts that only the Photo tab exists.
+The Studio keeps all six tabs live: Photo, Scene, Bulk, Library, Social and
+Automation (`STUDIO_TABS` and the markup order match). `tabHasEngineControls()`
+is true for `step` and `bulk`, so the console and engine sidebar are available on
+both and close with their toggles disabled on the other tabs. Scene, Library,
+Social and Automation remain interactive feature surfaces; do not add
+`data-empty-tab` or otherwise hide them. The Photo tab is the default workspace
+and owns the result sidebar described below.
 
 ## Browser harnesses & the GPU path
 

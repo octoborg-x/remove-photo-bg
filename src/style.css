@@ -79,7 +79,14 @@
   --color-indigo-600: light-dark(#4f46e5, #818cf8);
   --color-violet-100: light-dark(#ede9fe, #241a44);
   --color-violet-200: light-dark(#ddd6fe, #372a63);
+  --color-violet-400: light-dark(#a78bfa, #c4b5fd);
   --color-violet-600: light-dark(#7c3aed, #a78bfa);
+  --color-sky-400: light-dark(#38bdf8, #7dd3fc);
+  --color-cyan-400: light-dark(#22d3ee, #67e8f9);
+  --color-teal-400: light-dark(#2dd4bf, #5eead4);
+  --color-rose-400: light-dark(#fb7185, #fda4af);
+  --color-amber-400: light-dark(#fbbf24, #fcd34d);
+  --color-orange-400: light-dark(#fb923c, #fdba74);
   --color-purple-50: light-dark(#faf5ff, #241a3f);
   --color-purple-600: light-dark(#9333ea, #c084fc);
   --color-green-50: light-dark(#f0fdf4, #0e2a1b);
@@ -167,22 +174,62 @@
     border-radius: 0.75rem;
   }
 
-  /* Inference-flow cards 01–04: a red → violet background spectrum. */
+  /* Inference-flow cards 01–04: soft 2025-style mesh glows over a tinted
+     surface. Each card carries its own two-colour accent pair. */
+  .stepCard {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 0.9rem;
+    box-shadow: 0 1px 2px rgb(9 9 11 / 0.03);
+  }
+  .stepCard::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    top: -45%;
+    right: -20%;
+    width: 9rem;
+    height: 9rem;
+    border-radius: 999px;
+    background: var(--step-b);
+    filter: blur(38px);
+    opacity: 0.45;
+    pointer-events: none;
+  }
   .stepCard--1 {
-    background: var(--color-red-50);
-    border-color: color-mix(in oklab, var(--color-red-500) 26%, transparent);
+    --step-a: var(--color-indigo-600);
+    --step-b: var(--color-sky-400);
   }
   .stepCard--2 {
-    background: var(--color-amber-50);
-    border-color: color-mix(in oklab, var(--color-amber-800) 24%, transparent);
+    --step-a: var(--color-violet-600);
+    --step-b: var(--color-rose-400);
   }
   .stepCard--3 {
-    background: var(--color-indigo-50);
-    border-color: color-mix(in oklab, var(--color-indigo-600) 24%, transparent);
+    --step-a: var(--color-teal-400);
+    --step-b: var(--color-cyan-400);
   }
   .stepCard--4 {
-    background: var(--color-violet-100);
-    border-color: color-mix(in oklab, var(--color-violet-600) 24%, transparent);
+    --step-a: var(--color-amber-400);
+    --step-b: var(--color-orange-400);
+  }
+  .stepCard {
+    background:
+      radial-gradient(115% 95% at 0% 0%, color-mix(in oklab, var(--step-a) 16%, transparent), transparent 62%),
+      radial-gradient(110% 90% at 100% 100%, color-mix(in oklab, var(--step-b) 13%, transparent), transparent 58%),
+      color-mix(in oklab, var(--color-white) 93%, var(--step-a) 7%);
+    border-color: color-mix(in oklab, var(--step-a) 22%, var(--color-slate-200));
+  }
+  .stepCard svg {
+    color: var(--step-a);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .stepCard {
+      transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+    .stepCard:hover {
+      transform: translateY(-2px);
+    }
   }
   .btn-obsidian {
     background: var(--obsidian-bg);
@@ -550,6 +597,60 @@
     accent-color: var(--color-blue-600);
   }
 
+  /* Landing comparisons use the same treatment as the Studio result editor:
+     a checkerboard stage, a thin divider, a grip that fades in on hover, and a
+     visually hidden range so the photo itself is the drag target. */
+  .compare:not(.resultCompare) {
+    position: relative;
+  }
+  .compare:not(.resultCompare) .compareStage {
+    background-color: var(--checker-b);
+    background-image:
+      linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    cursor: grab;
+    touch-action: none;
+  }
+  .compare:not(.resultCompare)[data-dragging='true'] .compareStage {
+    cursor: grabbing;
+  }
+  .compare:not(.resultCompare) .compareAfter {
+    clip-path: none;
+    background: none;
+  }
+  .compare:not(.resultCompare) .compareBefore {
+    clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
+  }
+  .compare:not(.resultCompare) .compareDivider {
+    opacity: 1;
+    transition: opacity 0.24s ease;
+  }
+  .compare:not(.resultCompare)[data-hover='true'] .compareDivider {
+    opacity: 0.72;
+  }
+  .compare:not(.resultCompare) .compareGrip {
+    opacity: 0;
+    transition: opacity 0.24s ease;
+  }
+  .compare:not(.resultCompare)[data-hover='true'] .compareGrip {
+    opacity: 1;
+  }
+  .compare:not(.resultCompare) .compareRange {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   /* Sections animate in from the side; before they assemble their translate
      widens the page on a phone. `clip` trims that overflow without creating a
      scroll container, so the sticky header and vertical scrolling are untouched. */
@@ -697,38 +798,6 @@
     color: var(--color-slate-900);
     line-height: 1;
   }
-  .planBadge {
-    display: inline-flex;
-    align-items: center;
-    height: 1.6rem;
-    padding: 0 0.65rem;
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--color-amber-900);
-    background: var(--color-amber-100);
-    border: 1px solid color-mix(in oklab, var(--color-amber-800) 25%, transparent);
-  }
-  .planReady {
-    display: inline-flex;
-    align-items: center;
-    height: 1.6rem;
-    padding: 0 0.65rem;
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 0.66rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--color-emerald-600);
-    background: var(--color-emerald-100);
-    border: 1px solid color-mix(in oklab, var(--color-emerald-600) 25%, transparent);
-  }
   .planDescription {
     margin: 0;
     font-size: 0.92rem;
@@ -805,36 +874,6 @@
     border-radius: 0.6rem;
     background: color-mix(in oklab, var(--color-slate-100) 70%, transparent);
   }
-  .planSoon {
-    display: inline-block;
-    margin-left: 0.25rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    vertical-align: 0.08em;
-    white-space: nowrap;
-    color: var(--color-amber-900);
-    background: var(--color-amber-100);
-  }
-  .planReadyInline {
-    display: inline-block;
-    margin-left: 0.25rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    vertical-align: 0.08em;
-    white-space: nowrap;
-    color: var(--color-emerald-600);
-    background: var(--color-emerald-100);
-  }
   .automationTeaser {
     display: flex;
     flex-direction: column;
@@ -875,6 +914,222 @@
     font-weight: 600;
     text-decoration: none;
     white-space: nowrap;
+  }
+
+  /* ——— Client-side inference block ———
+     A privacy-first bento: one trust statement, a three-node on-device flow,
+     and three plain-language guarantees. Soft mesh glows keep it in the same
+     2025 visual language as the inference-flow cards. */
+  .clientInference {
+    position: relative;
+    overflow: hidden;
+    padding: 1.5rem;
+    border-radius: 1.25rem;
+    border: 1px solid color-mix(in oklab, var(--color-indigo-600) 24%, var(--color-slate-200));
+    background:
+      radial-gradient(120% 120% at 0% 0%, color-mix(in oklab, var(--color-indigo-600) 15%, transparent), transparent 55%),
+      radial-gradient(100% 100% at 100% 0%, color-mix(in oklab, var(--color-cyan-400) 13%, transparent), transparent 52%),
+      radial-gradient(100% 100% at 50% 100%, color-mix(in oklab, var(--color-violet-400) 11%, transparent), transparent 58%),
+      color-mix(in oklab, var(--color-white) 96%, var(--color-indigo-600) 4%);
+    box-shadow: var(--shadow-float);
+  }
+  .clientInferenceTop {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.9rem 1rem;
+    align-items: start;
+  }
+  @media (min-width: 640px) {
+    .clientInferenceTop {
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+    }
+  }
+  .clientInferenceShield {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.95rem;
+    color: var(--color-indigo-600);
+    background: light-dark(rgb(255 255 255 / 0.78), rgb(24 24 27 / 0.62));
+    border: 1px solid color-mix(in oklab, var(--color-indigo-600) 24%, transparent);
+    box-shadow: 0 6px 18px -10px color-mix(in oklab, var(--color-indigo-600) 55%, transparent);
+    backdrop-filter: blur(10px);
+  }
+  .clientInferenceShield svg {
+    width: 1.45rem;
+    height: 1.45rem;
+  }
+  .clientInferenceEyebrow {
+    margin: 0 0 0.3rem;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--color-indigo-600);
+  }
+  .clientInferenceIntro h3 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--color-slate-900);
+  }
+  .clientInferenceIntro p {
+    margin: 0.35rem 0 0;
+    max-width: 38rem;
+    font-size: 0.8rem;
+    line-height: 1.6;
+    color: var(--color-slate-600);
+  }
+  .clientInferenceStat {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    justify-self: start;
+    padding: 0.55rem 0.85rem;
+    border-radius: 0.85rem;
+    background: light-dark(rgb(255 255 255 / 0.75), rgb(24 24 27 / 0.58));
+    border: 1px solid color-mix(in oklab, var(--color-indigo-600) 18%, transparent);
+    backdrop-filter: blur(10px);
+  }
+  @media (min-width: 640px) {
+    .clientInferenceStat {
+      grid-column: auto;
+      justify-self: end;
+    }
+  }
+  .clientInferenceStatValue {
+    font-family: var(--font-mono);
+    font-size: 1.3rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    color: var(--color-slate-900);
+  }
+  .clientInferenceStatLabel {
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--color-slate-500);
+  }
+  .clientInferenceFlow {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-top: 1.25rem;
+  }
+  @media (min-width: 640px) {
+    .clientInferenceFlow {
+      flex-direction: row;
+      align-items: stretch;
+    }
+  }
+  .clientInferenceNode {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.12rem;
+    padding: 0.8rem 0.9rem;
+    border-radius: 0.85rem;
+    background: light-dark(rgb(255 255 255 / 0.68), rgb(24 24 27 / 0.48));
+    border: 1px solid color-mix(in oklab, var(--color-slate-200) 82%, transparent);
+    backdrop-filter: blur(10px);
+  }
+  .clientInferenceNode--active {
+    border-color: color-mix(in oklab, var(--color-indigo-600) 40%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-indigo-600) 10%, transparent);
+    background: light-dark(rgb(255 255 255 / 0.82), rgb(24 24 27 / 0.62));
+  }
+  .clientInferenceNodeIcon {
+    display: grid;
+    place-items: center;
+    width: 1.85rem;
+    height: 1.85rem;
+    margin-bottom: 0.35rem;
+    border-radius: 0.55rem;
+    color: var(--color-indigo-600);
+    background: color-mix(in oklab, var(--color-indigo-600) 12%, transparent);
+  }
+  .clientInferenceNodeIcon svg {
+    width: 1rem;
+    height: 1rem;
+  }
+  .clientInferenceNodeTitle {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .clientInferenceNodeMeta {
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    color: var(--color-slate-500);
+  }
+  .clientInferenceConnector {
+    display: none;
+  }
+  @media (min-width: 640px) {
+    .clientInferenceConnector {
+      position: relative;
+      display: flex;
+      flex: 0 0 2rem;
+      align-items: center;
+      width: 2rem;
+    }
+    .clientInferenceConnector span {
+      display: block;
+      width: 100%;
+      height: 2px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        transparent,
+        color-mix(in oklab, var(--color-indigo-600) 55%, transparent),
+        transparent
+      );
+    }
+    .clientInferenceConnector span::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      right: 0;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--color-indigo-600);
+      transform: translateY(-50%);
+    }
+  }
+  .clientInferencePoints {
+    display: grid;
+    gap: 0.55rem;
+    margin-top: 1.1rem;
+  }
+  @media (min-width: 640px) {
+    .clientInferencePoints {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .clientInferencePoint {
+    padding: 0.65rem 0.75rem;
+    border-radius: 0.75rem;
+    border: 1px solid color-mix(in oklab, var(--color-slate-200) 70%, transparent);
+    background: light-dark(rgb(255 255 255 / 0.55), rgb(24 24 27 / 0.34));
+  }
+  .clientInferencePoint strong {
+    display: block;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--color-slate-900);
+  }
+  .clientInferencePoint span {
+    display: block;
+    margin-top: 0.12rem;
+    font-size: 0.68rem;
+    line-height: 1.45;
+    color: var(--color-slate-500);
   }
 
   /* ——— Support carousel: one capability card at a time ———

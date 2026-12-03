@@ -231,7 +231,7 @@ try {
         activeClass: active[0]?.classList.contains('is-active') ?? false,
         before: before?.getAttribute('src') ?? '',
         after: after?.getAttribute('src') ?? '',
-        filename: document.getElementById('heroShellFilename')?.textContent ?? '',
+        hasFilename: !!document.getElementById('heroShellFilename'),
         meta: document.getElementById('heroShellMeta')?.textContent ?? '',
         hasSlider: !!stage?.querySelector('.compareRange'),
         hasDivider: !!stage?.querySelector('.compareDivider'),
@@ -243,11 +243,13 @@ try {
       `${hero.tabCount} tabs, active=${hero.active}`,
     );
     record(
-      'hero preview starts on the product before/after pair',
+      'hero preview starts on the product before/after pair and hides the file name',
       hero.before.includes('perfume-bottle-before') &&
         hero.after.includes('perfume-bottle-after') &&
-        hero.filename === 'perfume-bottle.webp',
-      `${hero.filename} · ${hero.meta}`,
+        !hero.hasFilename &&
+        hero.meta.includes('Product Silhouette') &&
+        hero.meta.includes('384 × 512'),
+      `${hero.meta}`,
     );
     record('hero compare stage keeps its slider and divider', hero.hasSlider && hero.hasDivider);
 
@@ -262,7 +264,6 @@ try {
         ).length,
         before: document.getElementById('heroCompareBefore').getAttribute('src'),
         after: document.getElementById('heroCompareAfter').getAttribute('src'),
-        filename: document.getElementById('heroShellFilename').textContent,
         meta: document.getElementById('heroShellMeta').textContent,
         alt: document.getElementById('heroCompareAfter').alt,
       };
@@ -274,10 +275,10 @@ try {
         switched.otherSelected === 0 &&
         switched.before.includes('crystal-vase-before') &&
         switched.after.includes('crystal-vase-after') &&
-        switched.filename === 'crystal-vase.webp' &&
         switched.meta.includes('Translucent Glass') &&
+        switched.meta.includes('720 × 1080') &&
         switched.alt.includes('Crystal vase'),
-      `${switched.filename} · ${switched.meta}`,
+      `${switched.meta}`,
     );
     await page.close();
   }
@@ -314,7 +315,7 @@ try {
     const initial = await readState();
     record(
       'the showcase shows exactly one example at a time',
-      initial.panelCount === 8 && initial.tabCount === 8 && initial.visibleCount === 1,
+      initial.panelCount === 5 && initial.tabCount === 5 && initial.visibleCount === 1,
       `visible ${initial.visibleCount}/${initial.panelCount}`,
     );
     record(
@@ -324,9 +325,9 @@ try {
     );
     record('the thumbnail rail sits below the stage', initial.railBelowStage);
     record(
-      'the thumbnail rail scrolls horizontally to reach all eight examples',
-      initial.railScrolls,
-      `scroll ${initial.railScrolls}`,
+      'the thumbnail rail holds the five remaining examples',
+      initial.tabCount === 5,
+      `tabs ${initial.tabCount}`,
     );
 
     // Click the third thumbnail. The module script is deferred, so the rail may

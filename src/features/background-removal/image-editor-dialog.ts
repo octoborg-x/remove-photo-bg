@@ -1,8 +1,7 @@
-// The Photo editor's crop / resize dialog. Crop is both manual (drag a new box
-// on the photo, drag its edges and corners) and numeric (X/Y/width/height); the
-// resize dialog pairs width/height inputs with an aspect lock and a scale slider
-// and corner drag. Geometry comes from `image-edit.ts`, so the clamping rules
-// are shared with the commit path in main.ts.
+// The Photo editor's crop / resize controls. The numeric fields live in the
+// Photo sidebar, and the crop box / resize frame sit directly over the product
+// stage, so neither tool is a modal. Geometry comes from `image-edit.ts`, so the
+// clamping rules are shared with the commit path in main.ts.
 
 import {
   MIN_CROP_SIDE,
@@ -17,7 +16,7 @@ import {
 export type ImageEditMode = 'crop' | 'resize';
 
 export interface ImageEditInput {
-  /** Preview data URL shown in the dialog. */
+  /** Preview data URL shown over the product stage. */
   imageUrl: string;
   /** Full-resolution dimensions the apply handlers receive. */
   width: number;
@@ -25,10 +24,15 @@ export interface ImageEditInput {
 }
 
 export interface ImageEditorDialogOptions {
+  /** Sidebar panel that receives the numeric fields and apply controls. */
   root: HTMLElement;
+  /** Returns the product stage the crop/resize overlay is drawn on. */
+  getStage: () => HTMLElement | null;
   onApplyCrop: (rect: CropRect) => void;
   onApplyResize: (size: Size) => void;
   onClose?: () => void;
+  /** Reports the live target size (or null when no tool is open) to the rulers. */
+  onPreview?: (size: Size | null) => void;
 }
 
 export interface ImageEditorDialog {
@@ -65,84 +69,79 @@ function createHandle(handle: Handle): string {
   return `<span class="imageEditHandle" data-handle="${handle}" aria-hidden="true"></span>`;
 }
 
-function template(): string {
+function panelTemplate(): string {
+  return `
+    <div class="photoToolHead">
+      <span id="imageEditTitle" class="photoToolTitle">Crop photo</span>
+      <button id="imageEditClose" type="button" class="photoToolClose" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+        </svg>
+      </button>
+    </div>
+    <div class="photoToolBody">
+      <div id="imageEditCropFields" class="imageEditFieldGrid">
+        <label class="imageEditField" for="imageEditX"><span>X</span><input id="imageEditX" type="number" min="0" step="1" inputmode="numeric" /></label>
+        <label class="imageEditField" for="imageEditY"><span>Y</span><input id="imageEditY" type="number" min="0" step="1" inputmode="numeric" /></label>
+        <label class="imageEditField" for="imageEditW"><span>Width</span><input id="imageEditW" type="number" min="1" step="1" inputmode="numeric" /></label>
+        <label class="imageEditField" for="imageEditH"><span>Height</span><input id="imageEditH" type="number" min="1" step="1" inputmode="numeric" /></label>
+      </div>
+      <div id="imageEditResizeFields" class="imageEditResizeFields">
+        <div class="imageEditFieldGrid">
+          <label class="imageEditField" for="imageEditWidth"><span>Width</span><input id="imageEditWidth" type="number" min="16" step="1" inputmode="numeric" /></label>
+          <label class="imageEditField" for="imageEditHeight"><span>Height</span><input id="imageEditHeight" type="number" min="16" step="1" inputmode="numeric" /></label>
+        </div>
+        <label class="imageEditLock" for="imageEditLockAspect">
+          <input id="imageEditLockAspect" type="checkbox" checked />
+          <span>Keep aspect ratio</span>
+        </label>
+        <label class="imageEditScale" for="imageEditScale">
+          <span class="imageEditScaleHead"><span>Scale</span><span id="imageEditScaleValue">100%</span></span>
+          <input id="imageEditScale" type="range" min="10" max="300" step="1" value="100" />
+        </label>
+      </div>
+      <p id="imageEditHint" class="imageEditHint"></p>
+    </div>
+    <div class="photoToolActions">
+      <button id="imageEditCancel" type="button" class="imageEditCancel">Cancel</button>
+      <button id="imageEditApply" type="button" class="btn-obsidian imageEditApply">Apply crop</button>
+    </div>
+  `;
+}
+
+function overlayTemplate(): string {
   const handles = (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as Handle[])
     .map(createHandle)
     .join('');
   return `
-    <div id="imageEditDialog" class="imageEditDialog" role="dialog" aria-modal="true" aria-labelledby="imageEditTitle" tabindex="-1">
-      <header class="imageEditHead">
-        <h4 id="imageEditTitle">Crop photo</h4>
-        <button id="imageEditClose" type="button" class="imageEditClose" aria-label="Close">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-          </svg>
-        </button>
-      </header>
-      <div class="imageEditBody">
-        <div id="imageEditStage" class="imageEditStage checkerboard-pattern">
-          <div class="imageEditCanvasWrap">
-            <img id="imageEditImage" class="imageEditImage" alt="Cut-out preview" />
-            <div id="imageEditCropBox" class="imageEditCropBox" data-active="true">
-              <span class="imageEditGrid" aria-hidden="true"></span>
-              ${handles}
-            </div>
-            <div id="imageEditResizeFrame" class="imageEditResizeFrame" hidden>
-              <span class="imageEditGrid" aria-hidden="true"></span>
-              <span class="imageEditResizeCorner" data-corner="nw" aria-hidden="true"></span>
-              <span class="imageEditResizeCorner" data-corner="ne" aria-hidden="true"></span>
-              <span class="imageEditResizeCorner" data-corner="sw" aria-hidden="true"></span>
-              <span id="imageEditResizeHandle" class="imageEditResizeCorner" data-corner="se" aria-hidden="true"></span>
-            </div>
+    <div id="imageEditOverlay" class="imageEditOverlay imageEditOverlayInline" hidden>
+      <div id="imageEditStage" class="imageEditStage checkerboard-pattern">
+        <div class="imageEditCanvasWrap">
+          <img id="imageEditImage" class="imageEditImage" alt="Cut-out preview" />
+          <div id="imageEditCropBox" class="imageEditCropBox" data-active="true">
+            <span class="imageEditGrid" aria-hidden="true"></span>
+            ${handles}
           </div>
-        </div>
-        <div class="imageEditFields">
-          <div id="imageEditCropFields" class="imageEditFieldGrid">
-            <label class="imageEditField" for="imageEditX"><span>X</span><input id="imageEditX" type="number" min="0" step="1" inputmode="numeric" /></label>
-            <label class="imageEditField" for="imageEditY"><span>Y</span><input id="imageEditY" type="number" min="0" step="1" inputmode="numeric" /></label>
-            <label class="imageEditField" for="imageEditW"><span>Width</span><input id="imageEditW" type="number" min="1" step="1" inputmode="numeric" /></label>
-            <label class="imageEditField" for="imageEditH"><span>Height</span><input id="imageEditH" type="number" min="1" step="1" inputmode="numeric" /></label>
+          <div id="imageEditResizeFrame" class="imageEditResizeFrame" hidden>
+            <span class="imageEditGrid" aria-hidden="true"></span>
+            <span class="imageEditResizeCorner" data-corner="nw" aria-hidden="true"></span>
+            <span class="imageEditResizeCorner" data-corner="ne" aria-hidden="true"></span>
+            <span class="imageEditResizeCorner" data-corner="sw" aria-hidden="true"></span>
+            <span id="imageEditResizeHandle" class="imageEditResizeCorner" data-corner="se" aria-hidden="true"></span>
           </div>
-          <div id="imageEditResizeFields" class="imageEditResizeFields">
-            <div class="imageEditFieldGrid">
-              <label class="imageEditField" for="imageEditWidth"><span>Width</span><input id="imageEditWidth" type="number" min="16" step="1" inputmode="numeric" /></label>
-              <label class="imageEditField" for="imageEditHeight"><span>Height</span><input id="imageEditHeight" type="number" min="16" step="1" inputmode="numeric" /></label>
-            </div>
-            <label class="imageEditLock" for="imageEditLockAspect">
-              <input id="imageEditLockAspect" type="checkbox" checked />
-              <span>Keep aspect ratio</span>
-            </label>
-            <label class="imageEditScale" for="imageEditScale">
-              <span class="imageEditScaleHead"><span>Scale</span><span id="imageEditScaleValue">100%</span></span>
-              <input id="imageEditScale" type="range" min="10" max="300" step="1" value="100" />
-            </label>
-          </div>
-          <p id="imageEditHint" class="imageEditHint"></p>
         </div>
       </div>
-      <footer class="imageEditActions">
-        <button id="imageEditCancel" type="button" class="imageEditCancel">Cancel</button>
-        <button id="imageEditApply" type="button" class="btn-obsidian imageEditApply">Apply crop</button>
-      </footer>
     </div>
   `;
 }
 
 export function createImageEditorDialog(options: ImageEditorDialogOptions): ImageEditorDialog {
   const { root } = options;
-  root.classList.add('imageEditOverlay');
   root.hidden = true;
-  root.innerHTML = template();
+  root.innerHTML = panelTemplate();
 
-  const dialog = root.querySelector<HTMLElement>('#imageEditDialog')!;
   const titleEl = root.querySelector<HTMLElement>('#imageEditTitle')!;
   const closeBtn = root.querySelector<HTMLButtonElement>('#imageEditClose')!;
-  const stageEl = root.querySelector<HTMLElement>('#imageEditStage')!;
-  const wrapEl = root.querySelector<HTMLElement>('.imageEditCanvasWrap')!;
-  const imageEl = root.querySelector<HTMLImageElement>('#imageEditImage')!;
-  const cropBox = root.querySelector<HTMLElement>('#imageEditCropBox')!;
-  const resizeFrame = root.querySelector<HTMLElement>('#imageEditResizeFrame')!;
-  const resizeCorners = Array.from(root.querySelectorAll<HTMLElement>('.imageEditResizeCorner'));
   const cropFields = root.querySelector<HTMLElement>('#imageEditCropFields')!;
   const resizeFields = root.querySelector<HTMLElement>('#imageEditResizeFields')!;
   const hintEl = root.querySelector<HTMLElement>('#imageEditHint')!;
@@ -157,6 +156,13 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   const lockInput = root.querySelector<HTMLInputElement>('#imageEditLockAspect')!;
   const scaleInput = root.querySelector<HTMLInputElement>('#imageEditScale')!;
   const scaleValueEl = root.querySelector<HTMLElement>('#imageEditScaleValue')!;
+
+  let overlay: HTMLElement | null = null;
+  let stageEl: HTMLElement | null = null;
+  let wrapEl: HTMLElement | null = null;
+  let imageEl: HTMLImageElement | null = null;
+  let cropBox: HTMLElement | null = null;
+  let resizeFrame: HTMLElement | null = null;
 
   let open = false;
   let mode: ImageEditMode = 'crop';
@@ -178,19 +184,8 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     }
   }
 
-  function layoutCropBox(): void {
-    if (mode !== 'crop') return;
-    const img = displayedImageRect();
-    if (img.width <= 0 || img.height <= 0) return;
-    const left = img.left + (crop.x / sourceWidth) * img.width;
-    const top = img.top + (crop.y / sourceHeight) * img.height;
-    cropBox.style.left = `${left}px`;
-    cropBox.style.top = `${top}px`;
-    cropBox.style.width = `${(crop.width / sourceWidth) * img.width}px`;
-    cropBox.style.height = `${(crop.height / sourceHeight) * img.height}px`;
-  }
-
   function displayedImageRect(): { left: number; top: number; width: number; height: number } {
+    if (!wrapEl || !imageEl) return { left: 0, top: 0, width: 0, height: 0 };
     const wrap = wrapEl.getBoundingClientRect();
     const img = imageEl.getBoundingClientRect();
     return {
@@ -201,7 +196,20 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     };
   }
 
+  function layoutCropBox(): void {
+    if (mode !== 'crop' || !cropBox) return;
+    const img = displayedImageRect();
+    if (img.width <= 0 || img.height <= 0) return;
+    const left = img.left + (crop.x / sourceWidth) * img.width;
+    const top = img.top + (crop.y / sourceHeight) * img.height;
+    cropBox.style.left = `${left}px`;
+    cropBox.style.top = `${top}px`;
+    cropBox.style.width = `${(crop.width / sourceWidth) * img.width}px`;
+    cropBox.style.height = `${(crop.height / sourceHeight) * img.height}px`;
+  }
+
   function layoutResizeFrame(): void {
+    if (!resizeFrame || !wrapEl) return;
     const wrap = wrapEl.getBoundingClientRect();
     const img = displayedImageRect();
     const clipped =
@@ -227,8 +235,9 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   // The preview always shows the true target size, scaled about the photo's
   // centre. A target bigger than the stage is allowed to grow past it: the
   // stage clips the overflow, so the product is visibly larger than its
-  // container without painting into the dialog's gutter.
+  // container without painting into the sidebar.
   function applyResizePreview(): void {
+    if (!imageEl) return;
     if (mode !== 'resize') {
       imageEl.style.transform = '';
       return;
@@ -245,6 +254,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   }
 
   function pointToSource(event: PointerEvent): { x: number; y: number } {
+    if (!imageEl) return { x: 0, y: 0 };
     const img = imageEl.getBoundingClientRect();
     const sx = sourceWidth / Math.max(1, img.width);
     const sy = sourceHeight / Math.max(1, img.height);
@@ -279,6 +289,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     scaleInput.value = String(clamp(Math.round((target.width / sourceWidth) * 100), 10, 300));
     scaleValueEl.textContent = `${scaleInput.value}%`;
     applyResizePreview();
+    options.onPreview?.(target);
   }
 
   function resizeFromWidth(skip: HTMLInputElement): void {
@@ -323,7 +334,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
         baseHeight: sourceHeight,
         scalePercent: 100,
       };
-    } else if (targetEl === cropBox || cropBox.contains(targetEl)) {
+    } else if (targetEl === cropBox || cropBox?.contains(targetEl)) {
       // A full-frame box has nowhere to move: dragging inside it starts a new
       // selection instead, which is what the user is trying to do.
       const fullFrame =
@@ -354,7 +365,10 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
         scalePercent: 100,
       };
     }
-    stageEl.setPointerCapture(event.pointerId);
+    stageEl?.setPointerCapture(event.pointerId);
+    // The product stage below also listens for pointerdown to drag the product;
+    // editing owns the gesture while a tool is open.
+    event.stopPropagation();
     event.preventDefault();
   }
 
@@ -397,7 +411,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   }
 
   function startScaleDrag(event: PointerEvent, corner: 'nw' | 'ne' | 'se' | 'sw'): void {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !imageEl) return;
     // `offsetWidth` is the untransformed fit, so a second drag starts from the
     // current percentage instead of compounding the live preview's scale.
     drag = {
@@ -413,6 +427,7 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
       scalePercent: (target.width / sourceWidth) * 100,
     };
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    event.stopPropagation();
     event.preventDefault();
   }
 
@@ -437,19 +452,67 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     if (element?.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
   }
 
+  function wireOverlay(): void {
+    if (!overlay) return;
+    const resizeCorners = Array.from(overlay.querySelectorAll<HTMLElement>('.imageEditResizeCorner'));
+    stageEl?.addEventListener('pointerdown', (event) => {
+      if (mode === 'crop') startCropDrag(event);
+    });
+    stageEl?.addEventListener('pointermove', (event) => {
+      if (mode === 'crop') moveCropDrag(event);
+    });
+    stageEl?.addEventListener('pointerup', endDrag);
+    stageEl?.addEventListener('pointercancel', endDrag);
+
+    for (const corner of resizeCorners) {
+      corner.addEventListener('pointerdown', (event) => {
+        if (mode === 'resize') {
+          startScaleDrag(event, (corner.dataset.corner as 'nw' | 'ne' | 'se' | 'sw') ?? 'se');
+        }
+      });
+      corner.addEventListener('pointermove', (event) => {
+        if (mode === 'resize') moveScaleDrag(event);
+      });
+      corner.addEventListener('pointerup', endDrag);
+      corner.addEventListener('pointercancel', endDrag);
+    }
+  }
+
+  function ensureOverlay(): boolean {
+    const stage = options.getStage();
+    if (!stage) return false;
+    if (!overlay) {
+      const holder = document.createElement('div');
+      holder.innerHTML = overlayTemplate();
+      overlay = holder.firstElementChild as HTMLElement;
+      stageEl = overlay.querySelector<HTMLElement>('#imageEditStage')!;
+      wrapEl = overlay.querySelector<HTMLElement>('.imageEditCanvasWrap')!;
+      imageEl = overlay.querySelector<HTMLImageElement>('#imageEditImage')!;
+      cropBox = overlay.querySelector<HTMLElement>('#imageEditCropBox')!;
+      resizeFrame = overlay.querySelector<HTMLElement>('#imageEditResizeFrame')!;
+      wireOverlay();
+    }
+    if (overlay.parentElement !== stage) stage.appendChild(overlay);
+    return true;
+  }
+
   function openWith(nextMode: ImageEditMode, input: ImageEditInput): void {
+    if (!ensureOverlay() || !overlay || !imageEl) return;
     mode = nextMode;
     sourceWidth = Math.max(1, Math.round(input.width));
     sourceHeight = Math.max(1, Math.round(input.height));
     root.hidden = false;
+    overlay.hidden = false;
     open = true;
     titleEl.textContent = mode === 'crop' ? 'Crop photo' : 'Resize photo';
     applyBtn.textContent = mode === 'crop' ? 'Apply crop' : 'Apply resize';
     cropFields.hidden = mode !== 'crop';
     resizeFields.hidden = mode !== 'resize';
-    cropBox.dataset.active = String(mode === 'crop');
-    cropBox.hidden = mode !== 'crop';
-    resizeFrame.hidden = mode !== 'resize';
+    if (cropBox) {
+      cropBox.dataset.active = String(mode === 'crop');
+      cropBox.hidden = mode !== 'crop';
+    }
+    if (resizeFrame) resizeFrame.hidden = mode !== 'resize';
     imageEl.style.transform = '';
     hintEl.textContent =
       mode === 'crop'
@@ -466,40 +529,22 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     // same preview is reused), so lay out from `decode()` as well.
     if (imageEl.complete && imageEl.naturalWidth > 0) relayout();
     void imageEl.decode().catch(() => {}).then(() => relayout());
-    dialog.focus();
+    applyBtn.focus();
   }
 
   function close(): void {
     if (!open) return;
     open = false;
     root.hidden = true;
+    if (overlay) overlay.hidden = true;
     drag = null;
-    imageEl.style.transform = '';
-    imageEl.removeAttribute('src');
+    if (imageEl) {
+      imageEl.style.transform = '';
+      imageEl.removeAttribute('src');
+    }
     window.removeEventListener('resize', relayout);
+    options.onPreview?.(null);
     options.onClose?.();
-  }
-
-  stageEl.addEventListener('pointerdown', (event) => {
-    if (mode === 'crop') startCropDrag(event);
-  });
-  stageEl.addEventListener('pointermove', (event) => {
-    if (mode === 'crop') moveCropDrag(event);
-  });
-  stageEl.addEventListener('pointerup', endDrag);
-  stageEl.addEventListener('pointercancel', endDrag);
-
-  for (const corner of resizeCorners) {
-    corner.addEventListener('pointerdown', (event) => {
-      if (mode === 'resize') {
-        startScaleDrag(event, (corner.dataset.corner as 'nw' | 'ne' | 'se' | 'sw') ?? 'se');
-      }
-    });
-    corner.addEventListener('pointermove', (event) => {
-      if (mode === 'resize') moveScaleDrag(event);
-    });
-    corner.addEventListener('pointerup', endDrag);
-    corner.addEventListener('pointercancel', endDrag);
   }
 
   for (const input of [xInput, yInput, wInput, hInput]) {
@@ -517,9 +562,6 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
   });
   cancelBtn.addEventListener('click', close);
   closeBtn.addEventListener('click', close);
-  root.addEventListener('pointerdown', (event) => {
-    if (event.target === root) close();
-  });
   document.addEventListener(
     'keydown',
     (event) => {

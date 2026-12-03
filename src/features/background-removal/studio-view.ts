@@ -133,9 +133,10 @@ export function tabContentLocked(_state: StudioViewState, tab: StudioTab): boole
   return tabPreviewOnly(tab);
 }
 
-/** The console and engine controls belong to the editors that run inference. */
+/** The console and engine controls belong to the Photo editor; every other
+ *  tab is an empty surface in the photo-only studio. */
 export function tabHasEngineControls(tab: StudioTab): boolean {
-  return tab === 'step' || tab === 'bulk';
+  return tab === 'step';
 }
 
 // The console is user-visible, so it must not leak the private repository, the

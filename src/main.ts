@@ -23,17 +23,11 @@ import {
 } from './features/background-removal/mask-postprocess';
 import { composeResult, previewSize } from './features/background-removal/composite';
 import {
-  initialBrushHistory,
-  pushBrushStroke,
-  redoBrushStroke,
   replayBrushStrokes,
-  undoBrushStroke,
-  canRedoBrush,
-  canUndoBrush,
-  type BrushHistory,
   type BrushStroke,
   type BrushTool,
 } from './features/background-removal/brush-edit';
+import { rulerLabel, rulerTicks } from './features/background-removal/photo-rulers';
 import { autoContourCleanup } from './features/background-removal/contour-cleanup';
 import { recoverForegroundMask, despeckleRecoveredMask } from './features/background-removal/mask-recovery';
 import { isIslandCleanup, islandFraction } from './features/background-removal/island-cleanup';
@@ -410,6 +404,19 @@ let enginePopoverOpen = false;
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
 const cropButton = document.getElementById('cropButton') as HTMLButtonElement | null;
 const resizeButton = document.getElementById('resizeButton') as HTMLButtonElement | null;
+// Photo result workspace: the product stage plus the right-hand (bottom on
+// phones) tool sidebar. The sidebar holds the layer list and the crop/resize
+// fields; its visibility is independent of the engine sidebar on the left.
+const photoWorkspaceEl = document.getElementById('photoWorkspace') as HTMLElement | null;
+const photoSidebarEl = document.getElementById('photoSidebar') as HTMLElement | null;
+const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as HTMLButtonElement | null;
+const photoSidebarCollapseBtn = document.getElementById('photoSidebarCollapse') as HTMLButtonElement | null;
+const photoLayerBgToggleBtn = document.getElementById('photoLayerBgToggle') as HTMLButtonElement | null;
+const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
+const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImageElement | null;
+const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
+const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
+const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -589,12 +596,10 @@ function renderStudioView(): void {
     tabPanels[tab].setAttribute('aria-disabled', String(locked));
   }
   const phase = stepPhase(studioView);
-  // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open.
-  if (libraryMenuWrapEl) {
-    libraryMenuWrapEl.hidden = studioView.tab !== 'library';
-  }
-  if (studioView.tab !== 'library') closeLibraryMenu();
+  // The Library tab is an empty surface in the photo-only studio, so its
+  // kebab menu never appears in the shared tab row.
+  if (libraryMenuWrapEl) libraryMenuWrapEl.hidden = true;
+  closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
   // The Scene tab needs a cut-out; until one exists the lock note explains why
   // the workspace is empty.
@@ -1587,6 +1592,56 @@ let productOffset = { x: 0, y: 0 };
 let exportFormat: ExportFormat = initExportFormat();
 
 // ——— Manual retouch session ———
+/** A retouch action: a brush stroke or the automatic contour cleanup. Keeping
+ *  both in one stack is what makes the star (auto) action undoable and redoable
+ *  exactly like a stroke. */
+type RetouchAction = { kind: 'stroke'; stroke: BrushStroke } | { kind: 'cleanup' };
+
+interface RetouchHistory {
+  actions: RetouchAction[];
+  redo: RetouchAction[];
+}
+
+function initialRetouchHistory(): RetouchHistory {
+  return { actions: [], redo: [] };
+}
+
+function historyStrokes(history: RetouchHistory): BrushStroke[] {
+  const strokes: BrushStroke[] = [];
+  for (const action of history.actions) {
+    if (action.kind === 'stroke') strokes.push(action.stroke);
+  }
+  return strokes;
+}
+
+function historyHasCleanup(history: RetouchHistory): boolean {
+  return history.actions.some((action) => action.kind === 'cleanup');
+}
+
+function canUndoRetouch(history: RetouchHistory): boolean {
+  return history.actions.length > 0;
+}
+
+function canRedoRetouch(history: RetouchHistory): boolean {
+  return history.redo.length > 0;
+}
+
+function pushRetouchAction(history: RetouchHistory, action: RetouchAction): RetouchHistory {
+  return { actions: [...history.actions, action], redo: [] };
+}
+
+function undoRetouchAction(history: RetouchHistory): RetouchHistory {
+  if (!history.actions.length) return history;
+  const last = history.actions[history.actions.length - 1];
+  return { actions: history.actions.slice(0, -1), redo: [...history.redo, last] };
+}
+
+function redoRetouchAction(history: RetouchHistory): RetouchHistory {
+  if (!history.redo.length) return history;
+  const action = history.redo[history.redo.length - 1];
+  return { actions: [...history.actions, action], redo: history.redo.slice(0, -1) };
+}
+
 interface RetouchSession {
   fullImage: ImageData;
   fullWidth: number;
@@ -1597,13 +1652,12 @@ interface RetouchSession {
   previewHeight: number;
   previewBaseAlpha: Float32Array;
   previewCleanupAlpha: Float32Array | null;
-  history: BrushHistory;
+  history: RetouchHistory;
   tool: BrushTool;
   /** Brush diameter in preview-canvas pixels. */
   size: number;
   /** Soft-edge fraction of the brush radius, 0..1. */
   feather: number;
-  cleanupApplied: boolean;
   drawing: BrushStroke | null;
   saving: boolean;
 }
@@ -1907,6 +1961,9 @@ function renderResultPreview(): void {
   if (after) after.src = afterSrc;
   if (before) before.src = resultCompareBeforeUrl ?? currentObjectUrl ?? '';
   applyProductOffset(figure);
+  applyPhotoLayers();
+  if (photoLayerThumbEl) photoLayerThumbEl.src = display.toDataURL('image/png');
+  renderPhotoRulers();
 }
 
 function applyProductOffset(figure: HTMLElement | null = resultCompareFigure): void {
@@ -2043,6 +2100,9 @@ function applyResizeEdit(size: Size): void {
 
 function openCropDialog(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  // The crop box must map to the whole cut-out, so hide the before/after split.
+  setResultCompare(false);
+  setPhotoSidebarOpen(true);
   imageEditor.openCrop({
     imageUrl: lastPreviewCanvas.toDataURL('image/png'),
     width: lastResultCanvas.width,
@@ -2052,6 +2112,8 @@ function openCropDialog(): void {
 
 function openResizeDialog(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  setResultCompare(false);
+  setPhotoSidebarOpen(true);
   imageEditor.openResize({
     imageUrl: lastPreviewCanvas.toDataURL('image/png'),
     width: lastResultCanvas.width,
@@ -2060,13 +2122,95 @@ function openResizeDialog(): void {
 }
 
 const imageEditor = createImageEditorDialog({
-  root: document.getElementById('imageEditOverlay')!,
+  root: photoToolPanelEl ?? document.getElementById('photoToolPanel')!,
+  getStage: () => resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
   onApplyCrop: applyCropEdit,
   onApplyResize: applyResizeEdit,
+  onPreview: (size) => renderPhotoRulers(size?.width, size?.height),
+  onClose: () => renderPhotoRulers(),
 });
 
 cropButton?.addEventListener('click', openCropDialog);
 resizeButton?.addEventListener('click', openResizeDialog);
+
+// ——— Photo layers + tool sidebar + rulers ———
+let photoBgVisible = true;
+let photoProductVisible = true;
+
+function applyPhotoLayers(): void {
+  if (resultCompareFigure) {
+    resultCompareFigure.dataset.bgVisible = String(photoBgVisible);
+    resultCompareFigure.dataset.productVisible = String(photoProductVisible);
+  }
+  const sync = (button: HTMLButtonElement | null, visible: boolean, show: string, hide: string): void => {
+    if (!button) return;
+    button.setAttribute('aria-pressed', String(visible));
+    const label = visible ? hide : show;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  };
+  sync(photoLayerBgToggleBtn, photoBgVisible, 'Show transparent background', 'Hide transparent background');
+  sync(photoLayerProductToggleBtn, photoProductVisible, 'Show product', 'Hide product');
+}
+
+function setPhotoLayer(layer: 'background' | 'product', visible: boolean): void {
+  if (layer === 'background') photoBgVisible = visible;
+  else photoProductVisible = visible;
+  applyPhotoLayers();
+}
+
+photoLayerBgToggleBtn?.addEventListener('click', () => setPhotoLayer('background', !photoBgVisible));
+photoLayerProductToggleBtn?.addEventListener('click', () => setPhotoLayer('product', !photoProductVisible));
+
+function setPhotoSidebarOpen(open: boolean): void {
+  if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = String(open);
+  if (photoSidebarEl) photoSidebarEl.dataset.collapsed = String(!open);
+  photoSidebarToggleBtn?.setAttribute('aria-pressed', String(open));
+}
+
+photoSidebarToggleBtn?.addEventListener('click', () =>
+  setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true'),
+);
+photoSidebarCollapseBtn?.addEventListener('click', () => setPhotoSidebarOpen(false));
+setPhotoSidebarOpen(true);
+
+/** Repaints the left and bottom rulers in product pixels. `width`/`height`
+ *  override the stored result so a live resize target shows on the rulers. */
+function renderPhotoRulers(width?: number, height?: number): void {
+  const stage = resultCompareFigure?.querySelector<HTMLElement>('.compareStage');
+  if (!stage || !photoRulerLeftEl || !photoRulerBottomEl) return;
+  const rect = stage.getBoundingClientRect();
+  const sourceWidth = width ?? lastResultCanvas?.width ?? 0;
+  const sourceHeight = height ?? lastResultCanvas?.height ?? 0;
+  if (rect.width <= 0 || rect.height <= 0 || sourceWidth <= 0 || sourceHeight <= 0) {
+    photoRulerLeftEl.innerHTML = '';
+    photoRulerBottomEl.innerHTML = '';
+    return;
+  }
+  // The stage is centred in its column when the photo's aspect leaves gutter
+  // space, so offset the ticks to the stage's real edges instead of the ruler's.
+  const bottomRect = photoRulerBottomEl.getBoundingClientRect();
+  const leftRect = photoRulerLeftEl.getBoundingClientRect();
+  const xOffset = rect.left - bottomRect.left;
+  const yOffset = rect.top - leftRect.top;
+  photoRulerBottomEl.innerHTML = rulerTicks(rect.width, sourceWidth)
+    .map(
+      (tick) =>
+        `<span class="photoRulerTick" style="left:${xOffset + tick.position}px"><span>${rulerLabel(tick.value)}</span></span>`,
+    )
+    .join('');
+  photoRulerLeftEl.innerHTML = rulerTicks(rect.height, sourceHeight)
+    .map(
+      (tick) =>
+        `<span class="photoRulerTick" style="top:${yOffset + tick.position}px"><span>${rulerLabel(tick.value)}</span></span>`,
+    )
+    .join('');
+}
+
+window.addEventListener('resize', () => renderPhotoRulers());
+if (typeof ResizeObserver === 'function' && outputFrameEl) {
+  new ResizeObserver(() => renderPhotoRulers()).observe(outputFrameEl);
+}
 
 // One colour button per place that picks a colour. The button's swatch shows the
 // current choice (a checkerboard when transparent); the shared popover edits it.
@@ -2293,10 +2437,10 @@ function onRetouchGripKeydown(e: KeyboardEvent): void {
 
 function updateRetouchHistoryUi(): void {
   if (retouchUndoBtn) {
-    retouchUndoBtn.disabled = !retouchSession || !canUndoBrush(retouchSession.history);
+    retouchUndoBtn.disabled = !retouchSession || !canUndoRetouch(retouchSession.history);
   }
   if (retouchRedoBtn) {
-    retouchRedoBtn.disabled = !retouchSession || !canRedoBrush(retouchSession.history);
+    retouchRedoBtn.disabled = !retouchSession || !canRedoRetouch(retouchSession.history);
   }
 }
 
@@ -2443,7 +2587,7 @@ function onRetouchPointerUp(e: PointerEvent): void {
   } catch {
     /* no capture */
   }
-  s.history = pushBrushStroke(s.history, stroke);
+  s.history = pushRetouchAction(s.history, { kind: 'stroke', stroke });
   renderRetouchPreview();
   updateRetouchHistoryUi();
 }
@@ -2470,8 +2614,12 @@ function paintRetouchOverlay(s: RetouchSession, alpha: Float32Array): void {
 function renderRetouchPreview(): void {
   const s = retouchSession;
   if (!s) return;
-  const base = s.cleanupApplied && s.previewCleanupAlpha ? s.previewCleanupAlpha : s.previewBaseAlpha;
-  const strokes = s.drawing ? [...s.history.strokes, s.drawing] : s.history.strokes;
+  const base =
+    historyHasCleanup(s.history) && s.previewCleanupAlpha
+      ? s.previewCleanupAlpha
+      : s.previewBaseAlpha;
+  const committed = historyStrokes(s.history);
+  const strokes = s.drawing ? [...committed, s.drawing] : committed;
   const alpha = replayBrushStrokes(
     base,
     s.previewWidth,
@@ -2522,11 +2670,10 @@ function enterRetouchMode(): void {
     previewHeight,
     previewBaseAlpha: canvasAlphaFloat(lastPreviewCanvas),
     previewCleanupAlpha: null,
-    history: initialBrushHistory(),
+    history: initialRetouchHistory(),
     tool: 'restore',
     size: RETOUCH_DEFAULT_SIZE,
     feather: RETOUCH_DEFAULT_FEATHER / 100,
-    cleanupApplied: false,
     drawing: null,
     saving: false,
   };
@@ -2550,8 +2697,11 @@ async function runRetouchCleanup(): Promise<void> {
     const cleaned = await autoContourCleanup(s.previewImage, s.previewBaseAlpha);
     if (retouchSession !== s) return;
     s.previewCleanupAlpha = cleaned;
-    s.cleanupApplied = true;
+    if (!historyHasCleanup(s.history)) {
+      s.history = pushRetouchAction(s.history, { kind: 'cleanup' });
+    }
     renderRetouchPreview();
+    updateRetouchHistoryUi();
     log('Retouch: automatic colour contour cleanup applied.');
   } catch (e) {
     if (retouchSession === s) {
@@ -2576,16 +2726,18 @@ async function saveRetouch(): Promise<void> {
   setRetouchBusy(true);
   try {
     let base = s.fullBaseAlpha;
-    if (s.cleanupApplied) {
+    const cleanupApplied = historyHasCleanup(s.history);
+    if (cleanupApplied) {
       base = await autoContourCleanup(s.fullImage, s.fullBaseAlpha);
     }
     // A new upload/re-process while the cleanup ran discards the session.
     if (retouchSession !== s || jobId !== activeJobId) return;
+    const strokes = historyStrokes(s.history);
     const alpha = replayBrushStrokes(
       base,
       s.fullWidth,
       s.fullHeight,
-      s.history.strokes,
+      strokes,
       s.previewWidth,
       s.previewHeight,
     );
@@ -2606,8 +2758,8 @@ async function saveRetouch(): Promise<void> {
     updateReprocessButton();
     queuePersistEditedProject(canvas);
     log(
-      `Manual retouch saved: ${s.history.strokes.length} stroke${s.history.strokes.length === 1 ? '' : 's'}, ` +
-        `cleanup ${s.cleanupApplied ? 'applied' : 'not applied'}.`,
+      `Manual retouch saved: ${strokes.length} stroke${strokes.length === 1 ? '' : 's'}, ` +
+        `cleanup ${cleanupApplied ? 'applied' : 'not applied'}.`,
     );
   } catch (e) {
     if (retouchSession === s) {
@@ -2651,14 +2803,14 @@ retouchAutoCleanupBtn?.addEventListener('click', () => void runRetouchCleanup())
 retouchUndoBtn?.addEventListener('click', () => {
   const s = retouchSession;
   if (!s) return;
-  s.history = undoBrushStroke(s.history);
+  s.history = undoRetouchAction(s.history);
   renderRetouchPreview();
   updateRetouchHistoryUi();
 });
 retouchRedoBtn?.addEventListener('click', () => {
   const s = retouchSession;
   if (!s) return;
-  s.history = redoBrushStroke(s.history);
+  s.history = redoRetouchAction(s.history);
   renderRetouchPreview();
   updateRetouchHistoryUi();
 });

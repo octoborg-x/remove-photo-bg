@@ -157,7 +157,15 @@ describe('studio shell wiring (main.ts + index.html)', () => {
   it('offers manual and numeric crop and resize on the Photo result', () => {
     const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelBulk"'));
     expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
-    expect(HTML).toContain('id="imageEditOverlay"');
+    // The overlay is created by the inline editor module over the product stage;
+    // the sidebar panel that receives the fields is part of the Photo tab.
+    expect(IMAGE_EDIT_DIALOG).toContain('id="imageEditOverlay"');
+    expect(HTML).toContain('id="photoToolPanel"');
+    expect(HTML).toContain('id="photoRulerLeft"');
+    expect(HTML).toContain('id="photoRulerBottom"');
+    expect(HTML).toContain('id="photoSidebar"');
+    expect(HTML).toContain('id="photoLayerBgToggle"');
+    expect(HTML).toContain('id="photoLayerProductToggle"');
     for (const id of ['imageEditCropBox', 'imageEditResizeHandle', 'imageEditX', 'imageEditY',
       'imageEditW', 'imageEditH', 'imageEditWidth', 'imageEditHeight', 'imageEditScale',
       'imageEditLockAspect', 'imageEditApply']) {

@@ -3,6 +3,18 @@
 Guidance for AI agents working in this repository. `MVP_OPENHANDS.md` holds the product
 spec and `PHASE*_REPORT.md` the history.
 
+## Photo-only studio
+
+The Studio is currently **photo-only**. `#panelScene`, `#panelBulk`,
+`#panelLibrary`, `#panelSocial` and `#panelAutomation` carry
+`data-empty-tab="true"`; `.editorPanel[data-empty-tab='true'] > *` is
+`display: none`, so those tabs stay in the tab strip but open as blank surfaces.
+`tabHasEngineControls()` is true only for `step`, so the console and engine
+sidebar close and their toggles disable on every other tab. The feature code
+stays in the repository; remove the attribute (and restore the tab's
+`tabHasEngineControls` case) to bring a tab back. `scripts/run-browser-tests.mjs`
+asserts the empty-tab state.
+
 ## Browser harnesses & the GPU path
 
 The browser harnesses (`scripts/run-smoke.mjs`, `scripts/eval/run-eval.mjs`, and the
@@ -169,25 +181,49 @@ flag to fake VIP access. The architecture audit and next milestones are in
 ## Crop & resize (Photo result)
 
 `#cropButton` / `#resizeButton` in the Photo result actions open
-`#imageEditOverlay`, a dialog built by
-`src/features/background-removal/image-editor-dialog.ts`. Crop is manual (drag a
-rect on the photo, drag the box to move, eight handles to resize) and numeric
-(X/Y/width/height inputs); resize offers width/height inputs, an aspect lock, a
-scale slider and any of the four corner handles. Geometry lives in `image-edit.ts` (clamped to
-`MIN_CROP_SIDE`, max side 8192) and is unit-tested. The Photo result stage is a
-rounded container like the crop/resize stage, and the product inside it can be
-dragged (`productOffset`, `clampProductOffset`, `offsetCanvas`) with a "Drag to
-move" hint; double-click/click resets it. Resize shows the result live in the dialog
-(`transform: scale()` about the image centre; a target bigger than the stage grows
-past it and is clipped by the stage, and the frame overlay then hugs the visible
-box with its border and guides hidden — `data-clipped`) and a second corner drag
-continues from the current percentage, not from 100%. The
-stage is a checkerboard with a visible border and 3×3 guides. Applying an edit
-replaces `lastResultCanvas`/`lastPreviewCanvas`,
-recomputes `lastResultAlpha` from the canvas (`alphaBytesFromCanvas`),
-crops/resizes `lastResultImageData` for the compare "before", bumps
-`resultRevision` and writes the edited PNG back to the library entry;
-`currentImageData` is never mutated, so re-processing stays non-destructive.
+`src/features/background-removal/image-editor-dialog.ts` in **inline mode**: the
+crop box and resize frame are appended to the product's `.compareStage`, so the
+tool appears directly over the cut-out, while the numeric fields and the apply
+button live in `#photoToolPanel` inside the Photo sidebar. Nothing is a modal and
+the `#outputFrame` box never changes. Crop is manual (drag a rect on the photo,
+drag the box to move, eight handles to resize) and numeric (X/Y/width/height
+inputs); resize offers width/height inputs, an aspect lock, a scale slider and
+any of the four corner handles. The editor owns the pointer gesture
+(`stopPropagation`) so the product-drag handler underneath cannot steal it.
+Geometry lives in `image-edit.ts` (clamped to `MIN_CROP_SIDE`, max side 8192) and
+is unit-tested. The product can still be dragged (`productOffset`,
+`clampProductOffset`, `offsetCanvas`) with a "Drag to move" hint; double-click/click
+resets it. Resize shows the result live (`transform: scale()` about the image
+centre; a target bigger than the stage grows past it and is clipped by the stage,
+and the frame overlay then hugs the visible box with its border and guides hidden
+— `data-clipped`) and a second corner drag continues from the current percentage,
+not from 100%. The stage is a checkerboard with a visible border and 3×3 guides.
+Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`, recomputes
+`lastResultAlpha` from the canvas (`alphaBytesFromCanvas`), crops/resizes
+`lastResultImageData` for the compare "before", bumps `resultRevision` and writes
+the edited PNG back to the library entry; `currentImageData` is never mutated, so
+re-processing stays non-destructive.
+
+## Photo workspace sidebar, layers and rulers
+
+The Photo result is wrapped by `#photoWorkspace` (grid: product + sidebar) and
+`#photoStageShell` (left ruler / stage / bottom ruler). `#photoSidebar` is the
+right-hand tool panel on desktop and an in-flow bottom panel on phones
+(`≤639px`); `#photoSidebarToggle` in the result bar and `#photoSidebarCollapse`
+open and close it. It holds the two-layer list and the crop/resize panel.
+
+The layer list is exactly two rows — transparent background first, inferenced
+product second. Each row has only an eye toggle (`#photoLayerBgToggle`,
+`#photoLayerProductToggle`), so layers can be shown/hidden individually. The
+checkerboard belongs to the `.photoLayerList` container, never to a row, so the
+rows stay flat and only the container carries the transparency style. Visibility
+is applied through `data-bg-visible` / `data-product-visible` on `.resultCompare`.
+
+`photo-rulers.ts` is pure and unit-tested (`rulerTicks`, `rulerLabel`); it chooses
+a nice pixel step so labels never collide. `renderPhotoRulers` in `main.ts` paints
+`#photoRulerLeft` / `#photoRulerBottom` in real product pixels, offsets the ticks
+to the centred stage's edges, and is re-run on stage resize, result render and the
+editor's live `onPreview` callback — so the rulers follow a resize as it happens.
 
 ## Session Library
 
@@ -210,10 +246,11 @@ Library and Bulk cards carry a pencil at the bottom-left (`data-edit-action`,
 `createCardEditButton` in `main.ts`) that opens the shared `#openInMenu` with
 **Open in Photo** and **Open in Scene**. Scene is disabled for an entry without a
 cut-out. A photo opened from either queue loads with `loadImageFromFile(file,
-..., false)`: it does **not** start inference. The Photo input preview shows a
-play button (`#inputProcessBtn`), and the result bar shows `#processBtn`, both
-wired to `startProcessing()` → `runSmoke()`; a local file picked by the user
-still auto-starts. `reopenEntry` and `openBulkItemInStep` both pass
+..., false)`: it does **not** start inference. The Photo input preview still
+shows a play button (`#inputProcessBtn`) for that case, wired to
+`startProcessing()` → `runSmoke()`; the result bar no longer has a `#processBtn`
+— re-process lives in the engine controls (`#reprocessBtn`). A local file picked
+by the user still auto-starts. `reopenEntry` and `openBulkItemInStep` both pass
 `autoProcess = false`.
 
 ## Console & engine controls
@@ -228,8 +265,10 @@ independently, and the console keeps streaming a bulk batch's log lines.
 
 `#outputSection` carries no card styling of its own — no white background,
 border or padding. The result stage (`#outputFrame`/`#outputBox`) fills the
-Photo panel directly and the `.studioTabBody` 0.5rem inset is the only gap, so
-the Photo tab reads like the other tabs instead of nesting a second card.
+Photo workspace directly and the `.studioTabBody` 0.5rem inset is the only gap,
+so the Photo tab reads like the other tabs instead of nesting a second card.
+The workspace's right sidebar (bottom on phones) is `#photoSidebar`; it is
+independent of the engine-controls sidebar on the left.
 
 ## Retouch toolbar placement
 
@@ -241,6 +280,9 @@ and clamps it to `.studioTabBody` (re-clamped on resize/scroll via ResizeObserve
 phones (≤639px) the tool row is `nowrap` + `overflow-x: auto` and `#retouchSave` /
 `#retouchCancel` sit outside it in `.retouchActions` so Save never scrolls away. The brush
 popover lives outside `.retouchToolbar` so the scroll container cannot clip it.
+Retouch history is one action stack (`RetouchHistory` in `main.ts`): brush
+strokes and the automatic contour cleanup (`#retouchAutoCleanup`, the star) are
+both undoable and redoable, so the star can be stepped back exactly like a stroke.
 
 ## Seeing an attached image (there is no vision model)
 

@@ -17,23 +17,19 @@ const IMAGE_EDIT_DIALOG = readFileSync(
 );
 
 describe('studio shell wiring (main.ts + index.html)', () => {
-  it('registers a tab button and panel for every tab in STUDIO_TABS', () => {
-    // The maps must cover the full tab set, or a tab click would throw.
-    for (const id of ['tabStep', 'tabScene', 'tabBulk', 'tabLibrary', 'tabSocial']) {
-      expect(HTML).toContain(`id="${id}"`);
-    }
-    for (const id of ['panelStep', 'panelScene', 'panelBulk', 'panelLibrary', 'panelSocial']) {
-      expect(HTML).toContain(`id="${id}"`);
-    }
+  it('shows only the Photo tab in the strip', () => {
+    // The tab strip is photo-only; the other panels stay in the DOM (hidden)
+    // so the feature modules keep their element references.
+    expect(HTML).toContain('id="tabStep"');
+    expect(HTML).toContain('id="panelStep"');
     expect(MAIN).toMatch(/step:\s*document\.getElementById\('tabStep'\)/);
-    expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('tabBulk'\)/);
-    expect(MAIN).toMatch(/bulk:\s*document\.getElementById\('panelBulk'\)/);
-    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('tabScene'\)/);
-    expect(MAIN).toMatch(/scene:\s*document\.getElementById\('panelScene'\)/);
-    expect(MAIN).toMatch(/library:\s*document\.getElementById\('tabLibrary'\)/);
-    expect(MAIN).toMatch(/library:\s*document\.getElementById\('panelLibrary'\)/);
-    expect(MAIN).toMatch(/social:\s*document\.getElementById\('tabSocial'\)/);
-    expect(MAIN).toMatch(/social:\s*document\.getElementById\('panelSocial'\)/);
+    expect(MAIN).toMatch(/step:\s*document\.getElementById\('panelStep'\)/);
+    for (const id of ['tabScene', 'tabBulk', 'tabLibrary', 'tabSocial', 'tabAutomation']) {
+      expect(HTML).not.toContain(`id="${id}"`);
+    }
+    for (const id of ['panelScene', 'panelBulk', 'panelLibrary', 'panelSocial', 'panelAutomation']) {
+      expect(HTML).toContain(`id="${id}"`);
+    }
   });
 
   it('keeps one step tab whose title is always Photo', () => {
@@ -53,9 +49,9 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/newPhotoBtn\?\.addEventListener\('click', chooseFile\)/);
   });
 
-  it('shows the engine controls sidebar on the inference tabs', () => {
-    // The top-bar toggle is enabled on the Photo and Bulk editors and disabled
-    // on the queue tabs, where the sidebar is forced closed.
+  it('shows the engine controls sidebar on the Photo editor', () => {
+    // The top-bar toggle is enabled on the Photo editor; any non-Photo tab
+    // would force the sidebar closed.
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
     expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);

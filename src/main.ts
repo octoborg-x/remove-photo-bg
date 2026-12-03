@@ -667,6 +667,7 @@ function renderStudioView(): void {
 }
 
 function setStudioTab(tab: StudioTab, force = false): void {
+  if (!STUDIO_TABS.includes(tab)) return;
   if (!force && !tabEnabled(studioView, tab)) return;
   closeDownloadMenu();
   // Retouch belongs to the step result; leaving the step tab discards an open
@@ -3914,7 +3915,7 @@ async function restorePersistedProject(): Promise<void> {
 }
 
 function applyLibrarySaveUi(): void {
-  tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
+  if (tabButtons.library) tabButtons.library.dataset.saving = librarySavingEnabled ? 'on' : 'off';
   if (librarySaveStateEl) librarySaveStateEl.textContent = librarySavingEnabled ? 'On' : 'Off';
   if (librarySaveToggleEl) {
     librarySaveToggleEl.setAttribute('aria-checked', String(librarySavingEnabled));

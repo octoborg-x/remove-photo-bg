@@ -5,15 +5,14 @@ spec and `PHASE*_REPORT.md` the history.
 
 ## Photo-only studio
 
-The Studio is currently **photo-only**. `#panelScene`, `#panelBulk`,
-`#panelLibrary`, `#panelSocial` and `#panelAutomation` carry
-`data-empty-tab="true"`; `.editorPanel[data-empty-tab='true'] > *` is
-`display: none`, so those tabs stay in the tab strip but open as blank surfaces.
-`tabHasEngineControls()` is true only for `step`, so the console and engine
-sidebar close and their toggles disable on every other tab. The feature code
-stays in the repository; remove the attribute (and restore the tab's
-`tabHasEngineControls` case) to bring a tab back. `scripts/run-browser-tests.mjs`
-asserts the empty-tab state.
+The Studio is currently **photo-only**. `STUDIO_TABS` is `['step']` and the tab
+strip contains only `#tabStep`; the `#tabScene`, `#tabBulk`, `#tabLibrary`,
+`#tabSocial` and `#tabAutomation` buttons are gone. Their panels stay in the DOM
+hidden (`data-empty-tab="true"` and the `hidden` attribute) so the Scene, Bulk,
+Library, Social and Automation modules keep their element references. Remove the
+attribute, add the button back and restore the tab id in `STUDIO_TABS` to bring a
+tab back. `tabHasEngineControls()` is true only for `step`. The browser suite
+asserts that only the Photo tab exists.
 
 ## Browser harnesses & the GPU path
 

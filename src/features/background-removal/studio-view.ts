@@ -3,14 +3,12 @@
 
 export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social' | 'automation';
 
-export const STUDIO_TABS: readonly StudioTab[] = [
-  'step',
-  'scene',
-  'bulk',
-  'library',
-  'social',
-  'automation',
-];
+/**
+ * The studio is photo-only: the tab strip and the render loop cover the Photo
+ * editor. The other `StudioTab` ids stay in the type so the hidden panels and
+ * the feature modules still compile, but they are not navigable.
+ */
+export const STUDIO_TABS: readonly StudioTab[] = ['step'];
 
 /**
  * Tabs that are locked while a future feature is unfinished: they stay

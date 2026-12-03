@@ -96,8 +96,8 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });
 
-  it('lists the tabs in Photo, Scene, Bulk, Library, Social, Automation order', () => {
-    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social', 'automation']);
+  it('exposes only the Photo tab in the photo-only studio', () => {
+    expect(STUDIO_TABS).toEqual(['step']);
   });
 
   it('the console and engine controls belong to the Photo editor only', () => {

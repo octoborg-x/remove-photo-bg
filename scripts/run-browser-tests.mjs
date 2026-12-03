@@ -608,61 +608,31 @@ try {
       `toggle ${stepState.compareToggle} hidden ${stepState.beforeHidden} → ${stepState.afterClick.beforeDisplay} → hidden ${stepState.beforeHiddenAgain}`,
     );
 
-    // The studio is photo-only: the other tabs stay in the strip but are
-    // intentionally empty surfaces.
-    await page.waitForFunction(() => !document.getElementById('tabBulk')?.disabled, { timeout: 600000 });
-    const emptyTabs = await page.evaluate(() => {
-      const ids = ['scene', 'bulk', 'library', 'social', 'automation'];
-      const panelFor = (id) => document.getElementById(`panel${id[0].toUpperCase()}${id.slice(1)}`);
-      const tabFor = (id) => document.getElementById(`tab${id[0].toUpperCase()}${id.slice(1)}`);
-      const visibleChildren = (panel) =>
-        panel ? [...panel.children].filter((c) => getComputedStyle(c).display !== 'none').length : -1;
+    // The studio is photo-only: only the Photo tab is in the strip.
+    const photoOnly = await page.evaluate(() => {
+      const tabs = [...document.querySelectorAll('.studioTablist [role="tab"]')].map((b) => b.id);
       return {
-        tabs: ids.every((id) => !!tabFor(id)),
-        panels: ids.every((id) => !!panelFor(id)),
-        empty: ids.every((id) => panelFor(id)?.dataset.emptyTab === 'true'),
-        children: Object.fromEntries(ids.map((id) => [id, visibleChildren(panelFor(id))])),
+        tabs,
+        onlyPhoto: tabs.length === 1 && tabs[0] === 'tabStep',
+        photoSelected: document.getElementById('tabStep')?.getAttribute('aria-selected') === 'true',
+        otherTabsAbsent: ['tabScene', 'tabBulk', 'tabLibrary', 'tabSocial', 'tabAutomation'].every(
+          (id) => !document.getElementById(id),
+        ),
         actionsInResult: !!document.getElementById('stepResult')?.querySelector('.resultActions #downloadMenuBtn'),
         compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
         exportGone: !document.getElementById('exportBar'),
       };
     });
     record(
-      'the studio keeps only the Photo tab tools and leaves the other tabs empty',
-      emptyTabs.tabs &&
-        emptyTabs.panels &&
-        emptyTabs.empty &&
-        Object.values(emptyTabs.children).every((n) => n === 0) &&
-        emptyTabs.actionsInResult &&
-        emptyTabs.compareGone &&
-        emptyTabs.exportGone,
-      JSON.stringify(emptyTabs),
+      'the studio shows only the Photo tab',
+      photoOnly.onlyPhoto &&
+        photoOnly.photoSelected &&
+        photoOnly.otherTabsAbsent &&
+        photoOnly.actionsInResult &&
+        photoOnly.compareGone &&
+        photoOnly.exportGone,
+      JSON.stringify(photoOnly),
     );
-
-    // Every empty tab opens as a blank surface with no visible tool children.
-    for (const id of ['scene', 'bulk', 'library', 'social', 'automation']) {
-      await page.evaluate((tab) => {
-        document.getElementById(`tab${tab[0].toUpperCase()}${tab.slice(1)}`).click();
-      }, id);
-      await page.waitForFunction(
-        (tab) => document.getElementById(`panel${tab[0].toUpperCase()}${tab.slice(1)}`)?.hidden === false,
-        { timeout: 10000 },
-        id,
-      );
-    }
-    const emptyOpen = await page.evaluate(() => {
-      const panel = document.getElementById('panelAutomation');
-      return {
-        open: panel?.hidden === false,
-        children: panel ? [...panel.children].filter((c) => getComputedStyle(c).display !== 'none').length : -1,
-      };
-    });
-    record(
-      'an empty tab opens as a blank surface',
-      emptyOpen.open && emptyOpen.children === 0,
-      JSON.stringify(emptyOpen),
-    );
-    await page.evaluate(() => document.getElementById('tabStep').click());
 
     // The download button opens a positioned menu, and Escape closes it.
     const menuState = await page.evaluate(() => {
@@ -1214,17 +1184,17 @@ try {
 
     const retouchTabs = await page.evaluate(() => {
       const btn = document.getElementById('resultEditToggle');
-      const hiddenOutside = () => btn.hidden || btn.getClientRects().length === 0;
-      document.getElementById('tabBulk').click();
-      const bulkHidden = hiddenOutside();
-      document.getElementById('tabStep').click();
-      const stepHidden = hiddenOutside();
-      return { bulkHidden, stepHidden };
+      return {
+        photoVisible: btn.getClientRects().length > 0,
+        otherTabsAbsent: ['tabScene', 'tabBulk', 'tabLibrary', 'tabSocial', 'tabAutomation'].every(
+          (id) => !document.getElementById(id),
+        ),
+      };
     });
     record(
-      'the retouch edit icon is hidden outside the Result tab',
-      retouchTabs.bulkHidden === true && retouchTabs.stepHidden === false,
-      `bulk ${retouchTabs.bulkHidden} step ${retouchTabs.stepHidden}`,
+      'the retouch edit icon stays on the Photo tab with no other tab to hide it',
+      retouchTabs.photoVisible && retouchTabs.otherTabsAbsent,
+      JSON.stringify(retouchTabs),
     );
 
     // Theme: the toggle pins an explicit mode and flips the page surface. The
@@ -1677,7 +1647,7 @@ try {
     await page.close();
   }
 
-  // ——— Scenario 1b: the Scene tab is an empty surface ———
+  // ——— Scenario 1b: the Scene tab is gone, Photo keeps its tools ———
   {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
@@ -1685,23 +1655,17 @@ try {
     await openStudio(page);
 
     const sceneBefore = await page.evaluate(() => {
-      const tab = document.getElementById('tabScene');
       const panel = document.getElementById('panelScene');
       return {
-        tab: !!tab,
+        tab: !!document.getElementById('tabScene'),
         panel: !!panel,
-        empty: panel?.dataset.emptyTab === 'true',
-        children: panel ? [...panel.children].filter((c) => getComputedStyle(c).display !== 'none').length : -1,
+        panelHidden: panel?.hidden === true,
         sceneAction: !!document.getElementById('sceneButton'),
       };
     });
     record(
-      'the Scene tab is present but empty in the photo-only studio',
-      sceneBefore.tab &&
-        sceneBefore.panel &&
-        sceneBefore.empty &&
-        sceneBefore.children === 0 &&
-        !sceneBefore.sceneAction,
+      'the Scene tab is removed and the Photo result has no Scene action',
+      !sceneBefore.tab && sceneBefore.panel && sceneBefore.panelHidden && !sceneBefore.sceneAction,
       JSON.stringify(sceneBefore),
     );
 
@@ -2988,8 +2952,8 @@ try {
       `open ${Math.round(resize.openW)} cap ${Math.round(resize.cap)} grown ${Math.round(resize.grownW)} shrunk ${Math.round(resize.shrunkW)}`,
     );
 
-    // The console and engine controls belong to the Photo editor. Every other
-    // tab is an empty surface, so it closes them and disables both toggles.
+    // The console and engine controls belong to the Photo editor. The other
+    // tab buttons are gone, so there is no tab that could open them.
     const gating = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const grid = document.querySelector('.studioGrid');
@@ -3012,57 +2976,26 @@ try {
         sidebarDisplay: sidebar ? getComputedStyle(sidebar).display : '',
         sidebarStyle: styleOf(sidebarToggle),
       });
-      const openBoth = async () => {
-        if (grid?.dataset.console !== 'shown') consoleToggle.click();
-        if (sidebar?.dataset.collapsed === 'true') sidebarToggle.click();
-        await wait(320);
+      if (grid?.dataset.console !== 'shown') consoleToggle.click();
+      if (sidebar?.dataset.collapsed === 'true') sidebarToggle.click();
+      await wait(320);
+      return {
+        step: snap(),
+        tabs: [...document.querySelectorAll('.studioTablist [role="tab"]')].map((b) => b.id),
       };
-      await openBoth();
-      const step = snap();
-      const empty = {};
-      for (const tab of ['bulk', 'scene', 'library', 'social', 'automation']) {
-        document.getElementById(`tab${tab[0].toUpperCase()}${tab.slice(1)}`).click();
-        await wait(320);
-        empty[tab] = snap();
-        consoleToggle.click();
-        sidebarToggle.click();
-        await wait(120);
-        empty[`${tab}AfterClicks`] = snap();
-      }
-      document.getElementById('tabStep').click();
-      await wait(120);
-      const backToStep = snap();
-      return { step, empty, backToStep };
-    });
-    const emptyGatingOk = ['bulk', 'scene', 'library', 'social', 'automation'].every((tab) => {
-      const s = gating.empty[tab];
-      const after = gating.empty[`${tab}AfterClicks`];
-      return (
-        s.consoleShown === false &&
-        s.consoleDisabled === true &&
-        s.consoleDisplay === 'none' &&
-        s.sidebarDisabled === true &&
-        s.sidebarCollapsed === true &&
-        s.sidebarDisplay === 'none' &&
-        s.consoleStyle?.cursor === 'not-allowed' &&
-        Number(s.consoleStyle?.opacity) < 0.5 &&
-        s.sidebarStyle?.cursor === 'not-allowed' &&
-        Number(s.sidebarStyle?.opacity) < 0.5 &&
-        after.consoleShown === false &&
-        after.sidebarCollapsed === true
-      );
     });
     record(
-      'the Photo tab owns the console and engine controls; every empty tab closes and disables them',
+      'the Photo tab owns the console and engine controls; no other tabs exist',
       gating.step.consoleShown &&
         gating.step.consoleDisabled === false &&
+        gating.step.consoleDisplay !== 'none' &&
         gating.step.sidebarDisplay !== 'none' &&
         gating.step.sidebarDisabled === false &&
-        emptyGatingOk &&
-        gating.backToStep.consoleDisabled === false &&
-        gating.backToStep.sidebarDisabled === false,
+        gating.tabs.length === 1 &&
+        gating.tabs[0] === 'tabStep',
       JSON.stringify(gating),
     );
+
     await page.close();
   }
 

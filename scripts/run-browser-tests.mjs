@@ -762,6 +762,17 @@ try {
     // The edit icon lives only on the Result tab. It opens a floating brush
     // toolbar over the photo and an overlay canvas; Save commits the edited
     // alpha, Cancel restores the result pixel-for-pixel.
+    // The edit icon waits for the refined final; a slow software-rendered run
+    // can still be refining after the background checks, so wait for it.
+    await page
+      .waitForFunction(
+        () => {
+          const btn = document.getElementById('resultEditToggle');
+          return !!btn && !btn.hidden;
+        },
+        { timeout: 300000 },
+      )
+      .catch(() => {});
     const retouchEntry = await page.evaluate(() => {
       const btn = document.getElementById('resultEditToggle');
       const panel = document.getElementById('retouchPanel');
@@ -772,6 +783,9 @@ try {
         visible: !!rect && rect.width > 0 && rect.height > 0,
         panelHidden: panel ? panel.hidden : true,
         sameSlot: panel?.parentElement?.classList.contains('studioTabBody') === true,
+        refineHidden: document.getElementById('refineNotice')?.hidden,
+        stepResultHidden: document.getElementById('stepResult')?.hidden,
+        outputHidden: document.getElementById('outputSection')?.hidden,
       };
     });
     record(
@@ -781,7 +795,7 @@ try {
         retouchEntry.visible &&
         retouchEntry.panelHidden &&
         retouchEntry.sameSlot,
-      `btn ${retouchEntry.hasBtn} hidden ${retouchEntry.hidden} visible ${retouchEntry.visible} sameSlot ${retouchEntry.sameSlot}`,
+      `btn ${retouchEntry.hasBtn} hidden ${retouchEntry.hidden} visible ${retouchEntry.visible} sameSlot ${retouchEntry.sameSlot} refineHidden ${retouchEntry.refineHidden} stepResultHidden ${retouchEntry.stepResultHidden} outputHidden ${retouchEntry.outputHidden}`,
     );
 
     // The brush bar floats over the photo instead of taking height from the

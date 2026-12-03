@@ -4743,7 +4743,9 @@ function finishResult(
   lastPreviewCanvas = preview;
   lastResultImageData = currentImageData;
   resultCompareBeforeUrl = null;
-  lastResultAlpha = mask ? new Uint8ClampedArray(mask) : null;
+  // The mask is optional (a preview or a worker path may not return one), but
+  // retouch needs the alpha channel; derive it from the canvas when absent.
+  lastResultAlpha = mask ? new Uint8ClampedArray(mask) : alphaBytesFromCanvas(canvas);
   resultRevision += 1;
   scenePanel.refreshProduct(true);
   // Add (or update) this run's session-library entry with the pixels shown.

@@ -50,6 +50,7 @@ export function initCompareSliders(root: ParentNode = document): void {
     });
     const stop = (): void => {
       dragging = false;
+      figure.dataset.dragging = 'false';
     };
     // The retouch brush overlays this stage and owns the pointer while it is
     // open. Capturing here would steal the stroke's moves and its pointerup.
@@ -66,6 +67,7 @@ export function initCompareSliders(root: ParentNode = document): void {
       if (brushActive()) return;
       e.preventDefault();
       dragging = true;
+      figure.dataset.dragging = 'true';
       try {
         stage.setPointerCapture(e.pointerId);
       } catch {

@@ -37,11 +37,24 @@ describe('initial state', () => {
 });
 
 describe('scene selection', () => {
-  it('selects a scene and re-centres the adjustments', () => {
-    const moved = updateAdjustments(initialSceneState(), { offsetX: 0.2, scale: 1.4 });
-    const next = selectScene(moved, 'free-food-kitchen');
+  it('selects a scene, re-centres the position and keeps the resize and shadow edits', () => {
+    const edited = updateShadow(
+      updateAdjustments(initialSceneState(), { offsetX: 0.2, offsetY: -0.1, scale: 1.4 }),
+      { enabled: true, opacity: 1.5, blur: 0.5, offset: 0.25 },
+    );
+    const next = selectScene(edited, 'free-food-kitchen');
     expect(next.sceneId).toBe('free-food-kitchen');
-    expect(next.adjustments).toEqual(DEFAULT_ADJUSTMENTS);
+    expect(next.adjustments.offsetX).toBe(0);
+    expect(next.adjustments.offsetY).toBe(0);
+    expect(next.adjustments.scale).toBe(1.4);
+    expect(next.adjustments.shadow).toEqual({
+      enabled: true,
+      opacity: 1.5,
+      blur: 0.5,
+      offset: 0.25,
+      angle: 0,
+      base: 0.5,
+    });
   });
 
   it('ignores unknown scenes and keeps the same object for a re-select', () => {
@@ -139,5 +152,21 @@ describe('render key', () => {
     expect(sceneRenderKey(base, 400, 300, 1)).not.toBe(key);
     expect(sceneRenderKey(base, 800, 600, 2)).not.toBe(key);
     expect(sceneRenderKey(setBackdrop(base, '#000000'), 800, 600, 1)).not.toBe(key);
+    expect(
+      sceneRenderKey(
+        { ...base, adjustments: updateShadow(base, { angle: 45 }).adjustments },
+        800,
+        600,
+        1,
+      ),
+    ).not.toBe(key);
+    expect(
+      sceneRenderKey(
+        { ...base, adjustments: updateShadow(base, { base: 0.8 }).adjustments },
+        800,
+        600,
+        1,
+      ),
+    ).not.toBe(key);
   });
 });

@@ -114,14 +114,24 @@ export function initialSceneState(sceneId: string = defaultScene().id): SceneEdi
   };
 }
 
-/** Selecting a scene re-centres the product on that environment's surface. */
+/**
+ * Selecting a scene re-centres the product on that environment's surface but
+ * keeps the user's resize (scale), fit and shadow settings: those are edits to
+ * the product, not to the previous background, so changing scenes must not
+ * throw them away.
+ */
 export function selectScene(state: SceneEditorState, sceneId: string): SceneEditorState {
   if (!sceneById(sceneId)) return state;
   if (sceneId === state.sceneId) return state;
   return {
     ...state,
     sceneId,
-    adjustments: { ...DEFAULT_ADJUSTMENTS, shadow: { ...DEFAULT_ADJUSTMENTS.shadow } },
+    adjustments: {
+      ...state.adjustments,
+      offsetX: 0,
+      offsetY: 0,
+      shadow: { ...state.adjustments.shadow },
+    },
   };
 }
 
@@ -279,6 +289,8 @@ export function sceneRenderKey(
     state.adjustments.shadow.opacity.toFixed(2),
     state.adjustments.shadow.blur.toFixed(2),
     state.adjustments.shadow.offset.toFixed(2),
+    state.adjustments.shadow.angle.toFixed(1),
+    state.adjustments.shadow.base.toFixed(2),
     state.backdrop,
     productRevision,
     effectsRenderKey(state.effects),

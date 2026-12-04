@@ -157,7 +157,15 @@ describe('studio shell wiring (main.ts + index.html)', () => {
   it('offers manual and numeric crop and resize on the Photo result', () => {
     const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelBulk"'));
     expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
-    expect(HTML).toContain('id="imageEditOverlay"');
+    // The overlay is created by the inline editor module over the product stage;
+    // the sidebar panel that receives the fields is part of the Photo tab.
+    expect(IMAGE_EDIT_DIALOG).toContain('id="imageEditOverlay"');
+    expect(HTML).toContain('id="photoToolPanel"');
+    expect(HTML).toContain('id="photoRulerLeft"');
+    expect(HTML).toContain('id="photoRulerBottom"');
+    expect(HTML).toContain('id="photoSidebar"');
+    expect(HTML).toContain('id="photoLayerBgToggle"');
+    expect(HTML).toContain('id="photoLayerProductToggle"');
     for (const id of ['imageEditCropBox', 'imageEditResizeHandle', 'imageEditX', 'imageEditY',
       'imageEditW', 'imageEditH', 'imageEditWidth', 'imageEditHeight', 'imageEditScale',
       'imageEditLockAspect', 'imageEditApply']) {
@@ -600,8 +608,27 @@ describe('result toolbar, compare, and quality report', () => {
 
   it('fades the Photo view when a bulk image is opened', () => {
     expect(MAIN).toMatch(/function replayStepFade\(/);
-    expect(MAIN).toMatch(/await loadImageFromFile\(file\);\s*replayStepFade\(\)/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file, librarySavingEnabled, false\);\s*replayStepFade\(\)/);
     expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
+  });
+
+  it('waits for the play button when a Library or Bulk photo opens', () => {
+    expect(MAIN).toMatch(/autoProcess = true/);
+    expect(MAIN).toMatch(/await loadImageFromFile\(file, false, false\)/);
+    expect(MAIN).toMatch(/function startProcessing\(/);
+    expect(MAIN).toMatch(/inputProcessBtn\?\.addEventListener\('click'/);
+    expect(MAIN).toMatch(/processBtn\?\.addEventListener\('click'/);
+  });
+
+  it('offers an open-in menu from Library and Bulk cards', () => {
+    expect(MAIN).toMatch(/function createCardEditButton\(/);
+    expect(MAIN).toMatch(/showOpenInMenu\(/);
+    expect(MAIN).toMatch(/openInSceneBtn\?\.addEventListener\('click'/);
+  });
+
+  it('refreshes the Scene product after an edit', () => {
+    expect(MAIN).toMatch(/scenePanel\.refreshProduct\(true\)/);
+    expect(SCENE_PANEL).toMatch(/refreshProduct\(force = false\)/);
   });
 
   it('fades every appearing button and respects reduced motion', () => {

@@ -1,14 +1,23 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social';
+export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social' | 'automation';
 
-export const STUDIO_TABS: readonly StudioTab[] = ['step', 'scene', 'bulk', 'library', 'social'];
+export const STUDIO_TABS: readonly StudioTab[] = [
+  'step',
+  'scene',
+  'bulk',
+  'library',
+  'social',
+  'automation',
+];
 
 /**
  * Tabs that are locked while a future feature is unfinished: they stay
- * navigable so the layout is visible, but every control inside is inert. Every
- * tab is live now; add an id here to lock one again.
+ * navigable so the layout is visible, but every control inside is inert.
+ * The Automation tab is available as a preset library; its batch runner is
+ * gated separately by `AUTOMATION_RELEASE_ENABLED`. Add an id here to lock a
+ * tab again.
  */
 export const PREVIEW_ONLY_TABS: readonly StudioTab[] = [];
 

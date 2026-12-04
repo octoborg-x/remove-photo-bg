@@ -65,11 +65,14 @@ new pack needs no editor changes.
 1. **Background** — `cover` fills the frame and crops; `contain` shows the whole
    image and paints the chosen backdrop colour behind it.
 2. **Shadows** — two layers derived from the product's alpha mask:
-   - ambient: wide blur, low opacity, offset down and out;
+   - ambient: wide blur, low opacity, cast along `angle` at `distance`;
    - contact: tight blur, higher opacity, squashed to the product's base.
    The mask is downscaled to at most 384 px before blurring, so a 4000 px photo
-   costs the same as a small one. Shadows are drawn before the product and never
-   touch the source asset.
+   costs the same as a small one. Both layers are anchored to the opaque
+   silhouette's own bottom edge (not the product rectangle), so transparent
+   padding cannot open a gap between the product and its shadow. `base` flattens
+   the ambient layer onto that edge. Shadows are drawn before the product and
+   never touch the source asset.
 3. **Product** — aspect-preserving box inside the scene's `maxWidth`/`maxHeight`,
    multiplied by the user's scale, moved by the position sliders, clamped inside
    the frame.
@@ -209,6 +212,15 @@ redraw.
 
 `PREMIUM_PACKS` lists five collections (Luxury, Seasonal, Moroccan,
 Professional Studio, Lifestyle) with `PRO`/`SOON` badges and one-line copy. They
-are rendered as disabled cards with a lock icon and a gradient placeholder — no
-premium assets are shipped, nothing is purchasable, and clicking them cannot
-change the editor.
+are rendered as disabled cards with a lock icon and a gradient placeholder, so
+clicking them cannot change the editor.
+
+`PREMIUM_SCENES` holds eight concept backgrounds for the same collections,
+including Ramadan, Eid and national-celebration artwork grouped under Seasonal.
+The individual WebPs live in `public/scenes/premium/` with thumbnails in
+`public/scenes/thumbnails/premium-*.webp`. Every entry has
+`status: 'coming-soon'`, is kept out of `FREE_SCENES`, and is not wired into
+selection. The landing page does not show them; they remain a locked Studio
+preview. Nothing is purchasable and there is no checkout flow; the collections
+stay Coming Soon until production artwork, placement tuning, entitlement checks
+and exports are complete.

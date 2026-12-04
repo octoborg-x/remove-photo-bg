@@ -16,6 +16,10 @@ figure on the page changes.
 | 59 of 64 outputs are usable cut-outs | 59 / 64 non-empty (5 empty or near-empty: `hair-fur-07`, `hair-fur-08`, `complex-bg-05`, `complex-bg-07`, `thin-structure-04`) | `artifacts/wasm-64-2026-11-26/quality.json` (2026-11-26 re-run), `EVALUATION.md` |
 | No image upload; restrictive CSP; SHA-256-pinned model | 0 third-party requests in the smoke harness; CSP in `scripts/write-headers.mjs`; SHA-256 in the manifest | `PHASE2_REPORT.md`, `PHASE3_REPORT.md`, `scripts/run-smoke.mjs` |
 | Input limits 20 MB / 4096 px; PNG·JPG·WebP output | `DEFAULT_UPLOAD_LIMITS`, `EXPORT_FORMATS` | `src/features/background-removal/image-validation.ts`, `src/features/background-removal/export-image.ts` |
+| Social export presets | 15 presets across 8 platforms, exported as PNG files in one ZIP | `src/features/social/social-formats.ts`, `src/features/social/social-panel.ts` |
+| Free batch allowance | Up to 5 active images per batch | `src/features/background-removal/bulk-batch.ts` (`BULK_LIMIT`) |
+| Automation tab | Live preset library and batch limits; batch execution disabled in this build | `src/features/automation/`, `docs/automation-architecture.md` |
+| VIP 50-image batch and bulk social export | Planned entitlements; not implemented or purchasable | `LANDING_PAGE_BRIEF.md` status table; no shipping code |
 
 ## Demo images
 

@@ -5,7 +5,7 @@
 export type CommandCategory = 'Studio' | 'Samples' | 'Navigation' | 'Appearance';
 
 export type CommandAction =
-  | { type: 'open-studio'; tab?: 'step' | 'bulk' }
+  | { type: 'open-studio'; tab?: 'step' | 'bulk' | 'automation' }
   | { type: 'load-sample'; url: string; filename: string }
   | { type: 'scroll-to'; selector: string }
   | { type: 'set-theme'; mode: 'light' | 'dark' | 'system' };
@@ -98,6 +98,22 @@ export const COMMAND_ITEMS: readonly CommandItem[] = [
     category: 'Navigation',
     keywords: ['benchmarks', 'metrics', 'iou', 'latency', 'cpu', 'webgpu', 'wasm'],
     action: { type: 'scroll-to', selector: '#benchmarks' },
+  },
+  {
+    id: 'nav-plans',
+    label: 'Compare Free and VIP',
+    description: 'See what the free editor includes and what VIP adds when it ships',
+    category: 'Navigation',
+    keywords: ['plans', 'pricing', 'free', 'vip', 'premium', 'batch', 'offer'],
+    action: { type: 'scroll-to', selector: '#plans' },
+  },
+  {
+    id: 'nav-automation',
+    label: 'Open Automation',
+    description: 'Review reusable presets and batch limits for a product batch',
+    category: 'Navigation',
+    keywords: ['automation', 'presets', 'batch', 'workflow', 'vip'],
+    action: { type: 'open-studio', tab: 'automation' },
   },
   {
     id: 'nav-support',

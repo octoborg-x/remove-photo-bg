@@ -25,8 +25,12 @@ export interface ShadowAdjustments {
   opacity: number;
   /** 0–2 multiplier on the scene's blur radius. */
   blur: number;
-  /** 0–2 multiplier on the scene's shadow offset. */
+  /** 0–2 multiplier on the scene's shadow distance. */
   offset: number;
+  /** Rotation added to the scene's cast direction, in degrees (-180–180). */
+  angle: number;
+  /** 0–1 flattening of the shadow onto the product's base. */
+  base: number;
 }
 
 export interface SceneAdjustments {
@@ -44,7 +48,7 @@ export const DEFAULT_ADJUSTMENTS: SceneAdjustments = {
   offsetX: 0,
   offsetY: 0,
   scale: 1,
-  shadow: { enabled: true, opacity: 1, blur: 1, offset: 1 },
+  shadow: { enabled: true, opacity: 1, blur: 1, offset: 1, angle: 0, base: 0.5 },
   fit: 'cover',
 };
 
@@ -66,16 +70,19 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 export function clampAdjustments(adjustments: SceneAdjustments): SceneAdjustments {
+  const shadow = adjustments.shadow;
   return {
     offsetX: clamp(adjustments.offsetX, -ADJUSTMENT_LIMITS.offset, ADJUSTMENT_LIMITS.offset),
     offsetY: clamp(adjustments.offsetY, -ADJUSTMENT_LIMITS.offset, ADJUSTMENT_LIMITS.offset),
     scale: clamp(adjustments.scale, ADJUSTMENT_LIMITS.scaleMin, ADJUSTMENT_LIMITS.scaleMax),
     fit: adjustments.fit === 'contain' ? 'contain' : 'cover',
     shadow: {
-      enabled: Boolean(adjustments.shadow.enabled),
-      opacity: clamp(adjustments.shadow.opacity, 0, 2),
-      blur: clamp(adjustments.shadow.blur, 0, 2),
-      offset: clamp(adjustments.shadow.offset, 0, 2),
+      enabled: Boolean(shadow.enabled),
+      opacity: clamp(shadow.opacity, 0, 2),
+      blur: clamp(shadow.blur, 0, 2),
+      offset: clamp(shadow.offset, 0, 2),
+      angle: clamp(Number.isFinite(shadow.angle) ? shadow.angle : 0, -180, 180),
+      base: clamp(Number.isFinite(shadow.base) ? shadow.base : DEFAULT_ADJUSTMENTS.shadow.base, 0, 1),
     },
   };
 }
@@ -154,12 +161,53 @@ export interface ShadowPlan {
   contact: ShadowLayer;
 }
 
+/** The product's visible bounds inside its rect, normalised to 0–1. */
+export interface SubjectBounds {
+  left: number;
+  right: number;
+  bottom: number;
+}
+
+/** The shadow's destination box, anchored to the product's visible base. */
+export interface ShadowAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Places a shadow layer so its subject silhouette sits on the product's visible
+ * base instead of the canvas edge. `subject` is the opaque bounding box inside
+ * the product rect, so transparent padding around the cut-out cannot push the
+ * shadow away from the product and leave a gap.
+ */
+export function anchorShadow(
+  rect: Rect,
+  subject: SubjectBounds,
+  layer: Pick<ShadowLayer, 'offsetX' | 'offsetY' | 'scaleY'>,
+): ShadowAnchor {
+  const width = rect.width;
+  const height = rect.height * layer.scaleY;
+  const center = (subject.left + subject.right) / 2;
+  const subjectCenterX = rect.x + center * rect.width;
+  const subjectBottom = rect.y + subject.bottom * rect.height;
+  return {
+    x: subjectCenterX + layer.offsetX - center * width,
+    y: subjectBottom + layer.offsetY - subject.bottom * height,
+    width,
+    height,
+  };
+}
+
 /**
  * Two shadow layers derived from the product silhouette:
- *  - ambient: wide, soft, slightly offset, follows the whole silhouette;
+ *  - ambient: wide, soft, rotated by the user's angle and pushed along it;
  *  - contact: tight, darker, squashed onto the product's base.
  * All sizes scale with the drawn product, so a small product gets a small
- * shadow. Returns null when shadows are off.
+ * shadow. `angle` rotates the scene's own cast direction and `base` flattens
+ * the ambient layer onto the ground, which keeps the two in contact. Returns
+ * null when shadows are off.
  */
 export function shadowPlan(
   sceneShadow: SceneShadow,
@@ -170,18 +218,25 @@ export function shadowPlan(
   if (!sceneShadow.enabled || !a.shadow.enabled || a.shadow.opacity <= 0) return null;
   const k = clamp(product.height / SHADOW_REFERENCE_HEIGHT, 0.2, 4);
   const opacityScale = a.shadow.opacity;
+  // Rotate the scene's own cast vector instead of replacing it, so a scene with
+  // a sideways light keeps its direction at angle 0.
+  const sceneAngle = Math.atan2(sceneShadow.offsetY, sceneShadow.offsetX) * (180 / Math.PI);
+  const angle = (sceneAngle + a.shadow.angle) * (Math.PI / 180);
+  const distance = Math.hypot(sceneShadow.offsetX, sceneShadow.offsetY) * k * a.shadow.offset;
+  const dx = Math.cos(angle) * distance;
+  const dy = Math.sin(angle) * distance;
   const ambient: ShadowLayer = {
     opacity: clamp(sceneShadow.opacity * opacityScale, 0, 0.9),
     blur: clamp(sceneShadow.blur * k * a.shadow.blur, 0, 80),
-    offsetX: sceneShadow.offsetX * k * a.shadow.offset,
-    offsetY: sceneShadow.offsetY * k * a.shadow.offset,
-    scaleY: 1,
+    offsetX: dx,
+    offsetY: dy,
+    scaleY: clamp(1 - a.shadow.base * 0.6, 0.35, 1),
   };
   const contact: ShadowLayer = {
     opacity: clamp(sceneShadow.opacity * 1.8 * opacityScale, 0, 0.9),
     blur: clamp(sceneShadow.blur * 0.35 * k * a.shadow.blur, 0, 40),
-    offsetX: 0,
-    offsetY: 2 * k,
+    offsetX: dx * 0.35,
+    offsetY: Math.max(0, dy * 0.35),
     scaleY: CONTACT_SHADOW_HEIGHT_RATIO,
   };
   if (ambient.opacity <= 0 && contact.opacity <= 0) return null;

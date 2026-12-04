@@ -91,7 +91,6 @@ export function initLandingWorkspace(
   const heroTabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-hero-sample]'));
   const heroBefore = root.getElementById('heroCompareBefore') as HTMLImageElement | null;
   const heroAfter = root.getElementById('heroCompareAfter') as HTMLImageElement | null;
-  const heroFilename = root.getElementById('heroShellFilename');
   const heroMeta = root.getElementById('heroShellMeta');
   const heroRunBtn = root.getElementById('heroRunSample') as HTMLButtonElement | null;
 
@@ -114,8 +113,7 @@ export function initLandingWorkspace(
       heroAfter.src = found.afterSrc;
       heroAfter.alt = found.afterAlt;
     }
-    if (heroFilename) heroFilename.textContent = found.filename;
-    if (heroMeta) heroMeta.textContent = `${found.dimensions} · ${found.category}`;
+    if (heroMeta) heroMeta.textContent = `${found.category} · ${found.dimensions}`;
   };
 
   heroTabs.forEach((tab) => {

@@ -17,14 +17,16 @@
      <html>, so the studio follows the page theme (light or dark) without a
      second rule set. */
   #studio {
-    --studio-canvas: light-dark(#f4f4f5, #131314);
-    --studio-surface: light-dark(#ffffff, #1e1f20);
-    --studio-surface-raised: light-dark(#f4f4f5, #242526);
-    --studio-hairline: light-dark(rgb(15 23 42 / 0.1), rgb(255 255 255 / 0.08));
+    --studio-canvas: light-dark(#f1f4f8, #080a0f);
+    --studio-rail: light-dark(#f8fafc, #0f131b);
+    --studio-surface: light-dark(#ffffff, #141923);
+    --studio-surface-raised: light-dark(#eef2f7, #1c2331);
+    --studio-hairline: light-dark(rgb(15 23 42 / 0.11), rgb(255 255 255 / 0.12));
+    --studio-hairline-strong: light-dark(rgb(15 23 42 / 0.2), rgb(255 255 255 / 0.22));
 
-    --ai-accent-1: light-dark(#2563eb, #8ab4f8);
-    --ai-accent-2: light-dark(#7c3aed, #c58af9);
-    --ai-accent-3: light-dark(#059669, #7ee787);
+    --ai-accent-1: light-dark(#2563eb, #60a5fa);
+    --ai-accent-2: light-dark(#7c3aed, #c084fc);
+    --ai-accent-3: light-dark(#059669, #34d399);
     --ai-ramp: linear-gradient(
       100deg,
       var(--ai-accent-1) 0%,
@@ -32,50 +34,57 @@
       var(--ai-accent-3) 100%
     );
 
-    /* Neutral ramp. The existing utility classes (`bg-white`, `text-slate-900`,
-       `border-slate-200`, …) read these tokens, so the whole studio follows
-       without per-element rules. */
+    /* Neutral ramp. Existing utility classes read these tokens inside #studio. */
     --color-white: var(--studio-surface);
     --color-slate-50: var(--studio-canvas);
-    --color-slate-100: light-dark(#f4f4f5, #1b1c1e);
-    --color-slate-200: light-dark(#e4e4e7, #2a2b2e);
-    --color-slate-300: light-dark(#d4d4d8, #3c3d41);
-    --color-slate-400: light-dark(#a1a1aa, #8e918f);
-    --color-slate-500: light-dark(#71717a, #a8abab);
-    --color-slate-600: light-dark(#52525b, #c4c7c5);
-    --color-slate-700: light-dark(#3f3f46, #dcdfdd);
-    --color-slate-800: light-dark(#18181b, #e8eaea);
-    --color-slate-900: light-dark(#09090b, #f4f4f5);
+    --color-slate-100: light-dark(#f1f5f9, #181f2b);
+    --color-slate-200: light-dark(#e2e8f0, #252f40);
+    --color-slate-300: light-dark(#cbd5e1, #354258);
+    --color-slate-400: light-dark(#94a3b8, #7d8ca3);
+    --color-slate-500: light-dark(#64748b, #9aa8bd);
+    --color-slate-600: light-dark(#475569, #c0cad8);
+    --color-slate-700: light-dark(#334155, #dce3ed);
+    --color-slate-800: light-dark(#1e293b, #eef2f7);
+    --color-slate-900: light-dark(#0f172a, #f8fafc);
 
-    /* Accent ramp replaces the cobalt brand inside the studio. */
-    --color-blue-50: light-dark(#eff6ff, #1a2333);
-    --color-blue-100: light-dark(#dbeafe, #23324a);
-    --color-blue-500: light-dark(#3b82f6, #a8c7fa);
-    --color-blue-600: light-dark(#2563eb, #8ab4f8);
-    --color-blue-700: light-dark(#1d4ed8, #a8c7fa);
-    --color-blue-900: light-dark(#1e3a8a, #d3e3fd);
-    --color-indigo-50: light-dark(#eef2ff, #221b3a);
-    --color-indigo-600: light-dark(#4f46e5, #c58af9);
-    --color-violet-100: light-dark(#ede9fe, #2a1f4a);
-    --color-violet-200: light-dark(#ddd6fe, #3a2b63);
-    --color-violet-600: light-dark(#7c3aed, #c58af9);
-    --color-purple-600: light-dark(#9333ea, #d7a8ff);
+    /* Semantic accent ramp inside Studio */
+    --color-blue-50: light-dark(#eff6ff, #16243d);
+    --color-blue-100: light-dark(#dbeafe, #1e3354);
+    --color-blue-500: light-dark(#3b82f6, #60a5fa);
+    --color-blue-600: light-dark(#2563eb, #60a5fa);
+    --color-blue-700: light-dark(#1d4ed8, #93c5fd);
+    --color-blue-900: light-dark(#1e3a8a, #dbeafe);
+    --color-indigo-50: light-dark(#eef2ff, #1f1b3d);
+    --color-indigo-600: light-dark(#4f46e5, #a78bfa);
+    --color-violet-100: light-dark(#ede9fe, #281e4d);
+    --color-violet-200: light-dark(#ddd6fe, #3b2d6e);
+    --color-violet-600: light-dark(#7c3aed, #c084fc);
+    --color-purple-600: light-dark(#9333ea, #d8b4fe);
+    --color-emerald-50: light-dark(#ecfdf5, #0d2b22);
+    --color-emerald-100: light-dark(#d1fae5, #123c2f);
+    --color-emerald-600: light-dark(#059669, #34d399);
+    --color-amber-50: light-dark(#fffbeb, #2c220f);
+    --color-amber-100: light-dark(#fef3c7, #3e3012);
+    --color-amber-800: light-dark(#92400e, #fcd34d);
+    --color-red-50: light-dark(#fef2f2, #2d1418);
+    --color-red-200: light-dark(#fecaca, #5c2329);
+    --color-red-600: light-dark(#dc2626, #f87171);
 
-    /* The primary CTA inverts against the canvas in both modes. */
-    --obsidian-bg: light-dark(#09090b, #f4f4f5);
-    --obsidian-bg-hover: light-dark(#27272a, #ffffff);
-    --obsidian-fg: light-dark(#ffffff, #131314);
+    /* The primary CTA inverts cleanly against both light and dark canvases. */
+    --obsidian-bg: light-dark(#0f172a, #f1f5f9);
+    --obsidian-bg-hover: light-dark(#1e293b, #ffffff);
+    --obsidian-fg: light-dark(#ffffff, #0a0c10);
 
-    --shadow-float: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.5)),
-      0 8px 24px -12px light-dark(rgb(15 23 42 / 0.16), rgb(0 0 0 / 0.7));
-    --shadow-modal: 0 24px 60px -18px light-dark(rgb(15 23 42 / 0.24), rgb(0 0 0 / 0.8)),
-      0 2px 8px light-dark(rgb(15 23 42 / 0.08), rgb(0 0 0 / 0.45));
+    --shadow-float: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.65)),
+      0 8px 24px -12px light-dark(rgb(15 23 42 / 0.16), rgb(0 0 0 / 0.8));
+    --shadow-modal: 0 24px 60px -18px light-dark(rgb(15 23 42 / 0.24), rgb(0 0 0 / 0.9)),
+      0 0 0 1px var(--studio-hairline-strong);
   }
 
-  /* ——— Surfaces: hairline borders and matte elevation ——— */
+  /* ——— Surfaces: distinct layered hierarchy & crisp hairlines ——— */
   #studio .studioTopBar {
-    background: color-mix(in oklab, var(--studio-canvas) 86%, transparent);
-    border-bottom: 1px solid var(--studio-hairline);
+    background: var(--studio-rail);
+    border-bottom: 1px solid var(--studio-hairline-strong);
     backdrop-filter: blur(14px);
   }
 
@@ -87,25 +96,36 @@
   }
 
   #studio .studioTabs {
-    border-bottom-color: var(--studio-hairline);
+    background: var(--studio-rail);
+    border-bottom: 1px solid var(--studio-hairline-strong);
   }
 
   #studio .editorTab {
+    position: relative;
     border-radius: 9999px;
+    color: var(--color-slate-500);
+    transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  #studio .editorTab:hover:not([aria-selected='true']) {
+    background: light-dark(rgb(15 23 42 / 0.05), rgb(255 255 255 / 0.06));
+    color: var(--color-slate-800);
   }
 
   #studio .editorTab[aria-selected='true'] {
-    background: light-dark(rgb(37 99 235 / 0.12), rgb(138 180 248 / 0.16));
-    color: light-dark(#1d4ed8, #d3e3fd);
+    background: light-dark(rgb(37 99 235 / 0.12), rgb(96 165 250 / 0.16));
+    color: light-dark(#1d4ed8, #bfdbfe);
+    box-shadow: inset 0 -2px 0 var(--ai-accent-1);
   }
 
   #studio .settingsSidebar {
-    background: var(--studio-surface);
-    border-color: var(--studio-hairline);
+    background: var(--studio-rail);
+    border-color: var(--studio-hairline-strong);
     border-radius: 1rem;
   }
 
   #studio .sidebarHead {
+    background: var(--studio-surface);
     border-bottom-color: var(--studio-hairline);
   }
 
@@ -114,36 +134,68 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: 9999px;
+    color: var(--color-slate-600);
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
   }
 
-  #studio .studioBarBtn:hover,
-  #studio .studioCloseBtn:hover {
-    background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.07));
-    border-color: var(--studio-hairline);
+  #studio .studioBarBtn:hover:not(:disabled),
+  #studio .studioCloseBtn:hover:not(:disabled) {
+    background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.09));
+    border-color: var(--studio-hairline-strong);
     color: light-dark(#09090b, #ffffff);
   }
 
-  /* The drop well reads as a raised surface on the matte card. */
+  #studio .studioBarBtn[aria-pressed='true'] {
+    background: light-dark(rgb(37 99 235 / 0.11), rgb(96 165 250 / 0.18));
+    border-color: light-dark(rgb(37 99 235 / 0.3), rgb(96 165 250 / 0.45));
+    color: light-dark(#1d4ed8, #bfdbfe);
+  }
+
+  /* Pro keyboard focus ergonomics across Studio controls */
+  #studio button:focus-visible,
+  #studio select:focus-visible,
+  #studio input:focus-visible,
+  #studio a:focus-visible {
+    outline: 2px solid var(--ai-accent-1);
+    outline-offset: 2px;
+  }
+
+  /* Native form controls in Studio dark/light modes */
+  #studio select,
+  #studio input[type='text'],
+  #studio input[type='number'],
+  #studio input[type='search'] {
+    background: var(--studio-surface-raised);
+    color: var(--color-slate-900);
+    border-color: var(--studio-hairline-strong);
+  }
+
+  #studio input[type='range'] {
+    accent-color: var(--ai-accent-1);
+    cursor: pointer;
+  }
+
+  /* The drop well reads as a raised interactive target on the studio canvas. */
   #studio #dropZone {
-    background: color-mix(in oklab, var(--studio-surface-raised) 55%, transparent);
-    border-color: light-dark(rgb(15 23 42 / 0.16), rgb(255 255 255 / 0.14));
+    background: color-mix(in oklab, var(--studio-surface-raised) 70%, transparent);
+    border-color: light-dark(rgb(15 23 42 / 0.18), rgb(255 255 255 / 0.18));
   }
 
   #studio #dropZone:hover {
-    background: rgb(138 180 248 / 0.08);
-    border-color: rgb(138 180 248 / 0.55);
+    background: light-dark(rgb(37 99 235 / 0.06), rgb(96 165 250 / 0.1));
+    border-color: var(--ai-accent-1);
   }
 
   #studio .dzIcon {
     background: var(--studio-surface-raised);
-    border-color: var(--studio-hairline);
+    border-color: var(--studio-hairline-strong);
   }
 
   /* Engine info popovers are viewport-fixed overlays; give them the matte card
      surface so they stay readable over the stage. */
   #studio .infoPanel {
-    background: light-dark(#ffffff, #232427);
-    border-color: var(--studio-hairline);
+    background: var(--studio-surface-raised);
+    border-color: var(--studio-hairline-strong);
     color: var(--color-slate-700);
     box-shadow: var(--shadow-modal);
   }
@@ -156,27 +208,25 @@
 
   /* Toasts and the recovery banner are body-level (they must float above the
      studio), so they only see the page theme. While the studio is open they
-     follow the same obsidian ramp instead of flashing a light card on it. */
+     follow the same deep darkroom ramp instead of flashing a light card on it. */
   body:has(#studio.is-open) #toastHost,
   body:has(#studio.is-open) #recovery {
-    --color-white: light-dark(#ffffff, #1e1f20);
-    --color-slate-50: light-dark(#fafafa, #131314);
-    --color-slate-100: light-dark(#f4f4f5, #1b1c1e);
-    --color-slate-200: light-dark(#e4e4e7, #2a2b2e);
-    --color-slate-300: light-dark(#d4d4d8, #3c3d41);
-    --color-slate-400: light-dark(#a1a1aa, #8e918f);
-    --color-slate-500: light-dark(#71717a, #a8abab);
-    --color-slate-600: light-dark(#52525b, #c4c7c5);
-    --color-slate-700: light-dark(#3f3f46, #dcdfdd);
-    --color-slate-800: light-dark(#18181b, #e8eaea);
-    --color-slate-900: light-dark(#09090b, #f4f4f5);
-    --color-blue-600: light-dark(#2563eb, #8ab4f8);
-    --color-blue-700: light-dark(#1d4ed8, #a8c7fa);
+    --color-white: light-dark(#ffffff, #141923);
+    --color-slate-50: light-dark(#fafafa, #080a0f);
+    --color-slate-100: light-dark(#f4f4f5, #181f2b);
+    --color-slate-200: light-dark(#e4e4e7, #252f40);
+    --color-slate-300: light-dark(#d4d4d8, #354258);
+    --color-slate-400: light-dark(#a1a1aa, #7d8ca3);
+    --color-slate-500: light-dark(#71717a, #9aa8bd);
+    --color-slate-600: light-dark(#52525b, #c0cad8);
+    --color-slate-700: light-dark(#3f3f46, #dce3ed);
+    --color-slate-800: light-dark(#18181b, #eef2f7);
+    --color-slate-900: light-dark(#09090b, #f8fafc);
+    --color-blue-600: light-dark(#2563eb, #60a5fa);
+    --color-blue-700: light-dark(#1d4ed8, #93c5fd);
   }
 
-  /* ——— Engine / runtime status chip in the studio header ———
-     Read-only: it reports the provider actually in use (CPU or GPU) and never
-     opens the engine sidebar. */
+  /* ——— Engine / runtime status chip in the studio header ——— */
   .aiModelPill {
     display: inline-flex;
     align-items: center;
@@ -184,23 +234,24 @@
     height: 2.1rem;
     padding: 0 0.8rem;
     border-radius: 9999px;
-    border: 1px solid var(--studio-hairline);
-    background: color-mix(in oklab, var(--studio-surface-raised) 94%, transparent);
-    color: var(--color-slate-500);
+    border: 1px solid var(--studio-hairline-strong);
+    background: var(--studio-surface-raised);
+    color: var(--color-slate-700);
     font-size: 0.72rem;
     font-weight: 600;
     letter-spacing: 0.01em;
     cursor: pointer;
     user-select: none;
-    opacity: 0.62;
-    transition: opacity 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    opacity: 0.86;
+    transition: opacity 0.16s ease, border-color 0.16s ease, color 0.16s ease, background 0.16s ease;
   }
   .aiModelPill:hover,
   .aiModelPill:focus-visible,
   .aiModelPill[aria-expanded='true'] {
     opacity: 1;
-    color: var(--color-slate-700);
-    border-color: var(--color-slate-300);
+    color: var(--color-slate-900);
+    border-color: var(--ai-accent-1);
+    background: light-dark(var(--color-blue-50), rgb(96 165 250 / 0.14));
   }
 
   .aiModelPillDot {
@@ -208,7 +259,7 @@
     height: 0.45rem;
     flex: none;
     border-radius: 9999px;
-    background: var(--color-slate-400);
+    background: var(--color-emerald-600);
   }
 
   .aiModelPill[data-runtime='wasm'] .aiModelPillDot {
@@ -231,8 +282,8 @@
     width: min(19rem, calc(100vw - 1rem));
     padding: 0.85rem 0.95rem;
     border-radius: 0.95rem;
-    border: 1px solid var(--studio-hairline);
-    background: var(--studio-surface);
+    border: 1px solid var(--studio-hairline-strong);
+    background: var(--studio-surface-raised);
     color: var(--color-slate-700);
     box-shadow: var(--shadow-modal);
   }

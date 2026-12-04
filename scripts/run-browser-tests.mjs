@@ -231,7 +231,7 @@ try {
         activeClass: active[0]?.classList.contains('is-active') ?? false,
         before: before?.getAttribute('src') ?? '',
         after: after?.getAttribute('src') ?? '',
-        filename: document.getElementById('heroShellFilename')?.textContent ?? '',
+        hasFilename: !!document.getElementById('heroShellFilename'),
         meta: document.getElementById('heroShellMeta')?.textContent ?? '',
         hasSlider: !!stage?.querySelector('.compareRange'),
         hasDivider: !!stage?.querySelector('.compareDivider'),
@@ -243,11 +243,13 @@ try {
       `${hero.tabCount} tabs, active=${hero.active}`,
     );
     record(
-      'hero preview starts on the product before/after pair',
+      'hero preview starts on the product before/after pair and hides the file name',
       hero.before.includes('perfume-bottle-before') &&
         hero.after.includes('perfume-bottle-after') &&
-        hero.filename === 'perfume-bottle.webp',
-      `${hero.filename} · ${hero.meta}`,
+        !hero.hasFilename &&
+        hero.meta.includes('Product Silhouette') &&
+        hero.meta.includes('384 × 512'),
+      `${hero.meta}`,
     );
     record('hero compare stage keeps its slider and divider', hero.hasSlider && hero.hasDivider);
 
@@ -262,7 +264,6 @@ try {
         ).length,
         before: document.getElementById('heroCompareBefore').getAttribute('src'),
         after: document.getElementById('heroCompareAfter').getAttribute('src'),
-        filename: document.getElementById('heroShellFilename').textContent,
         meta: document.getElementById('heroShellMeta').textContent,
         alt: document.getElementById('heroCompareAfter').alt,
       };
@@ -274,10 +275,10 @@ try {
         switched.otherSelected === 0 &&
         switched.before.includes('crystal-vase-before') &&
         switched.after.includes('crystal-vase-after') &&
-        switched.filename === 'crystal-vase.webp' &&
         switched.meta.includes('Translucent Glass') &&
+        switched.meta.includes('720 × 1080') &&
         switched.alt.includes('Crystal vase'),
-      `${switched.filename} · ${switched.meta}`,
+      `${switched.meta}`,
     );
     await page.close();
   }
@@ -314,7 +315,7 @@ try {
     const initial = await readState();
     record(
       'the showcase shows exactly one example at a time',
-      initial.panelCount === 8 && initial.tabCount === 8 && initial.visibleCount === 1,
+      initial.panelCount === 5 && initial.tabCount === 5 && initial.visibleCount === 1,
       `visible ${initial.visibleCount}/${initial.panelCount}`,
     );
     record(
@@ -324,9 +325,9 @@ try {
     );
     record('the thumbnail rail sits below the stage', initial.railBelowStage);
     record(
-      'the thumbnail rail scrolls horizontally to reach all eight examples',
-      initial.railScrolls,
-      `scroll ${initial.railScrolls}`,
+      'the thumbnail rail holds the five remaining examples',
+      initial.tabCount === 5,
+      `tabs ${initial.tabCount}`,
     );
 
     // Click the third thumbnail. The module script is deferred, so the rail may
@@ -622,9 +623,24 @@ try {
       socialLocked: document.getElementById('panelSocial')?.dataset.locked,
       socialPlatforms: document.querySelectorAll('#socialPlatform option').length,
       socialCards: document.querySelectorAll('#socialGrid .socialCard').length,
+      socialSources: [...document.querySelectorAll('.socialSourceOption')].map((b) =>
+        b.textContent?.trim(),
+      ),
+      socialFormatSelect: !!document.getElementById('socialFormat'),
+      socialSizeHeading: document.getElementById('socialSizesHeading')?.textContent?.trim() ?? '',
       actionsInResult: !!document
         .getElementById('stepResult')
         ?.querySelector('.resultActions #downloadMenuBtn'),
+      automationPresent: !!document.getElementById('tabAutomation') &&
+        !!document.getElementById('panelAutomation'),
+      automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
+      automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
+      automationInert: document.getElementById('panelAutomation')?.inert === true,
+      automationGroups: document.querySelectorAll('#automationPresetGrid .automationPresetGroup').length,
+      automationStartPresent: !!document.querySelector('.automationStartBtn'),
+      automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
+      automationPanelBadge: document.querySelector('#automationPanel .automationBadge')?.textContent ?? '',
+      automationPanelState: document.querySelector('#automationPanel .automationPanelInner')?.dataset.automationState ?? '',
     }));
     record(
       'the Library tab is back and export controls stay in the result actions',
@@ -644,6 +660,28 @@ try {
         tabsState.socialPlatforms >= 8 &&
         tabsState.socialCards >= 1,
       `present ${tabsState.socialPresent} badge "${tabsState.socialBadge}" soonBar ${tabsState.socialSoonBar} locked ${tabsState.socialLocked} platforms ${tabsState.socialPlatforms} cards ${tabsState.socialCards}`,
+    );
+    record(
+      'the Social source can be the photo or the scene, with no format dropdown',
+      tabsState.socialSources.length === 2 &&
+        tabsState.socialSources[0] === 'Photo' &&
+        tabsState.socialSources[1] === 'Scene' &&
+        !tabsState.socialFormatSelect &&
+        tabsState.socialSizeHeading.startsWith('3.'),
+      `sources [${tabsState.socialSources.join(',')}] format ${tabsState.socialFormatSelect} heading "${tabsState.socialSizeHeading}"`,
+    );
+    record(
+      'the Automation tab is live with the preset library and batch limits',
+      tabsState.automationPresent &&
+        tabsState.automationBadge === '' &&
+        tabsState.automationLocked !== 'true' &&
+        !tabsState.automationInert &&
+        tabsState.automationGroups === 4 &&
+        tabsState.automationStartPresent &&
+        tabsState.automationStartDisabled &&
+        tabsState.automationPanelBadge === 'Available' &&
+        tabsState.automationPanelState === 'available',
+      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} groups ${tabsState.automationGroups} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} panel "${tabsState.automationPanelBadge}" state ${tabsState.automationPanelState}`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar
@@ -812,6 +850,17 @@ try {
     // The edit icon lives only on the Result tab. It opens a floating brush
     // toolbar over the photo and an overlay canvas; Save commits the edited
     // alpha, Cancel restores the result pixel-for-pixel.
+    // The edit icon waits for the refined final; a slow software-rendered run
+    // can still be refining after the background checks, so wait for it.
+    await page
+      .waitForFunction(
+        () => {
+          const btn = document.getElementById('resultEditToggle');
+          return !!btn && !btn.hidden;
+        },
+        { timeout: 300000 },
+      )
+      .catch(() => {});
     const retouchEntry = await page.evaluate(() => {
       const btn = document.getElementById('resultEditToggle');
       const panel = document.getElementById('retouchPanel');
@@ -822,6 +871,9 @@ try {
         visible: !!rect && rect.width > 0 && rect.height > 0,
         panelHidden: panel ? panel.hidden : true,
         sameSlot: panel?.parentElement?.classList.contains('studioTabBody') === true,
+        refineHidden: document.getElementById('refineNotice')?.hidden,
+        stepResultHidden: document.getElementById('stepResult')?.hidden,
+        outputHidden: document.getElementById('outputSection')?.hidden,
       };
     });
     record(
@@ -831,7 +883,7 @@ try {
         retouchEntry.visible &&
         retouchEntry.panelHidden &&
         retouchEntry.sameSlot,
-      `btn ${retouchEntry.hasBtn} hidden ${retouchEntry.hidden} visible ${retouchEntry.visible} sameSlot ${retouchEntry.sameSlot}`,
+      `btn ${retouchEntry.hasBtn} hidden ${retouchEntry.hidden} visible ${retouchEntry.visible} sameSlot ${retouchEntry.sameSlot} refineHidden ${retouchEntry.refineHidden} stepResultHidden ${retouchEntry.stepResultHidden} outputHidden ${retouchEntry.outputHidden}`,
     );
 
     // The brush bar floats over the photo instead of taking height from the
@@ -1234,10 +1286,11 @@ try {
 
     const retouchTabs = await page.evaluate(() => {
       const btn = document.getElementById('resultEditToggle');
+      const hiddenOutside = () => btn.hidden || btn.getClientRects().length === 0;
       document.getElementById('tabBulk').click();
-      const bulkHidden = btn.hidden;
+      const bulkHidden = hiddenOutside();
       document.getElementById('tabStep').click();
-      const stepHidden = btn.hidden;
+      const stepHidden = hiddenOutside();
       return { bulkHidden, stepHidden };
     });
     record(
@@ -1765,14 +1818,40 @@ try {
       timeout: 10000,
     });
     await new Promise((resolve) => setTimeout(resolve, 900));
+    const sceneInitial = await page.evaluate(() => ({
+      drawerHidden: document.getElementById('sceneDrawer')?.hidden,
+      inspectorHidden: document.getElementById('sceneInspector')?.hidden,
+    }));
+    record(
+      'the Scene tab opens with no sidebar and no tool active',
+      sceneInitial.drawerHidden === true && sceneInitial.inspectorHidden === true,
+      `drawer ${sceneInitial.drawerHidden} inspector ${sceneInitial.inspectorHidden}`,
+    );
     const stageWidth = () =>
       page.evaluate(() =>
         Math.round(document.getElementById('sceneStage').getBoundingClientRect().width),
       );
+    // The tab opens with no sidebar and no tool active; the library is opt-in.
+    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
+      timeout: 5000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
     const widthLibrary = await stageWidth();
     await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
     await new Promise((resolve) => setTimeout(resolve, 500));
     const widthTool = await stageWidth();
+    const outsideKeepsTool = await page.evaluate(() => {
+      document
+        .getElementById('sceneStage')
+        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      return document.getElementById('sceneInspector')?.hidden === false;
+    });
+    record(
+      'a pointer outside the scene tool sidebar does not close it',
+      outsideKeepsTool,
+      `open ${outsideKeepsTool}`,
+    );
     await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
     await new Promise((resolve) => setTimeout(resolve, 500));
     const widthEffects = await stageWidth();

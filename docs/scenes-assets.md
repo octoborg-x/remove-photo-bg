@@ -8,6 +8,8 @@ image files: no model, no API and no GPU work is involved in using them.
 ```
 public/scenes/free/<scene-id>.webp        1600 × 1200, RGB, WebP (quality 86)
 public/scenes/thumbnails/<scene-id>.webp   480 × 360, RGB, WebP (quality 80)
+public/scenes/premium/<name>.webp           512 × 683, RGB, WebP concept
+public/scenes/thumbnails/premium-<name>.webp 360 × 480, RGB, WebP concept
 ```
 
 The file name is the catalog id, so `src/features/scenes/catalog.ts` resolves
@@ -34,6 +36,21 @@ AI generations, and are committed as source assets.
 sheet; `free-food-fresh` ("Fresh Minimal Studio") and `free-fashion-pedestal`
 ("Luxury Neutral Pedestal") use the repeated studio panels. No external stock
 imagery was substituted.
+
+## Premium concept artwork
+
+The eight files in `public/scenes/premium/` were cropped from the owner-supplied
+`smartcut-premium-scene-concepts.zip` eight-panel visual direction sheet. They
+are AI-generated early concepts, not final production artwork, and are 512 × 683
+rather than the 1600 × 1200 used by the Free Pack. Matching 360 × 480 thumbnails
+are `public/scenes/thumbnails/premium-*.webp`.
+
+`PREMIUM_SCENES` in the catalog records the metadata with
+`status: 'coming-soon'`. These scenes are not in `FREE_SCENES`, cannot be
+selected in the editor, and are not shown on the landing page. Keep the
+collections Coming Soon until each scene is re-rendered at production
+resolution, placement is tuned, provenance/licence review is recorded, and the
+VIP entitlement and export path is tested. See `public/scenes/premium/README.md`.
 
 ## Adding a scene
 

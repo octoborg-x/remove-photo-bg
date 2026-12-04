@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Browser-first background remover for marketplace/product photos (Phase 1: model feasibility smoke test).",
   "scripts": {
+    "predev": "node scripts/ensure-runtime-assets.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/ensure-runtime-assets.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",

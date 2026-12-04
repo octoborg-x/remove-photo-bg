@@ -385,6 +385,12 @@
           <p class="mt-1 text-[11px] sm:text-xs text-slate-400">
             Up to 20 MB &amp; 4096 px longest side · PNG, JPG &amp; WebP export · Free batch of up to 5 photos
           </p>
+          <div class="heroProofStrip" aria-label="Verified benchmark highlights">
+            <span class="heroProofItem"><strong>59 / 64</strong><span>First-pass cut-outs</span></span>
+            <span class="heroProofItem"><strong>0.9987</strong><span>FP32 teacher parity</span></span>
+            <span class="heroProofItem"><strong>~4s</strong><span>Mean CPU speed</span></span>
+            <span class="heroProofItem"><strong>0 B</strong><span>Image bytes uploaded</span></span>
+          </div>
         </div>
 
         <!-- Interactive App Shell Preview -->
@@ -1042,6 +1048,7 @@
                 <p class="planKicker">VIP</p>
                 <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
               </div>
+              <span class="planBadge">Catalogue scale</span>
             </div>
             <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
             <ul class="planBenefits">
@@ -1080,6 +1087,12 @@
               formats to a batch — all in one automated workflow.
             </p>
             <p class="automationStatus">Open the Automation tab in the Studio to review your preset library and batch limits.</p>
+            <div class="automationTeaserSteps" aria-label="4-step batch pipeline">
+              <div class="automationTeaserStep"><span>01</span><strong>Photo Preset</strong></div>
+              <div class="automationTeaserStep"><span>02</span><strong>Scene &amp; FX</strong></div>
+              <div class="automationTeaserStep"><span>03</span><strong>Social Sizes</strong></div>
+              <div class="automationTeaserStep"><span>04</span><strong>ZIP Export</strong></div>
+            </div>
           </div>
           <button type="button" data-studio-launch data-studio-tab="automation" class="btn-surface automationCta">Open Automation</button>
         </div>
@@ -1861,6 +1874,7 @@
                                   <path d="m21 15-5-5L5 21" />
                                 </svg>
                               </button>
+                              <span class="toolbarSep" aria-hidden="true"></span>
                               <button
                                 id="resultCompareToggle"
                                 type="button"
@@ -1918,6 +1932,7 @@
                                   <line x1="3" x2="10" y1="21" y2="14" />
                                 </svg>
                               </button>
+                              <span class="toolbarSep" aria-hidden="true"></span>
                               <button
                                 id="bgColorButton"
                                 type="button"
@@ -1945,6 +1960,7 @@
                                   <path d="M12 4v11" />
                                 </svg>
                               </button>
+                              <span class="toolbarSep" aria-hidden="true"></span>
                               <button
                                 id="photoSidebarToggle"
                                 type="button"
@@ -2001,14 +2017,14 @@
                             <section class="photoLayers" aria-label="Layers">
                               <h5 class="photoSectionTitle">Layers</h5>
                               <div class="photoLayerList">
-                                <div class="photoLayerRow" data-layer="background">
+                                <div class="photoLayerRow" data-layer="background" data-visible="true">
                                   <button
                                     id="photoLayerBgToggle"
                                     type="button"
                                     class="photoLayerEye"
                                     aria-pressed="true"
-                                    aria-label="Show transparent background"
-                                    title="Show transparent background"
+                                    aria-label="Hide transparent background"
+                                    title="Hide transparent background"
                                   >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
@@ -2018,14 +2034,14 @@
                                   <span class="photoLayerSwatch photoLayerSwatchBg" aria-hidden="true"></span>
                                   <span class="photoLayerName">Transparent background</span>
                                 </div>
-                                <div class="photoLayerRow" data-layer="product">
+                                <div class="photoLayerRow" data-layer="product" data-visible="true">
                                   <button
                                     id="photoLayerProductToggle"
                                     type="button"
                                     class="photoLayerEye"
                                     aria-pressed="true"
-                                    aria-label="Show product"
-                                    title="Show product"
+                                    aria-label="Hide product"
+                                    title="Hide product"
                                   >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
@@ -2041,6 +2057,7 @@
                             </section>
 
                             <section id="photoToolPanel" class="photoToolPanel" aria-label="Photo tool" hidden></section>
+                            <section id="photoPresetSection" class="photoPresetSection" aria-label="Photo presets"></section>
                           </div>
                         </aside>
                       </div>
@@ -2145,6 +2162,7 @@
                         </svg>
                       </span>
                       <p id="sceneLockedText">Process a photo first — the scene tools unlock with your cut-out.</p>
+                      <button id="sceneLockedGoPhoto" type="button" class="panelLockGoBtn">Open Photo tab</button>
                     </div>
                     <div id="sceneWorkspace" class="sceneWorkspace">
                       <div class="scenePreviewCol">

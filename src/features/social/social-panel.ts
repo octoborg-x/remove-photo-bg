@@ -7,11 +7,14 @@ import {
   defaultSocialPlatform,
   socialAspectRatio,
   socialExportFileName,
+  socialFormatById,
   socialPlatformById,
   socialPreviewSize,
   socialZipFileName,
   type SocialPlatform,
 } from './social-formats';
+import { presetStore, type PresetStore } from '../automation/preset-store';
+import type { SocialPresetSettings } from '../automation/preset-types';
 
 export type SocialSourceKind = 'photo' | 'scene';
 
@@ -23,6 +26,12 @@ export interface SocialPanelOptions {
   getScene?: () => HTMLCanvasElement | null;
   /** Renders the current scene at an arbitrary size, for full-resolution exports. */
   renderScene?: (width: number, height: number) => Promise<HTMLCanvasElement | null>;
+  /** Shared browser preset store. */
+  store?: PresetStore;
+  /** Called after a Social preset is saved so Automation stays in sync. */
+  onPresetSaved?: () => void;
+  /** Jump to the Photo tab when no cut-out is ready yet. */
+  onGoToPhoto?: () => void;
   /** Ask the user for a file name before downloading; null cancels. */
   promptFilename: (defaultName: string) => Promise<string | null>;
   log?: (message: string) => void;
@@ -31,6 +40,12 @@ export interface SocialPanelOptions {
 export interface SocialPanel {
   /** The cut-out or scene changed (new run, retouch, restored result). */
   refreshSource(): void;
+  /** Read current Social export settings as a serializable preset payload. */
+  getPresetSettings(): SocialPresetSettings;
+  /** Apply a saved Social preset payload to the panel. */
+  applyPresetSettings(settings: SocialPresetSettings): void;
+  /** Refresh the saved Social presets dropdown. */
+  refreshPresets(selectId?: string): void;
 }
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
@@ -63,8 +78,24 @@ function template(): string {
           <span class="socialSourceBody">
             <span id="socialSourceTitle" class="socialSourceTitle">No photo or scene selected</span>
             <span id="socialSourceHint" class="socialSourceHint">Process a photo in the Photo tab first.</span>
+            <span class="socialSourceActions">
+              <button id="socialGoPhoto" type="button" class="panelLockGoBtn" hidden>Open Photo tab</button>
+            </span>
           </span>
         </div>
+      </section>
+
+      <section class="presetBar" aria-label="Social export presets">
+        <div class="presetBarHead">
+          <h5 class="presetBarTitle">Social export presets</h5>
+        </div>
+        <div class="presetBarRow">
+          <select id="socialPresetSelect" aria-label="Saved social export presets"></select>
+          <button id="socialPresetApply" type="button" class="presetBarBtn">Apply</button>
+          <input id="socialPresetName" type="text" maxlength="80" placeholder="Preset name..." aria-label="New social preset name" />
+          <button id="socialPresetSave" type="button" class="presetBarBtn presetBarBtn--primary">Save</button>
+        </div>
+        <p id="socialPresetStatus" class="presetBarStatus" role="status" aria-live="polite"></p>
       </section>
 
       <div class="socialSelectors">
@@ -116,6 +147,13 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   const sourceTitleEl = must<HTMLElement>('socialSourceTitle');
   const sourceHintEl = must<HTMLElement>('socialSourceHint');
   const sourceSwitchEl = must<HTMLElement>('socialSourceSwitch');
+  const goPhotoBtn = must<HTMLButtonElement>('socialGoPhoto');
+  const presetSelect = must<HTMLSelectElement>('socialPresetSelect');
+  const presetApplyBtn = must<HTMLButtonElement>('socialPresetApply');
+  const presetNameInput = must<HTMLInputElement>('socialPresetName');
+  const presetSaveBtn = must<HTMLButtonElement>('socialPresetSave');
+  const presetStatusEl = must<HTMLElement>('socialPresetStatus');
+  const store = options.store ?? presetStore;
   const sourceOptions = Array.from(
     sourceSwitchEl.querySelectorAll<HTMLButtonElement>('.socialSourceOption'),
   );
@@ -178,6 +216,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
 
     const source = currentSource();
     const isScene = sourceKind === 'scene';
+    goPhotoBtn.hidden = Boolean(cachedProduct) || !options.onGoToPhoto;
     if (source) {
       sourceTitleEl.textContent = isScene ? 'Scene composite' : 'Photo cut-out';
       sourceHintEl.textContent = isScene
@@ -192,6 +231,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
       const ctx = sourceCanvas.getContext('2d');
       ctx?.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
     }
+    refreshPresets();
     renderGrid();
   }
 
@@ -334,12 +374,94 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   });
   exportBtn.addEventListener('click', () => void exportSelected());
 
+  function getPresetSettings(): SocialPresetSettings {
+    const formatIds = platform.formats
+      .filter((format) => selected.has(format.id))
+      .map((format) => format.id);
+    return {
+      platformId: platform.id,
+      formatIds: formatIds.length ? formatIds : [platform.formats[0]?.id ?? ''],
+      source: sourceKind,
+    };
+  }
+
+  function applyPresetSettings(settings: SocialPresetSettings): void {
+    platform = socialPlatformById(settings.platformId) ?? defaultSocialPlatform();
+    platformSelect.value = platform.id;
+    selected.clear();
+    for (const formatId of settings.formatIds) {
+      if (socialFormatById(platform, formatId)) {
+        selected.add(formatId);
+      }
+    }
+    if (selected.size === 0 && platform.formats[0]) {
+      selected.add(platform.formats[0].id);
+    }
+    if (settings.source === 'scene' && cachedScene) {
+      sourceKind = 'scene';
+    } else {
+      sourceKind = 'photo';
+    }
+    refreshSource();
+    if (settings.source === 'scene' && !cachedScene) {
+      setStatus(`Loaded ${platform.label} preset (render a Scene to switch source to Scene).`);
+    } else {
+      setStatus(`Applied ${platform.label} preset (${selected.size} size${selected.size === 1 ? '' : 's'}).`);
+    }
+  }
+
+  function refreshPresets(selectId?: string): void {
+    const presets = store.list('social');
+    const prev = selectId ?? presetSelect.value;
+    presetSelect.innerHTML = '';
+    if (presets.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'No saved social presets';
+      presetSelect.appendChild(opt);
+      presetSelect.disabled = true;
+      presetApplyBtn.disabled = true;
+      return;
+    }
+    presetSelect.disabled = false;
+    presetApplyBtn.disabled = false;
+    for (const preset of presets) {
+      const opt = document.createElement('option');
+      opt.value = preset.id;
+      opt.textContent = preset.name;
+      presetSelect.appendChild(opt);
+    }
+    if (prev && presets.some((p) => p.id === prev)) presetSelect.value = prev;
+  }
+
+  goPhotoBtn.addEventListener('click', () => options.onGoToPhoto?.());
+  presetApplyBtn.addEventListener('click', () => {
+    const id = presetSelect.value;
+    if (!id) return;
+    const preset = store.get(id);
+    if (!preset || preset.kind !== 'social') return;
+    applyPresetSettings(preset.settings);
+    presetStatusEl.textContent = `Applied "${preset.name}".`;
+    log(`Social preset applied: ${preset.name}`);
+  });
+  presetSaveBtn.addEventListener('click', () => {
+    const fallbackName = `${platform.label} (${selected.size || 1})`;
+    const name = presetNameInput.value.trim() || fallbackName;
+    const saved = store.create('social', name, getPresetSettings());
+    presetNameInput.value = '';
+    refreshPresets(saved.id);
+    presetStatusEl.textContent = `Saved "${saved.name}".`;
+    options.onPresetSaved?.();
+    log(`Social preset saved: ${saved.name}`);
+  });
+
   selected.add(platform.formats[0]?.id ?? '');
   // Build the initial grid without touching `getProduct` / `getScene`: those
   // closures read `lastResultCanvas`, which is still in its temporal dead zone
   // while main.ts builds the panel. `renderStudioView` refreshes on first open.
   syncSourceUi();
+  refreshPresets();
   renderGrid();
 
-  return { refreshSource };
+  return { refreshSource, getPresetSettings, applyPresetSettings, refreshPresets };
 }

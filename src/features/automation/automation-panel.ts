@@ -1,8 +1,7 @@
-// The Automation tab is a preset library: it explains the batch pipeline and
-// reads the saved preset library, but it never runs inference. Batch execution
-// stays disabled until the runner and real VIP entitlement ship; the pipeline
-// itself reuses the existing Photo, Scene and Social modules, and nothing here
-// duplicates their editors.
+// The Automation tab is a preset library and workflow builder: it reads and
+// manages saved Photo, Scene, Social, and composite Automation presets, and lets
+// users apply them directly into the Studio. Batch execution stays disabled
+// until the runner and real VIP entitlement ship (`AUTOMATION_RELEASE_ENABLED`).
 
 import {
   AUTOMATION_MAX_CONCURRENCY,
@@ -13,6 +12,7 @@ import { presetSummary, validatePreset } from './preset-schema';
 import { presetStore, type PresetStore } from './preset-store';
 import {
   PRESET_KIND_LABELS,
+  type AutomationPresetSettings,
   type Preset,
   type PresetKind,
 } from './preset-types';
@@ -21,6 +21,12 @@ export interface AutomationPanelOptions {
   root: HTMLElement;
   /** Injected for tests; the shared browser store by default. */
   store?: PresetStore;
+  /** Apply a preset (or composite workflow) directly into the active Studio workspace. */
+  onApplyPreset?: (preset: Preset) => void;
+  /** Jump to another Studio tab to create presets. */
+  onNavigateTab?: (tab: 'step' | 'scene' | 'social') => void;
+  /** Called whenever presets are created, renamed, duplicated, or deleted. */
+  onPresetChange?: () => void;
 }
 
 export interface AutomationPanel {
@@ -29,12 +35,27 @@ export interface AutomationPanel {
 }
 
 const LIBRARY_KINDS: readonly PresetKind[] = ['photo', 'scene', 'social', 'automation'];
+type PresetFilter = 'all' | PresetKind;
+
+const FILTER_LABELS: Readonly<Record<PresetFilter, string>> = {
+  all: 'All',
+  photo: 'Photo',
+  scene: 'Scene',
+  social: 'Social',
+  automation: 'Automation',
+};
 
 const EMPTY_COPY: Readonly<Record<PresetKind, string>> = {
   photo: 'Configure a photo in the Photo tab, then save its removal settings as a preset.',
   scene: 'Set up a scene in the Scene tab, then save its placement, shadow and effects.',
   social: 'Pick sizes in the Social tab, then save the selection as an export preset.',
   automation: 'Combine one Photo preset, one Scene preset and your Social exports.',
+};
+
+const EMPTY_TARGET_TAB: Readonly<Partial<Record<PresetKind, { tab: 'step' | 'scene' | 'social'; label: string }>>> = {
+  photo: { tab: 'step', label: 'Open Photo tab' },
+  scene: { tab: 'scene', label: 'Open Scene tab' },
+  social: { tab: 'social', label: 'Open Social tab' },
 };
 
 function createEl<K extends keyof HTMLElementTagNameMap>(
@@ -49,6 +70,13 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
 }
 
 function template(): string {
+  const filterButtons = (['all', ...LIBRARY_KINDS] as PresetFilter[])
+    .map(
+      (kind) =>
+        `<button type="button" class="automationFilterBtn" data-filter="${kind}" aria-pressed="${kind === 'all'}">${FILTER_LABELS[kind]}</button>`,
+    )
+    .join('');
+
   return `
     <div class="automationPanelInner" data-automation-state="available">
       <header class="automationHero">
@@ -58,7 +86,7 @@ function template(): string {
         </div>
         <p class="automationLead">
           One setup, a whole product batch. Save reusable Photo, Scene and Social presets,
-          then apply them to every image in one run.
+          combine them into Automation workflows, and apply them across the Studio.
         </p>
       </header>
 
@@ -71,9 +99,45 @@ function template(): string {
 
       <section class="automationSection" aria-labelledby="automationLibraryHeading">
         <div class="automationSectionHead">
-          <h4 id="automationLibraryHeading" class="automationSectionTitle">Preset library</h4>
-          <span id="automationPresetCount" class="automationSectionCount">0 presets</span>
+          <div>
+            <h4 id="automationLibraryHeading" class="automationSectionTitle">Preset library</h4>
+            <span id="automationPresetCount" class="automationSectionCount">0 presets</span>
+          </div>
+          <button id="automationNewBtn" type="button" class="presetBarBtn presetBarBtn--primary" aria-expanded="false" aria-controls="automationBuilderForm">
+            + New Automation Preset
+          </button>
         </div>
+
+        <form id="automationBuilderForm" class="automationBuilder" hidden>
+          <label class="automationBuilderField automationBuilderField--full">
+            <span>Workflow name</span>
+            <input id="automationBuildName" type="text" maxlength="80" placeholder="e.g. Storefront White + IG Carousel" />
+          </label>
+          <label class="automationBuilderField">
+            <span>Photo preset (required)</span>
+            <select id="automationBuildPhoto"></select>
+          </label>
+          <label class="automationBuilderField">
+            <span>Scene preset (optional)</span>
+            <select id="automationBuildScene"></select>
+          </label>
+          <div class="automationBuilderField automationBuilderField--full">
+            <span>Social export presets</span>
+            <div id="automationBuildSocialList" class="automationSocialChecks"></div>
+          </div>
+          <div class="automationBuilderFoot">
+            <p id="automationBuildError" class="automationBuilderError" role="alert"></p>
+            <div class="socialSourceActions">
+              <button id="automationBuildCancel" type="button" class="presetBarBtn">Cancel</button>
+              <button id="automationBuildSave" type="submit" class="presetBarBtn presetBarBtn--primary">Save workflow</button>
+            </div>
+          </div>
+        </form>
+
+        <div id="automationFilters" class="automationFilters" role="group" aria-label="Filter presets by category">
+          ${filterButtons}
+        </div>
+        <p id="automationFeedback" class="presetBarStatus" role="status" aria-live="polite"></p>
         <div id="automationPresetGrid" class="automationPresetGrid"></div>
       </section>
 
@@ -94,7 +158,7 @@ function template(): string {
       </section>
 
       <div class="automationActions">
-        <button type="button" class="automationStartBtn btn-obsidian" disabled aria-describedby="automationBatchNote">
+        <button id="automationStartBtn" type="button" class="automationStartBtn btn-obsidian" disabled aria-describedby="automationBatchNote">
           Start batch
         </button>
       </div>
@@ -106,60 +170,296 @@ function template(): string {
   `;
 }
 
-function presetCard(preset: Preset): HTMLElement {
-  const card = createEl('li', 'automationPresetCard');
-  const validation = validatePreset(preset);
-  card.dataset.available = String(validation.available);
-  const head = createEl('div', 'automationPresetCardHead');
-  head.appendChild(createEl('span', 'automationPresetName', preset.name));
-  if (!validation.available) {
-    head.appendChild(createEl('span', 'automationPresetFlag', 'Needs attention'));
-  }
-  card.appendChild(head);
-  card.appendChild(createEl('span', 'automationPresetSummary', presetSummary(preset)));
-  if (validation.issues.length > 0) {
-    card.appendChild(createEl('span', 'automationPresetIssue', validation.issues[0]));
-  } else if (validation.warnings.length > 0) {
-    card.appendChild(createEl('span', 'automationPresetWarning', validation.warnings[0]));
-  }
-  return card;
-}
-
-function kindCard(kind: PresetKind, presets: readonly Preset[]): HTMLElement {
-  const card = createEl('article', 'automationPresetGroup');
-  card.dataset.kind = kind;
-  const head = createEl('div', 'automationPresetGroupHead');
-  head.appendChild(createEl('h5', 'automationPresetGroupTitle', PRESET_KIND_LABELS[kind]));
-  head.appendChild(createEl('span', 'automationPresetGroupCount', String(presets.length)));
-  card.appendChild(head);
-
-  if (presets.length === 0) {
-    card.appendChild(createEl('p', 'automationPresetEmpty', EMPTY_COPY[kind]));
-    return card;
-  }
-  const list = createEl('ul', 'automationPresetList');
-  for (const preset of presets) list.appendChild(presetCard(preset));
-  card.appendChild(list);
-  return card;
-}
-
 export function createAutomationPanel(options: AutomationPanelOptions): AutomationPanel {
   const store = options.store ?? presetStore;
   options.root.innerHTML = template();
 
-  const grid = options.root.querySelector<HTMLElement>('#automationPresetGrid');
-  const countEl = options.root.querySelector<HTMLElement>('#automationPresetCount');
-  if (!grid || !countEl) throw new Error('Automation panel markup is incomplete');
+  const must = <T extends HTMLElement>(selector: string): T => {
+    const el = options.root.querySelector<T>(selector);
+    if (!el) throw new Error(`Automation panel markup missing: ${selector}`);
+    return el;
+  };
+
+  const grid = must<HTMLElement>('#automationPresetGrid');
+  const countEl = must<HTMLElement>('#automationPresetCount');
+  const feedbackEl = must<HTMLElement>('#automationFeedback');
+  const filtersEl = must<HTMLElement>('#automationFilters');
+  const filterBtns = Array.from(filtersEl.querySelectorAll<HTMLButtonElement>('.automationFilterBtn'));
+  const newBtn = must<HTMLButtonElement>('#automationNewBtn');
+  const builderForm = must<HTMLFormElement>('#automationBuilderForm');
+  const buildNameInput = must<HTMLInputElement>('#automationBuildName');
+  const buildPhotoSelect = must<HTMLSelectElement>('#automationBuildPhoto');
+  const buildSceneSelect = must<HTMLSelectElement>('#automationBuildScene');
+  const buildSocialList = must<HTMLElement>('#automationBuildSocialList');
+  const buildErrorEl = must<HTMLElement>('#automationBuildError');
+  const buildCancelBtn = must<HTMLButtonElement>('#automationBuildCancel');
+  const buildSaveBtn = must<HTMLButtonElement>('#automationBuildSave');
+
+  let activeFilter: PresetFilter = 'all';
+  let renamingId: string | null = null;
+  let builderOpen = false;
+
+  const setFeedback = (message: string): void => {
+    feedbackEl.textContent = message;
+  };
+
+  function populateBuilderOptions(): void {
+    const photoPresets = store.list('photo');
+    const scenePresets = store.list('scene');
+    const socialPresets = store.list('social');
+
+    buildPhotoSelect.innerHTML = '';
+    if (photoPresets.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Save a Photo preset first';
+      buildPhotoSelect.appendChild(opt);
+      buildPhotoSelect.disabled = true;
+      buildSaveBtn.disabled = true;
+      buildErrorEl.textContent = 'Save at least one Photo preset in the Photo tab first.';
+    } else {
+      buildPhotoSelect.disabled = false;
+      buildSaveBtn.disabled = false;
+      buildErrorEl.textContent = '';
+      for (const p of photoPresets) {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        buildPhotoSelect.appendChild(opt);
+      }
+    }
+
+    buildSceneSelect.innerHTML = '';
+    const noneSceneOpt = document.createElement('option');
+    noneSceneOpt.value = '';
+    noneSceneOpt.textContent = 'None — transparent / Photo cut-out only';
+    buildSceneSelect.appendChild(noneSceneOpt);
+    for (const s of scenePresets) {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.name;
+      buildSceneSelect.appendChild(opt);
+    }
+
+    buildSocialList.innerHTML = '';
+    if (socialPresets.length === 0) {
+      buildSocialList.appendChild(createEl('span', 'automationPresetEmpty', 'No social presets saved yet (optional).'));
+    } else {
+      for (const soc of socialPresets) {
+        const label = createEl('label', 'automationSocialCheck');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = soc.id;
+        label.append(cb, document.createTextNode(soc.name));
+        buildSocialList.appendChild(label);
+      }
+    }
+  }
+
+  function setBuilderOpen(next: boolean): void {
+    builderOpen = next;
+    builderForm.hidden = !next;
+    newBtn.setAttribute('aria-expanded', String(next));
+    if (next) {
+      populateBuilderOptions();
+      buildNameInput.focus();
+    }
+  }
+
+  function validateForAll(preset: Preset, allPresets: readonly Preset[] = store.list()) {
+    return validatePreset(preset, allPresets);
+  }
+
+  function presetCard(preset: Preset): HTMLElement {
+    const card = createEl('li', 'automationPresetCard');
+    card.dataset.presetId = preset.id;
+    const validation = validateForAll(preset);
+    card.dataset.available = String(validation.available);
+
+    const head = createEl('div', 'automationPresetCardHead');
+    head.appendChild(createEl('span', 'automationPresetName', preset.name));
+    if (!validation.available) {
+      head.appendChild(createEl('span', 'automationPresetFlag', 'Needs attention'));
+    }
+    card.appendChild(head);
+
+    card.appendChild(createEl('span', 'automationPresetSummary', presetSummary(preset)));
+    if (validation.issues.length > 0) {
+      card.appendChild(createEl('span', 'automationPresetIssue', validation.issues[0]));
+    } else if (validation.warnings.length > 0) {
+      card.appendChild(createEl('span', 'automationPresetWarning', validation.warnings[0]));
+    }
+
+    if (renamingId === preset.id) {
+      const form = createEl('form', 'automationInlineRename');
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 80;
+      input.value = preset.name;
+      input.setAttribute('aria-label', `Rename ${preset.name}`);
+      const saveBtn = createEl('button', 'automationCardBtn', 'Save');
+      saveBtn.type = 'submit';
+      const cancelBtn = createEl('button', 'automationCardBtn', 'Cancel');
+      cancelBtn.type = 'button';
+      cancelBtn.addEventListener('click', () => {
+        renamingId = null;
+        refresh();
+      });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const nextName = input.value.trim();
+        if (!nextName) return;
+        const renamed = store.rename(preset.id, nextName);
+        renamingId = null;
+        if (renamed) {
+          setFeedback(`Renamed preset to "${renamed.name}".`);
+          options.onPresetChange?.();
+        }
+        refresh();
+      });
+      form.append(input, saveBtn, cancelBtn);
+      card.appendChild(form);
+    }
+
+    const actions = createEl('div', 'automationCardActions');
+    if (options.onApplyPreset) {
+      const applyBtn = createEl('button', 'automationCardBtn', 'Apply');
+      applyBtn.type = 'button';
+      applyBtn.dataset.presetAction = 'apply';
+      applyBtn.disabled = !validation.available;
+      applyBtn.title = validation.available
+        ? `Apply "${preset.name}"`
+        : validation.issues[0] ?? 'Fix preset references before applying';
+      applyBtn.addEventListener('click', () => {
+        options.onApplyPreset?.(preset);
+        setFeedback(`Applied "${preset.name}".`);
+      });
+      actions.appendChild(applyBtn);
+    }
+
+    const renameBtn = createEl('button', 'automationCardBtn', 'Rename');
+    renameBtn.type = 'button';
+    renameBtn.dataset.presetAction = 'rename';
+    renameBtn.addEventListener('click', () => {
+      renamingId = renamingId === preset.id ? null : preset.id;
+      refresh();
+      const input = grid.querySelector<HTMLInputElement>(
+        `[data-preset-id="${preset.id}"] .automationInlineRename input`,
+      );
+      input?.focus();
+      input?.select();
+    });
+
+    const dupBtn = createEl('button', 'automationCardBtn', 'Duplicate');
+    dupBtn.type = 'button';
+    dupBtn.dataset.presetAction = 'duplicate';
+    dupBtn.addEventListener('click', () => {
+      const copy = store.duplicate(preset.id);
+      if (copy) {
+        setFeedback(`Duplicated as "${copy.name}".`);
+        options.onPresetChange?.();
+      }
+      refresh();
+    });
+
+    const delBtn = createEl('button', 'automationCardBtn automationCardBtn--danger', 'Delete');
+    delBtn.type = 'button';
+    delBtn.dataset.presetAction = 'delete';
+    delBtn.addEventListener('click', () => {
+      if (store.remove(preset.id)) {
+        if (renamingId === preset.id) renamingId = null;
+        setFeedback(`Deleted "${preset.name}".`);
+        options.onPresetChange?.();
+      }
+      refresh();
+    });
+
+    actions.append(renameBtn, dupBtn, delBtn);
+    card.appendChild(actions);
+    return card;
+  }
+
+  function kindCard(kind: PresetKind, presets: readonly Preset[]): HTMLElement {
+    const card = createEl('article', 'automationPresetGroup');
+    card.dataset.kind = kind;
+    const head = createEl('div', 'automationPresetGroupHead');
+    head.appendChild(createEl('h5', 'automationPresetGroupTitle', PRESET_KIND_LABELS[kind]));
+    head.appendChild(createEl('span', 'automationPresetGroupCount', String(presets.length)));
+    card.appendChild(head);
+
+    if (presets.length === 0) {
+      card.appendChild(createEl('p', 'automationPresetEmpty', EMPTY_COPY[kind]));
+      const target = EMPTY_TARGET_TAB[kind];
+      if (target && options.onNavigateTab) {
+        const navBtn = createEl('button', 'automationCardBtn', target.label);
+        navBtn.type = 'button';
+        navBtn.addEventListener('click', () => options.onNavigateTab?.(target.tab));
+        card.appendChild(navBtn);
+      }
+      return card;
+    }
+    const list = createEl('ul', 'automationPresetList');
+    for (const preset of presets) list.appendChild(presetCard(preset));
+    card.appendChild(list);
+    return card;
+  }
+
+  for (const btn of filterBtns) {
+    btn.addEventListener('click', () => {
+      const next = (btn.dataset.filter ?? 'all') as PresetFilter;
+      activeFilter = next;
+      for (const b of filterBtns) {
+        b.setAttribute('aria-pressed', String(b === btn));
+      }
+      refresh();
+    });
+  }
+
+  newBtn.addEventListener('click', () => setBuilderOpen(!builderOpen));
+  buildCancelBtn.addEventListener('click', () => setBuilderOpen(false));
+  builderForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const photoPresetId = buildPhotoSelect.value;
+    if (!photoPresetId) {
+      buildErrorEl.textContent = 'Select a Photo preset first.';
+      return;
+    }
+    const scenePresetId = buildSceneSelect.value || null;
+    const socialPresetIds = Array.from(
+      buildSocialList.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'),
+    ).map((cb) => cb.value);
+    if (socialPresetIds.length === 0) {
+      buildErrorEl.textContent = 'Choose at least one Social export preset (save one in the Social tab first).';
+      return;
+    }
+
+    const photoName = store.get(photoPresetId)?.name ?? 'Photo';
+    const workflowName = buildNameInput.value.trim() || `${photoName} Workflow`;
+    const settings: AutomationPresetSettings = {
+      photoPresetId,
+      scenePresetId,
+      socialPresetIds,
+    };
+    const created = store.create('automation', workflowName, settings);
+    buildNameInput.value = '';
+    setBuilderOpen(false);
+    setFeedback(`Saved workflow "${created.name}".`);
+    options.onPresetChange?.();
+    refresh();
+  });
 
   function refresh(): void {
     const presets = store.list();
-    grid!.innerHTML = '';
-    for (const kind of LIBRARY_KINDS) {
-      grid!.appendChild(kindCard(kind, presets.filter((preset) => preset.kind === kind)));
+    const visibleKinds = activeFilter === 'all' ? LIBRARY_KINDS : [activeFilter];
+    grid.innerHTML = '';
+    for (const kind of visibleKinds) {
+      grid.appendChild(kindCard(kind, presets.filter((preset) => preset.kind === kind)));
     }
-    countEl!.textContent = `${presets.length} preset${presets.length === 1 ? '' : 's'}`;
+    countEl.textContent = `${presets.length} preset${presets.length === 1 ? '' : 's'}`;
+    if (builderOpen) populateBuilderOptions();
   }
 
   refresh();
   return { refresh };
 }
+

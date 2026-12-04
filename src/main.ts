@@ -191,6 +191,8 @@ import type {
   WorkerProgressMessage,
 } from './features/background-removal/types';
 import { createAutomationPanel } from './features/automation/automation-panel';
+import { presetStore } from './features/automation/preset-store';
+import type { PhotoPresetSettings, Preset } from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
 import { createSocialPanel } from './features/social/social-panel';
 import { createFilenamePrompt } from './features/background-removal/filename-prompt';
@@ -310,6 +312,7 @@ const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
 const sceneLockedEl = document.getElementById('sceneLocked');
 const sceneLockedTextEl = document.getElementById('sceneLockedText');
+const sceneLockedGoPhotoBtn = document.getElementById('sceneLockedGoPhoto') as HTMLButtonElement | null;
 const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
 const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
 const sceneWorkspaceEl = document.getElementById('sceneWorkspace') as HTMLElement | null;
@@ -342,10 +345,14 @@ const scenePanel = createScenePanel({
   stage: sceneStageEl,
   menus: sceneMenuEls,
   getProduct: () => lastResultCanvas,
+  store: presetStore,
+  onPresetSaved: () => automationPanel.refresh(),
   onCloseDrawer: () => setSceneDrawerOpen(false),
   onExit: () => setSceneMode(false),
   log: (message) => log(message),
 });
+
+sceneLockedGoPhotoBtn?.addEventListener('click', () => setStudioTab('step', true));
 
 // The filename prompt lives inside the studio layer so it stays interactive
 // while the page behind the studio is inert.
@@ -360,15 +367,25 @@ const socialPanel = createSocialPanel({
       ? (document.getElementById('sceneCanvas') as HTMLCanvasElement | null)
       : null,
   renderScene: (width, height) => scenePanel.renderFrame(width, height),
+  store: presetStore,
+  onPresetSaved: () => automationPanel.refresh(),
+  onGoToPhoto: () => setStudioTab('step', true),
   promptFilename: (defaultName) => promptFilename({ defaultName }),
   log: (message) => log(message),
 });
 
-// Automation is the preset-library tab: it reads the saved preset library but
-// never starts inference. The panel is created with the studio so its counts
-// are ready the first time the tab opens.
+// Automation is the preset-library tab: it reads and manages the saved preset
+// library and applies workflows back into Photo/Scene/Social, without running inference.
 const automationPanel = createAutomationPanel({
   root: document.getElementById('automationPanel')!,
+  store: presetStore,
+  onApplyPreset: (preset) => applyPresetFromAutomation(preset),
+  onNavigateTab: (tab) => setStudioTab(tab, true),
+  onPresetChange: () => {
+    refreshPhotoPresets();
+    scenePanel.refreshPresets();
+    socialPanel.refreshPresets();
+  },
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
@@ -417,6 +434,7 @@ const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImag
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
+const photoPresetSectionEl = document.getElementById('photoPresetSection') as HTMLElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -2144,6 +2162,10 @@ function applyPhotoLayers(): void {
     resultCompareFigure.dataset.bgVisible = String(photoBgVisible);
     resultCompareFigure.dataset.productVisible = String(photoProductVisible);
   }
+  const bgRow = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerRow[data-layer="background"]');
+  const productRow = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerRow[data-layer="product"]');
+  if (bgRow) bgRow.dataset.visible = String(photoBgVisible);
+  if (productRow) productRow.dataset.visible = String(photoProductVisible);
   const sync = (button: HTMLButtonElement | null, visible: boolean, show: string, hide: string): void => {
     if (!button) return;
     button.setAttribute('aria-pressed', String(visible));
@@ -5238,6 +5260,153 @@ function bindMaskControl(input: HTMLInputElement, valueEl: Element, kind: 'thres
 
 bindMaskControl(maskThresholdInput, maskThresholdValue, 'threshold');
 bindMaskControl(maskFeatherInput, maskFeatherValue, 'feather');
+
+// ——— Photo & Automation Presets ———
+let photoPresetSelectEl: HTMLSelectElement | null = null;
+let photoPresetApplyBtn: HTMLButtonElement | null = null;
+let photoPresetNameInput: HTMLInputElement | null = null;
+let photoPresetStatusEl: HTMLElement | null = null;
+
+function applyPhotoPresetSettings(settings: PhotoPresetSettings): void {
+  setMaskAdjust({ ...settings.mask });
+  setBackground({ ...settings.background });
+  chooseExportFormat(settings.format);
+  if (photoPresetStatusEl) {
+    const stale = resultSettingsKey !== null && studioView.hasResult && engineSettingsKey() !== resultSettingsKey;
+    photoPresetStatusEl.textContent = stale
+      ? 'Applied — click Re-process in Engine Controls to refresh mask edges.'
+      : 'Photo preset applied.';
+  }
+}
+
+function refreshPhotoPresets(selectId?: string): void {
+  if (!photoPresetSelectEl || !photoPresetApplyBtn) return;
+  const presets = presetStore.list('photo');
+  const prev = selectId ?? photoPresetSelectEl.value;
+  photoPresetSelectEl.innerHTML = '';
+  if (presets.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'No saved photo presets';
+    photoPresetSelectEl.appendChild(opt);
+    photoPresetSelectEl.disabled = true;
+    photoPresetApplyBtn.disabled = true;
+    return;
+  }
+  photoPresetSelectEl.disabled = false;
+  photoPresetApplyBtn.disabled = false;
+  for (const preset of presets) {
+    const opt = document.createElement('option');
+    opt.value = preset.id;
+    opt.textContent = preset.name;
+    photoPresetSelectEl.appendChild(opt);
+  }
+  if (prev && presets.some((p) => p.id === prev)) photoPresetSelectEl.value = prev;
+}
+
+function applyPresetFromAutomation(preset: Preset): void {
+  if (preset.kind === 'photo') {
+    applyPhotoPresetSettings(preset.settings);
+    refreshPhotoPresets(preset.id);
+    setStudioTab('step', true);
+    showToast(preset.name, { kind: 'info', title: 'Photo preset applied' });
+    return;
+  }
+  if (preset.kind === 'scene') {
+    scenePanel.applyPresetSettings(preset.settings);
+    scenePanel.refreshPresets(preset.id);
+    setStudioTab(studioView.hasResult ? 'scene' : 'step', true);
+    showToast(
+      studioView.hasResult ? preset.name : `${preset.name} loaded (process a photo to preview in Scene)`,
+      { kind: 'info', title: 'Scene preset applied' },
+    );
+    return;
+  }
+  if (preset.kind === 'social') {
+    socialPanel.applyPresetSettings(preset.settings);
+    socialPanel.refreshPresets(preset.id);
+    setStudioTab('social', true);
+    showToast(preset.name, { kind: 'info', title: 'Social preset applied' });
+    return;
+  }
+  // Composite Automation preset: apply Photo + optional Scene + first valid Social preset.
+  const photoPreset = presetStore.get(preset.settings.photoPresetId);
+  if (photoPreset?.kind === 'photo') {
+    applyPhotoPresetSettings(photoPreset.settings);
+    refreshPhotoPresets(photoPreset.id);
+  }
+  const scenePreset = preset.settings.scenePresetId ? presetStore.get(preset.settings.scenePresetId) : undefined;
+  if (scenePreset?.kind === 'scene') {
+    scenePanel.applyPresetSettings(scenePreset.settings);
+    scenePanel.refreshPresets(scenePreset.id);
+  }
+  for (const socialId of preset.settings.socialPresetIds) {
+    const socialPreset = presetStore.get(socialId);
+    if (socialPreset?.kind === 'social') {
+      socialPanel.applyPresetSettings(socialPreset.settings);
+      socialPanel.refreshPresets(socialPreset.id);
+      break;
+    }
+  }
+  const targetTab = !studioView.hasResult
+    ? 'step'
+    : preset.settings.socialPresetIds.length > 0
+      ? 'social'
+      : scenePreset?.kind === 'scene'
+        ? 'scene'
+        : 'step';
+  setStudioTab(targetTab, true);
+  showToast(preset.name, { kind: 'success', title: 'Automation workflow applied' });
+}
+
+if (photoPresetSectionEl) {
+  photoPresetSectionEl.innerHTML = `
+    <h5 class="photoSectionTitle">Presets</h5>
+    <div class="presetBar">
+      <div class="presetBarRow">
+        <select id="photoPresetSelect" aria-label="Saved photo presets"></select>
+        <button id="photoPresetApply" type="button" class="presetBarBtn">Apply</button>
+      </div>
+      <div class="presetBarRow">
+        <input id="photoPresetName" type="text" maxlength="80" placeholder="Save photo setup as..." aria-label="New photo preset name" />
+        <button id="photoPresetSave" type="button" class="presetBarBtn presetBarBtn--primary">Save</button>
+      </div>
+      <p id="photoPresetStatus" class="presetBarStatus" role="status" aria-live="polite"></p>
+    </div>
+  `;
+  photoPresetSelectEl = document.getElementById('photoPresetSelect') as HTMLSelectElement | null;
+  photoPresetApplyBtn = document.getElementById('photoPresetApply') as HTMLButtonElement | null;
+  photoPresetNameInput = document.getElementById('photoPresetName') as HTMLInputElement | null;
+  photoPresetStatusEl = document.getElementById('photoPresetStatus');
+  const photoPresetSaveBtn = document.getElementById('photoPresetSave') as HTMLButtonElement | null;
+
+  photoPresetApplyBtn?.addEventListener('click', () => {
+    const id = photoPresetSelectEl?.value;
+    if (!id) return;
+    const preset = presetStore.get(id);
+    if (!preset || preset.kind !== 'photo') return;
+    applyPhotoPresetSettings(preset.settings);
+    if (photoPresetStatusEl) photoPresetStatusEl.textContent = `Applied "${preset.name}".`;
+    log(`Photo preset applied: ${preset.name}`);
+  });
+
+  photoPresetSaveBtn?.addEventListener('click', () => {
+    const fallbackName = `${describeChoice(background)} · ${exportFormatInfo(exportFormat).label}`;
+    const name = photoPresetNameInput?.value.trim() || fallbackName;
+    const saved = presetStore.create('photo', name, {
+      mask: { ...maskAdjust },
+      background: { ...background },
+      format: exportFormat,
+    });
+    if (photoPresetNameInput) photoPresetNameInput.value = '';
+    refreshPhotoPresets(saved.id);
+    if (photoPresetStatusEl) photoPresetStatusEl.textContent = `Saved "${saved.name}".`;
+    automationPanel.refresh();
+    log(`Photo preset saved: ${saved.name}`);
+  });
+
+  refreshPhotoPresets();
+}
 
 // ——— Step editor: engine settings sidebar ———
 // The advanced engine controls live in a sidebar beside the step editor. It

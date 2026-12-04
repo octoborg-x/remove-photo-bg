@@ -34,7 +34,6 @@ import {
   DEFAULT_SCENE_BACKDROP,
   DEFAULT_SCENE_FORMAT,
   isSceneExportFormat,
-  type SceneExportFormat,
 } from '../scenes/scene-editor';
 import {
   PRESET_KINDS,

@@ -2057,7 +2057,6 @@
                             </section>
 
                             <section id="photoToolPanel" class="photoToolPanel" aria-label="Photo tool" hidden></section>
-                            <section id="photoPresetSection" class="photoPresetSection" aria-label="Photo presets"></section>
                           </div>
                         </aside>
                       </div>
@@ -2339,6 +2338,12 @@
                           </div>
                         </div>
                         <div class="libraryToolbarRight">
+                          <button id="librarySendAutomation" type="button" class="librarySendBtn" aria-label="Send selected to Automation" title="Send selected to Automation" disabled>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
+                            </svg>
+                            <span>To Automation</span>
+                          </button>
                           <button id="libraryExportSelected" type="button" class="libraryIconBtn" aria-label="Export selected as ZIP" disabled title="Export selected as ZIP">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -2579,6 +2584,13 @@
             <path d="m3 17 9 5 9-5" />
           </svg>
           <span>Open in Scene</span>
+        </button>
+        <button id="openInSocial" type="button" class="openInMenuItem" role="menuitem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M8 12h8M12 8v8" />
+          </svg>
+          <span>Open in Social</span>
         </button>
       </div>
 

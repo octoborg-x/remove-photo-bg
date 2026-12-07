@@ -22,10 +22,6 @@ import { SceneAssetCache } from './assets';
 import { composeScene, type SceneImage } from './compositor';
 import { createCanvasSurface, drawScene, type SceneDrawInput } from './scene-render';
 import { SCENE_SIZE_PRESETS, clampAdjustments, resolveOutputSize, sizePresetById } from './placement';
-import {
-  presetStore,
-  type PresetStore,
-} from '../automation/preset-store';
 import type { ScenePresetSettings } from '../automation/preset-types';
 import {
   SCENE_EXPORT_FORMATS,
@@ -78,10 +74,6 @@ export interface ScenePanelOptions {
   };
   /** The current transparent cut-out, or null before the first result. */
   getProduct: () => HTMLCanvasElement | null;
-  /** Shared browser preset store. */
-  store?: PresetStore;
-  /** Called after a Scene preset is saved so Automation stays in sync. */
-  onPresetSaved?: () => void;
   /** The drawer's close button: keep the scene, hide the library. */
   onCloseDrawer?: () => void;
   /** "Remove scene": leave scene mode and show the plain cut-out. */
@@ -104,8 +96,6 @@ export interface ScenePanel {
   getPresetSettings(): ScenePresetSettings;
   /** Apply a saved scene preset payload to the editor. */
   applyPresetSettings(settings: ScenePresetSettings): void;
-  /** Refresh the saved scene presets dropdown. */
-  refreshPresets(selectId?: string): void;
   /**
    * Renders the current scene at an arbitrary size for another export surface
    * (the Social tab). Returns null before the first cut-out or when the scene
@@ -162,21 +152,6 @@ function template(): string {
     <div id="sceneCategories" class="sceneCategories" role="group" aria-label="Filter scenes by category"></div>
     <div class="sceneScroll">
       <div id="sceneGallery" class="sceneGallery" role="group" aria-label="Free scenes"></div>
-
-      <section class="presetBar" aria-label="Scene presets">
-        <div class="presetBarHead">
-          <h5 class="presetBarTitle">Scene presets</h5>
-        </div>
-        <div class="presetBarRow">
-          <select id="scenePresetSelect" aria-label="Saved scene presets"></select>
-          <button id="scenePresetApply" type="button" class="presetBarBtn">Apply</button>
-        </div>
-        <div class="presetBarRow">
-          <input id="scenePresetName" type="text" maxlength="80" placeholder="Save scene setup as..." aria-label="New scene preset name" />
-          <button id="scenePresetSave" type="button" class="presetBarBtn presetBarBtn--primary">Save</button>
-        </div>
-        <p id="scenePresetStatus" class="presetBarStatus" role="status" aria-live="polite"></p>
-      </section>
 
       <div class="scenePremiumHead">
         <h4>Premium collections</h4>
@@ -474,13 +449,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     button.addEventListener('click', () => chooseLook(preset.id));
     looksEl.appendChild(button);
   }
-
-  const presetSelect = must<HTMLSelectElement>('scenePresetSelect');
-  const presetApplyBtn = must<HTMLButtonElement>('scenePresetApply');
-  const presetNameInput = must<HTMLInputElement>('scenePresetName');
-  const presetSaveBtn = must<HTMLButtonElement>('scenePresetSave');
-  const presetStatusEl = must<HTMLElement>('scenePresetStatus');
-  const store = options.store ?? presetStore;
 
   let state = initialSceneState();
   let open = false;
@@ -1390,62 +1358,13 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     updateGallerySelection();
     updateCategoryButtons();
     const sceneName = sceneById(resolvedScene)?.name ?? resolvedScene;
-    presetStatusEl.textContent = customNotice || `Applied "${sceneName}".`;
-    setStatus(customNotice || `${sceneName} preset applied.`);
+    setStatus(customNotice || `${sceneName} applied.`);
   }
-
-  function refreshPresets(selectId?: string): void {
-    const presets = store.list('scene');
-    const prev = selectId ?? presetSelect.value;
-    presetSelect.innerHTML = '';
-    if (presets.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'No saved scene presets';
-      presetSelect.appendChild(opt);
-      presetSelect.disabled = true;
-      presetApplyBtn.disabled = true;
-      return;
-    }
-    presetSelect.disabled = false;
-    presetApplyBtn.disabled = false;
-    for (const preset of presets) {
-      const opt = document.createElement('option');
-      opt.value = preset.id;
-      opt.textContent = preset.name;
-      presetSelect.appendChild(opt);
-    }
-    if (prev && presets.some((p) => p.id === prev)) presetSelect.value = prev;
-  }
-
-  presetApplyBtn.addEventListener('click', () => {
-    const id = presetSelect.value;
-    if (!id) return;
-    const preset = store.get(id);
-    if (!preset || preset.kind !== 'scene') return;
-    applyPresetSettings(preset.settings);
-    presetStatusEl.textContent = `Applied "${preset.name}".`;
-    log(`Scene preset applied: ${preset.name}`);
-  });
-
-  presetSaveBtn.addEventListener('click', () => {
-    const fallbackName = customBackgroundName
-      ? `Custom · ${customBackgroundName.replace(/\.[^.]+$/, '')}`
-      : currentScene().name;
-    const name = presetNameInput.value.trim() || fallbackName;
-    const saved = store.create('scene', name, getPresetSettings());
-    presetNameInput.value = '';
-    refreshPresets(saved.id);
-    presetStatusEl.textContent = `Saved "${saved.name}".`;
-    options.onPresetSaved?.();
-    log(`Scene preset saved: ${saved.name}`);
-  });
 
   updateRootData();
   syncControls();
   updateExportAvailability();
   updateCustomUi();
-  refreshPresets();
 
   return {
     open(): void {
@@ -1457,7 +1376,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       updateCategoryButtons();
       syncEffectsControls();
       updateStageMeta();
-      refreshPresets();
       refreshProduct();
       scheduleRender(true);
     },
@@ -1472,7 +1390,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     refreshProduct,
     getPresetSettings,
     applyPresetSettings,
-    refreshPresets,
     renderFrame,
     dispose(): void {
       disposed = true;

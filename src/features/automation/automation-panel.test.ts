@@ -1,9 +1,11 @@
-// Source-level and store-integration guards for end-to-end Photo, Scene,
-// Social, and Automation presets, plus Studio ergonomics and dark-mode invariants.
+// Source-level and store-integration guards for the Automation preview workspace,
+// Library -> Automation 50-image batch queue, direct Library card actions, removal
+// of inline presets from other tabs, and non-blocking rm-bg processing guards.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AUTOMATION_RELEASE_ENABLED } from './automation-limits';
+import { AUTOMATION_QUEUE_LIMIT } from './automation-queue';
 import { createPresetStore, memoryStorage } from './preset-store';
 import { DEFAULT_BACKGROUND } from '../background-removal/background-color';
 
@@ -16,46 +18,47 @@ const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 const STUDIO_AI_CSS = readFileSync(resolve(ROOT, 'src/studio-ai.css'), 'utf8');
 
-describe('end-to-end presets and Automation panel', () => {
+describe('Automation preview workspace, preselections, and 50-image batch queue', () => {
   it('keeps batch execution gated behind AUTOMATION_RELEASE_ENABLED', () => {
     expect(AUTOMATION_RELEASE_ENABLED).toBe(false);
-    expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[^>]*disabled/);
+    expect(AUTOMATION_QUEUE_LIMIT).toBe(50);
+    expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[\s\S]*?disabled/);
   });
 
-  it('provides filter controls, workflow builder, and inline card actions without window dialogs', () => {
+  it('provides center sample preview, cross-tab preselections, and saved sets without window dialogs', () => {
     for (const id of [
-      'automationNewBtn',
-      'automationBuilderForm',
-      'automationBuildName',
-      'automationBuildPhoto',
-      'automationBuildScene',
-      'automationBuildSocialList',
-      'automationFilters',
-      'automationPresetGrid',
+      'automationWorkspace',
+      'automationPreviewCanvas',
+      'automationSampleSelect',
+      'automationApplyStudioBtn',
+      'automationSavedSelect',
+      'automationSaveSetBtn',
+      'automationLibraryList',
+      'automationAddImagesBtn',
+      'automationAddFolderBtn',
+      'automationQueueList',
     ]) {
       expect(AUTOMATION_PANEL).toContain(`id="${id}"`);
     }
-    for (const action of ['apply', 'rename', 'duplicate', 'delete']) {
-      expect(AUTOMATION_PANEL).toContain(`dataset.presetAction = '${action}'`);
-    }
-    expect(AUTOMATION_PANEL).toContain('automationInlineRename');
+    expect(AUTOMATION_PANEL).toContain('webkitdirectory');
     expect(AUTOMATION_PANEL).not.toMatch(/\bwindow\.(prompt|alert|open)\b/);
   });
 
-  it('wires Photo, Scene, Social, and Automation panels to the shared presetStore', () => {
-    for (const id of ['scenePresetSelect', 'scenePresetApply', 'scenePresetName', 'scenePresetSave']) {
-      expect(SCENE_PANEL).toContain(`id="${id}"`);
+  it('removes inline preset bars from Photo, Scene, and Social tabs in favor of Automation', () => {
+    expect(HTML).not.toContain('id="photoPresetSection"');
+    for (const removedId of [
+      'scenePresetSelect',
+      'scenePresetSave',
+      'socialPresetSelect',
+      'socialPresetSave',
+      'photoPresetSelect',
+      'photoPresetSave',
+    ]) {
+      expect(SCENE_PANEL).not.toContain(removedId);
+      expect(SOCIAL_PANEL).not.toContain(removedId);
+      expect(MAIN).not.toContain(removedId);
     }
-    for (const id of ['socialPresetSelect', 'socialPresetApply', 'socialPresetName', 'socialPresetSave']) {
-      expect(SOCIAL_PANEL).toContain(`id="${id}"`);
-    }
-    for (const id of ['photoPresetSelect', 'photoPresetApply', 'photoPresetName', 'photoPresetSave']) {
-      expect(MAIN).toContain(`id="${id}"`);
-    }
-    expect(HTML).toContain('id="photoPresetSection"');
-    expect(MAIN).toMatch(/store:\s*presetStore/);
-    expect(MAIN).toMatch(/function applyPresetFromAutomation\(/);
-    expect(MAIN).toMatch(/function applyPhotoPresetSettings\(/);
+    expect(MAIN).toMatch(/function applyAutomationBundle\(/);
     expect(SCENE_PANEL).toMatch(/function applyPresetSettings\(/);
     expect(SOCIAL_PANEL).toMatch(/function applyPresetSettings\(/);
   });
@@ -93,22 +96,30 @@ describe('end-to-end presets and Automation panel', () => {
   });
 });
 
-describe('Studio UX, accessibility, and semantic dark mode', () => {
-  it('fixes initial Photo layer eye toggle labels and wires Scene quick-launch', () => {
-    expect(HTML).toMatch(/id="photoLayerBgToggle"[\s\S]*?aria-label="Hide transparent background"/);
-    expect(HTML).toMatch(/id="photoLayerProductToggle"[\s\S]*?aria-label="Hide product"/);
-    expect(HTML).toContain('id="sceneLockedGoPhoto"');
-    expect(MAIN).toMatch(/sceneLockedGoPhotoBtn\?\.addEventListener\('click', \(\) => setStudioTab\('step', true\)\)/);
-    expect(MAIN).toMatch(/if \(bgRow\) bgRow\.dataset\.visible = String\(photoBgVisible\)/);
+describe('Library direct tab buttons and non-blocking rm-bg processing guards', () => {
+  it('adds direct Photo/Scene/Social buttons on Library cards and To Automation transfer', () => {
+    expect(HTML).toContain('id="librarySendAutomation"');
+    expect(HTML).toContain('id="openInSocial"');
+    expect(MAIN).toContain('dataset.libraryOpen');
+    expect(MAIN).toMatch(/openLibraryEntryIn\(/);
+    expect(CSS).toContain('.libraryCardActions');
+    expect(CSS).toContain('.librarySendBtn');
   });
 
-  it('includes semantic Studio dark surface tokens and grouped toolbar dividers', () => {
+  it('disables only add-image controls while rm-bg runs and leaves all Studio tabs unlocked', () => {
+    expect(MAIN).toMatch(/function isRmBgProcessing\(\)/);
+    expect(MAIN).toContain("dropZone.setAttribute('aria-disabled', String(rmBusy))");
+    expect(MAIN).toContain('if (bulkEmptyPickBtn) bulkEmptyPickBtn.disabled = rmBusy');
+    expect(MAIN).toContain('if (newPhotoBtn) newPhotoBtn.disabled = rmBusy');
+  });
+
+  it('includes semantic Studio dark surface tokens and new Automation workspace layout styles', () => {
     expect(HTML).toContain('class="toolbarSep"');
     expect(HTML).toContain('class="heroProofStrip"');
     expect(HTML).toContain('class="automationTeaserSteps"');
     expect(STUDIO_AI_CSS).toContain('--studio-rail:');
     expect(STUDIO_AI_CSS).toContain('--studio-surface-raised:');
-    expect(CSS).toContain('.presetBar');
-    expect(CSS).toContain('.automationBuilder');
+    expect(CSS).toContain('.automationWorkspace');
+    expect(CSS).toContain('.automationSidebar');
   });
 });

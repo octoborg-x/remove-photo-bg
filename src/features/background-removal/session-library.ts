@@ -19,8 +19,8 @@ export interface SessionEntry {
   createdAt: number;
 }
 
-/** Newest-first cap; older entries are evicted (their URLs the caller revokes). */
-export const SESSION_LIMIT = 12;
+/** Newest-first cap matching the 50-image batch capacity; older entries are evicted. */
+export const SESSION_LIMIT = 50;
 
 export interface SessionState {
   entries: SessionEntry[];

@@ -116,11 +116,10 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
   }
 }
 
-export function tabEnabled(state: StudioViewState, tab: StudioTab): boolean {
-  if (tab !== 'bulk') return true;
-  // The bulk queue can be prepared while idle; a run in flight owns the engine,
-  // so switching away then would only hide the progress the user needs.
-  return !state.running || state.tab === 'bulk';
+export function tabEnabled(_state: StudioViewState, _tab: StudioTab): boolean {
+  // All Studio tabs stay navigable and unmasked while background removal runs;
+  // only add-image controls disable while an inference job or queue is active.
+  return true;
 }
 
 /** True when the tab is a navigable preview of an unfinished feature. */

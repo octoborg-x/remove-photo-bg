@@ -190,7 +190,11 @@ import type {
   ModelManifestEntry,
   WorkerProgressMessage,
 } from './features/background-removal/types';
-import { createAutomationPanel } from './features/automation/automation-panel';
+import {
+  createAutomationPanel,
+  type AutomationPreselectionBundle,
+} from './features/automation/automation-panel';
+import { AUTOMATION_QUEUE_LIMIT } from './features/automation/automation-queue';
 import { presetStore } from './features/automation/preset-store';
 import type { PhotoPresetSettings, Preset } from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
@@ -292,6 +296,7 @@ const libraryStatLeftEl = document.getElementById('libraryStatLeft');
 const libraryStatTotalEl = document.getElementById('libraryStatTotal');
 const libraryFilterInput = document.getElementById('libraryFilter') as HTMLInputElement | null;
 const librarySelectAllEl = document.getElementById('librarySelectAll') as HTMLInputElement | null;
+const librarySendAutomationBtn = document.getElementById('librarySendAutomation') as HTMLButtonElement | null;
 const libraryExportSelectedBtn = document.getElementById('libraryExportSelected') as HTMLButtonElement | null;
 // Manual process/re-process play buttons and the shared Library/Bulk "open in"
 // menu. The Photo tab never starts inference by itself when a photo came from
@@ -301,6 +306,7 @@ const processBtn = document.getElementById('processBtn') as HTMLButtonElement | 
 const openInMenuEl = document.getElementById('openInMenu');
 const openInPhotoBtn = document.getElementById('openInPhoto') as HTMLButtonElement | null;
 const openInSceneBtn = document.getElementById('openInScene') as HTMLButtonElement | null;
+const openInSocialBtn = document.getElementById('openInSocial') as HTMLButtonElement | null;
 let openInContext: { kind: 'library' | 'bulk'; id: number } | null = null;
 
 // Smart Scenes owns the Scene tab: the preview canvas paints the stage, the
@@ -345,8 +351,6 @@ const scenePanel = createScenePanel({
   stage: sceneStageEl,
   menus: sceneMenuEls,
   getProduct: () => lastResultCanvas,
-  store: presetStore,
-  onPresetSaved: () => automationPanel.refresh(),
   onCloseDrawer: () => setSceneDrawerOpen(false),
   onExit: () => setSceneMode(false),
   log: (message) => log(message),
@@ -367,25 +371,33 @@ const socialPanel = createSocialPanel({
       ? (document.getElementById('sceneCanvas') as HTMLCanvasElement | null)
       : null,
   renderScene: (width, height) => scenePanel.renderFrame(width, height),
-  store: presetStore,
-  onPresetSaved: () => automationPanel.refresh(),
   onGoToPhoto: () => setStudioTab('step', true),
   promptFilename: (defaultName) => promptFilename({ defaultName }),
   log: (message) => log(message),
 });
 
-// Automation is the preset-library tab: it reads and manages the saved preset
-// library and applies workflows back into Photo/Scene/Social, without running inference.
+// Automation workspace: live sample preview + Photo/Scene/Social preselections
+// sidebar + 50-image batch queue from Library and local disk/folders.
 const automationPanel = createAutomationPanel({
   root: document.getElementById('automationPanel')!,
   store: presetStore,
+  getProduct: () => lastResultCanvas,
+  getLibraryItems: () =>
+    session.entries.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      width: entry.width,
+      height: entry.height,
+      previewUrl: entry.resultUrl ?? entry.originalUrl,
+      hasCutout: Boolean(entry.resultUrl),
+      blob: libraryResultBlobs.get(entry.id) ?? libraryBlobs.get(entry.id),
+    })),
+  getPhotoSettings: () => getPhotoPresetSettings(),
+  getSceneSettings: () => scenePanel.getPresetSettings(),
+  getSocialSettings: () => socialPanel.getPresetSettings(),
+  onApplyPreselections: (bundle) => applyAutomationBundle(bundle),
   onApplyPreset: (preset) => applyPresetFromAutomation(preset),
-  onNavigateTab: (tab) => setStudioTab(tab, true),
-  onPresetChange: () => {
-    refreshPhotoPresets();
-    scenePanel.refreshPresets();
-    socialPanel.refreshPresets();
-  },
+  log: (message) => log(message),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
@@ -434,7 +446,6 @@ const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImag
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
-const photoPresetSectionEl = document.getElementById('photoPresetSection') as HTMLElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -601,6 +612,10 @@ limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
 // ——— Studio layer + editor tabs ———
 // The studio opens as a full-page layer (its own top bar + workspace) launched
 // from the header. The editor has one Photo tab, plus the Bulk queue.
+function isRmBgProcessing(): boolean {
+  return studioView.running || bulkBatchRunning;
+}
+
 function renderStudioView(): void {
   for (const tab of STUDIO_TABS) {
     const selected = studioView.tab === tab;
@@ -614,6 +629,18 @@ function renderStudioView(): void {
     tabPanels[tab].setAttribute('aria-disabled', String(locked));
   }
   const phase = stepPhase(studioView);
+  const rmBusy = isRmBgProcessing();
+  // Keep every Studio tab interactive while background removal runs, and
+  // disable only add-image controls until the current rm-bg run/queue finishes.
+  if (newPhotoBtn) newPhotoBtn.disabled = rmBusy;
+  dropZone.setAttribute('aria-disabled', String(rmBusy));
+  dropZone.dataset.disabled = String(rmBusy);
+  inputPreviewEl.setAttribute('aria-disabled', String(rmBusy));
+  inputPreviewEl.dataset.disabled = String(rmBusy);
+  const bulkCap = bulkCapacity(bulkState);
+  if (bulkPickBtn) bulkPickBtn.disabled = rmBusy || bulkCap === 0;
+  if (bulkEmptyPickBtn) bulkEmptyPickBtn.disabled = rmBusy || bulkCap === 0;
+
   // Library saving and storage details live in the Library tab's kebab menu,
   // which shares the tab row and only shows while that tab is open.
   if (libraryMenuWrapEl) {
@@ -631,7 +658,10 @@ function renderStudioView(): void {
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
-  if (inputProcessBtn) inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
+  if (inputProcessBtn) {
+    inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
+    inputProcessBtn.disabled = rmBusy;
+  }
   if (processBtn) processBtn.hidden = !(phase === 'result' && studioView.hasResult && !studioView.running);
   if (studioView.percent === null) {
     procPctEl.textContent = '—';
@@ -1000,12 +1030,16 @@ function applyStudioView(): void {
 }
 
 function studioSelectImage(): void {
+  const preserveTab = bulkBatchRunning && !bulkTabPinned ? studioView.tab : null;
   studioView = reduceStudio(studioView, { type: 'select-image' });
+  if (preserveTab) studioView = { ...studioView, tab: preserveTab };
   applyStudioView();
 }
 
 function studioRunStart(): void {
+  const preserveTab = bulkBatchRunning && !bulkTabPinned ? studioView.tab : null;
   studioView = reduceStudio(studioView, { type: 'run-start' });
+  if (preserveTab) studioView = { ...studioView, tab: preserveTab };
   applyStudioView();
 }
 
@@ -1025,7 +1059,9 @@ function studioResult(): void {
 }
 
 function studioError(): void {
+  const preserveTab = bulkBatchRunning && !bulkTabPinned ? studioView.tab : null;
   studioView = reduceStudio(studioView, { type: 'error' });
+  if (preserveTab) studioView = { ...studioView, tab: preserveTab };
   applyStudioView();
 }
 
@@ -3312,6 +3348,7 @@ function applySession(ev: Parameters<typeof reduceSession>[1]): void {
     currentRunStoredEntryId = null;
   }
   renderLibrary();
+  if (studioView.tab === 'automation') automationPanel.refresh();
 }
 
 function libraryUsageItems(): { bytes: number; type: string }[] {
@@ -3356,12 +3393,26 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
     libraryExportSelectedBtn.title = label;
   }
   const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
+  if (librarySendAutomationBtn) {
+    librarySendAutomationBtn.disabled = checkedCount === 0;
+    const countLabel = checkedCount > 0 ? `To Automation (${Math.min(checkedCount, AUTOMATION_QUEUE_LIMIT)})` : 'To Automation';
+    librarySendAutomationBtn.setAttribute('aria-label', countLabel);
+    librarySendAutomationBtn.title = `Send selected images (up to ${AUTOMATION_QUEUE_LIMIT}) to Automation`;
+    const span = librarySendAutomationBtn.querySelector('span');
+    if (span) span.textContent = countLabel;
+  }
   if (libraryClearBtn) {
     libraryClearBtn.disabled = checkedCount === 0;
     const label = checkedCount > 0 ? `Delete ${checkedCount} selected` : 'Delete selected';
     libraryClearBtn.setAttribute('aria-label', label);
     libraryClearBtn.title = label;
   }
+}
+
+async function openLibraryEntryIn(id: number, target: 'step' | 'scene' | 'social'): Promise<void> {
+  await reopenEntry(id);
+  if (target === 'scene' && lastResultCanvas) setStudioTab('scene', true);
+  else if (target === 'social' && lastResultCanvas) setStudioTab('social', true);
 }
 
 function renderLibrary(): void {
@@ -3381,6 +3432,7 @@ function renderLibrary(): void {
   }
   for (const entry of visible) {
     const checked = libraryChecked.has(entry.id);
+    const hasCutout = Boolean(entry.resultUrl);
     const card = document.createElement('div');
     card.className = 'libraryCard';
     card.dataset.active = String(entry.id === session.activeId);
@@ -3393,7 +3445,7 @@ function renderLibrary(): void {
     check.type = 'checkbox';
     check.className = 'libraryCheck';
     check.checked = checked;
-    check.setAttribute('aria-label', `Select ${entry.name} for export`);
+    check.setAttribute('aria-label', `Select ${entry.name}`);
     check.addEventListener('click', (e) => e.stopPropagation());
     check.addEventListener('change', () => {
       if (check.checked) libraryChecked.add(entry.id);
@@ -3409,13 +3461,6 @@ function renderLibrary(): void {
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'cardThumbWrap';
     thumbWrap.appendChild(thumb);
-    thumbWrap.appendChild(
-      createCardEditButton(
-        { kind: 'library', id: entry.id },
-        Boolean(entry.resultUrl),
-        entry.name,
-      ),
-    );
     card.appendChild(thumbWrap);
 
     const meta = document.createElement('div');
@@ -3430,14 +3475,46 @@ function renderLibrary(): void {
     meta.appendChild(dims);
     card.appendChild(meta);
 
-    // A completed cut-out is a re-openable, downloadable version. Mark it so
-    // several versions of the same photo are distinguishable.
-    if (entry.resultUrl) {
+    if (hasCutout) {
       const badge = document.createElement('span');
       badge.className = 'libraryBadge';
       badge.textContent = 'Cut-out';
       card.appendChild(badge);
     }
+
+    const actions = document.createElement('div');
+    actions.className = 'libraryCardActions';
+    actions.setAttribute('role', 'group');
+    actions.setAttribute('aria-label', `Open ${entry.name} in tab`);
+
+    const makeOpenBtn = (
+      label: string,
+      target: 'step' | 'scene' | 'social',
+      disabled: boolean,
+    ): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'libraryCardAction';
+      btn.dataset.libraryOpen = target === 'step' ? 'photo' : target;
+      btn.textContent = label;
+      btn.disabled = disabled;
+      btn.title = disabled
+        ? `Process ${entry.name} first to open in ${label}`
+        : `Open ${entry.name} in ${label}`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void openLibraryEntryIn(entry.id, target);
+      });
+      btn.addEventListener('keydown', (e) => e.stopPropagation());
+      return btn;
+    };
+
+    actions.append(
+      makeOpenBtn('Photo', 'step', false),
+      makeOpenBtn('Scene', 'scene', !hasCutout),
+      makeOpenBtn('Social', 'social', !hasCutout),
+    );
+    card.appendChild(actions);
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -3450,7 +3527,7 @@ function renderLibrary(): void {
     });
     card.appendChild(remove);
 
-    const open = (): void => void reopenEntry(entry.id);
+    const open = (): void => void openLibraryEntryIn(entry.id, 'step');
     card.addEventListener('click', open);
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -4011,6 +4088,29 @@ librarySelectAllEl?.addEventListener('change', () => {
   renderLibrary();
 });
 libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLibrary());
+librarySendAutomationBtn?.addEventListener('click', () => {
+  const chosen = session.entries
+    .filter((entry) => libraryChecked.has(entry.id))
+    .slice(0, AUTOMATION_QUEUE_LIMIT)
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      width: entry.width,
+      height: entry.height,
+      previewUrl: entry.resultUrl ?? entry.originalUrl,
+      hasCutout: Boolean(entry.resultUrl),
+      blob: libraryResultBlobs.get(entry.id) ?? libraryBlobs.get(entry.id),
+    }));
+  if (!chosen.length) {
+    showToast('Select at least one image in Library first.', { kind: 'warn' });
+    return;
+  }
+  const res = automationPanel.addLibraryItems(chosen);
+  setStudioTab('automation', true);
+  if (res.added > 0) {
+    showToast(`Added ${res.added} image(s) to Automation.`, { kind: 'success' });
+  }
+});
 applyLibrarySaveUi();
 renderLibrary();
 
@@ -5261,60 +5361,40 @@ function bindMaskControl(input: HTMLInputElement, valueEl: Element, kind: 'thres
 bindMaskControl(maskThresholdInput, maskThresholdValue, 'threshold');
 bindMaskControl(maskFeatherInput, maskFeatherValue, 'feather');
 
-// ——— Photo & Automation Presets ———
-let photoPresetSelectEl: HTMLSelectElement | null = null;
-let photoPresetApplyBtn: HTMLButtonElement | null = null;
-let photoPresetNameInput: HTMLInputElement | null = null;
-let photoPresetStatusEl: HTMLElement | null = null;
+// ——— Photo & Automation Preselections ———
+function getPhotoPresetSettings(): PhotoPresetSettings {
+  return {
+    mask: { ...maskAdjust },
+    background: { ...background },
+    format: exportFormat,
+  };
+}
 
 function applyPhotoPresetSettings(settings: PhotoPresetSettings): void {
   setMaskAdjust({ ...settings.mask });
   setBackground({ ...settings.background });
   chooseExportFormat(settings.format);
-  if (photoPresetStatusEl) {
-    const stale = resultSettingsKey !== null && studioView.hasResult && engineSettingsKey() !== resultSettingsKey;
-    photoPresetStatusEl.textContent = stale
-      ? 'Applied — click Re-process in Engine Controls to refresh mask edges.'
-      : 'Photo preset applied.';
-  }
 }
 
-function refreshPhotoPresets(selectId?: string): void {
-  if (!photoPresetSelectEl || !photoPresetApplyBtn) return;
-  const presets = presetStore.list('photo');
-  const prev = selectId ?? photoPresetSelectEl.value;
-  photoPresetSelectEl.innerHTML = '';
-  if (presets.length === 0) {
-    const opt = document.createElement('option');
-    opt.value = '';
-    opt.textContent = 'No saved photo presets';
-    photoPresetSelectEl.appendChild(opt);
-    photoPresetSelectEl.disabled = true;
-    photoPresetApplyBtn.disabled = true;
-    return;
+function applyAutomationBundle(bundle: AutomationPreselectionBundle): void {
+  applyPhotoPresetSettings(bundle.photo);
+  if (bundle.sceneEnabled) {
+    scenePanel.applyPresetSettings(bundle.scene);
   }
-  photoPresetSelectEl.disabled = false;
-  photoPresetApplyBtn.disabled = false;
-  for (const preset of presets) {
-    const opt = document.createElement('option');
-    opt.value = preset.id;
-    opt.textContent = preset.name;
-    photoPresetSelectEl.appendChild(opt);
-  }
-  if (prev && presets.some((p) => p.id === prev)) photoPresetSelectEl.value = prev;
+  socialPanel.applyPresetSettings(bundle.social);
+  showToast('Applied Photo, Scene, and Social preselections.', { kind: 'success' });
+  log('Automation: applied preselections to Photo, Scene, and Social tabs.');
 }
 
 function applyPresetFromAutomation(preset: Preset): void {
   if (preset.kind === 'photo') {
     applyPhotoPresetSettings(preset.settings);
-    refreshPhotoPresets(preset.id);
     setStudioTab('step', true);
     showToast(preset.name, { kind: 'info', title: 'Photo preset applied' });
     return;
   }
   if (preset.kind === 'scene') {
     scenePanel.applyPresetSettings(preset.settings);
-    scenePanel.refreshPresets(preset.id);
     setStudioTab(studioView.hasResult ? 'scene' : 'step', true);
     showToast(
       studioView.hasResult ? preset.name : `${preset.name} loaded (process a photo to preview in Scene)`,
@@ -5324,27 +5404,18 @@ function applyPresetFromAutomation(preset: Preset): void {
   }
   if (preset.kind === 'social') {
     socialPanel.applyPresetSettings(preset.settings);
-    socialPanel.refreshPresets(preset.id);
     setStudioTab('social', true);
     showToast(preset.name, { kind: 'info', title: 'Social preset applied' });
     return;
   }
-  // Composite Automation preset: apply Photo + optional Scene + first valid Social preset.
   const photoPreset = presetStore.get(preset.settings.photoPresetId);
-  if (photoPreset?.kind === 'photo') {
-    applyPhotoPresetSettings(photoPreset.settings);
-    refreshPhotoPresets(photoPreset.id);
-  }
+  if (photoPreset?.kind === 'photo') applyPhotoPresetSettings(photoPreset.settings);
   const scenePreset = preset.settings.scenePresetId ? presetStore.get(preset.settings.scenePresetId) : undefined;
-  if (scenePreset?.kind === 'scene') {
-    scenePanel.applyPresetSettings(scenePreset.settings);
-    scenePanel.refreshPresets(scenePreset.id);
-  }
+  if (scenePreset?.kind === 'scene') scenePanel.applyPresetSettings(scenePreset.settings);
   for (const socialId of preset.settings.socialPresetIds) {
     const socialPreset = presetStore.get(socialId);
     if (socialPreset?.kind === 'social') {
       socialPanel.applyPresetSettings(socialPreset.settings);
-      socialPanel.refreshPresets(socialPreset.id);
       break;
     }
   }
@@ -5357,55 +5428,6 @@ function applyPresetFromAutomation(preset: Preset): void {
         : 'step';
   setStudioTab(targetTab, true);
   showToast(preset.name, { kind: 'success', title: 'Automation workflow applied' });
-}
-
-if (photoPresetSectionEl) {
-  photoPresetSectionEl.innerHTML = `
-    <h5 class="photoSectionTitle">Presets</h5>
-    <div class="presetBar">
-      <div class="presetBarRow">
-        <select id="photoPresetSelect" aria-label="Saved photo presets"></select>
-        <button id="photoPresetApply" type="button" class="presetBarBtn">Apply</button>
-      </div>
-      <div class="presetBarRow">
-        <input id="photoPresetName" type="text" maxlength="80" placeholder="Save photo setup as..." aria-label="New photo preset name" />
-        <button id="photoPresetSave" type="button" class="presetBarBtn presetBarBtn--primary">Save</button>
-      </div>
-      <p id="photoPresetStatus" class="presetBarStatus" role="status" aria-live="polite"></p>
-    </div>
-  `;
-  photoPresetSelectEl = document.getElementById('photoPresetSelect') as HTMLSelectElement | null;
-  photoPresetApplyBtn = document.getElementById('photoPresetApply') as HTMLButtonElement | null;
-  photoPresetNameInput = document.getElementById('photoPresetName') as HTMLInputElement | null;
-  photoPresetStatusEl = document.getElementById('photoPresetStatus');
-  const photoPresetSaveBtn = document.getElementById('photoPresetSave') as HTMLButtonElement | null;
-
-  photoPresetApplyBtn?.addEventListener('click', () => {
-    const id = photoPresetSelectEl?.value;
-    if (!id) return;
-    const preset = presetStore.get(id);
-    if (!preset || preset.kind !== 'photo') return;
-    applyPhotoPresetSettings(preset.settings);
-    if (photoPresetStatusEl) photoPresetStatusEl.textContent = `Applied "${preset.name}".`;
-    log(`Photo preset applied: ${preset.name}`);
-  });
-
-  photoPresetSaveBtn?.addEventListener('click', () => {
-    const fallbackName = `${describeChoice(background)} · ${exportFormatInfo(exportFormat).label}`;
-    const name = photoPresetNameInput?.value.trim() || fallbackName;
-    const saved = presetStore.create('photo', name, {
-      mask: { ...maskAdjust },
-      background: { ...background },
-      format: exportFormat,
-    });
-    if (photoPresetNameInput) photoPresetNameInput.value = '';
-    refreshPhotoPresets(saved.id);
-    if (photoPresetStatusEl) photoPresetStatusEl.textContent = `Saved "${saved.name}".`;
-    automationPanel.refresh();
-    log(`Photo preset saved: ${saved.name}`);
-  });
-
-  refreshPhotoPresets();
 }
 
 // ——— Step editor: engine settings sidebar ———
@@ -5707,6 +5729,7 @@ function showOpenInMenu(
   if (!openInMenuEl) return;
   openInContext = context;
   if (openInSceneBtn) openInSceneBtn.disabled = !sceneAvailable;
+  if (openInSocialBtn) openInSocialBtn.disabled = !sceneAvailable;
   openInMenuEl.hidden = false;
   const rect = anchor.getBoundingClientRect();
   const width = openInMenuEl.offsetWidth;
@@ -5720,7 +5743,7 @@ function showOpenInMenu(
   openInMenuEl.style.top = `${top}px`;
 }
 
-async function openImageIn(target: 'photo' | 'scene'): Promise<void> {
+async function openImageIn(target: 'photo' | 'scene' | 'social'): Promise<void> {
   const context = openInContext;
   hideOpenInMenu();
   if (!context) return;
@@ -5730,6 +5753,7 @@ async function openImageIn(target: 'photo' | 'scene'): Promise<void> {
     await openBulkItemInStep(context.id);
   }
   if (target === 'scene' && lastResultCanvas) setStudioTab('scene', true);
+  else if (target === 'social' && lastResultCanvas) setStudioTab('social', true);
 }
 
 function createCardEditButton(
@@ -5741,8 +5765,8 @@ function createCardEditButton(
   button.type = 'button';
   button.className = 'cardEditBtn';
   button.dataset.editAction = '';
-  button.setAttribute('aria-label', `Open ${name} in Photo or Scene`);
-  button.title = 'Open in Photo or Scene';
+  button.setAttribute('aria-label', `Open ${name} in Photo, Scene, or Social`);
+  button.title = 'Open in Photo, Scene, or Social';
   button.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -5761,12 +5785,21 @@ function renderBulk(): void {
   bulkGridEl.innerHTML = '';
   if (bulkEmptyEl) bulkEmptyEl.hidden = bulkState.items.length > 0;
   const capacity = bulkCapacity(bulkState);
+  const rmBusy = isRmBgProcessing();
+  const label = rmBusy
+    ? 'Background removal in progress — wait before adding images'
+    : capacity === 0
+      ? `Maximum ${BULK_LIMIT} active images`
+      : 'Add images';
   if (bulkPickBtn) {
-    bulkPickBtn.disabled = bulkBatchRunning || capacity === 0;
-    const label =
-      capacity === 0 ? `Maximum ${BULK_LIMIT} active images` : 'Add images';
+    bulkPickBtn.disabled = rmBusy || capacity === 0;
     bulkPickBtn.setAttribute('aria-label', label);
     bulkPickBtn.title = label;
+  }
+  if (bulkEmptyPickBtn) {
+    bulkEmptyPickBtn.disabled = rmBusy || capacity === 0;
+    bulkEmptyPickBtn.setAttribute('aria-label', label);
+    bulkEmptyPickBtn.title = label;
   }
 
   for (const item of bulkState.items) {
@@ -5887,6 +5920,12 @@ function applyBulkBackground(choice: BackgroundChoice | null): void {
 }
 
 function pickBulkFiles(): void {
+  if (isRmBgProcessing()) {
+    showToast('Wait for the current background removal queue to finish before adding images.', {
+      kind: 'warn',
+    });
+    return;
+  }
   if (bulkCapacity(bulkState) === 0) {
     showToast(
       `Bulk handles up to ${BULK_LIMIT} active images. Wait for the batch to finish or remove one.`,
@@ -6419,6 +6458,7 @@ processBtn?.addEventListener('click', () => startProcessing());
 
 openInPhotoBtn?.addEventListener('click', () => void openImageIn('photo'));
 openInSceneBtn?.addEventListener('click', () => void openImageIn('scene'));
+openInSocialBtn?.addEventListener('click', () => void openImageIn('social'));
 document.addEventListener('pointerdown', (event) => {
   if (!openInMenuEl || openInMenuEl.hidden) return;
   const target = event.target as Element | null;
@@ -6574,6 +6614,12 @@ function finishedRun(): void {
 let photoFileInput: HTMLInputElement | null = null;
 
 function chooseFile(): void {
+  if (isRmBgProcessing()) {
+    showToast('Background removal is running — wait before adding another photo.', {
+      kind: 'warn',
+    });
+    return;
+  }
   if (!photoFileInput) {
     const input = document.createElement('input');
     input.id = 'photoFileInput';
@@ -6611,6 +6657,7 @@ inputPreviewEl.addEventListener('keydown', (e) => {
   }
 });
 dropZone.addEventListener('dragover', (e) => {
+  if (isRmBgProcessing()) return;
   e.preventDefault();
   dropZone.classList.add('dragover');
 });
@@ -6618,6 +6665,12 @@ dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover
 dropZone.addEventListener('drop', async (e) => {
   e.preventDefault();
   dropZone.classList.remove('dragover');
+  if (isRmBgProcessing()) {
+    showToast('Background removal is running — wait before dropping another photo.', {
+      kind: 'warn',
+    });
+    return;
+  }
   const f = e.dataTransfer?.files?.[0];
   if (f) await loadImageFromFile(f);
 });

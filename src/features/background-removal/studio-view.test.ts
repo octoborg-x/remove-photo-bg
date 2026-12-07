@@ -87,11 +87,12 @@ describe('reduceStudio step transitions', () => {
     expect(s.running).toBe(false);
   });
 
-  it('the bulk tab is available while idle, but not while a run owns the engine', () => {
+  it('keeps all tabs enabled while background removal is running', () => {
     expect(tabEnabled(initialStudioView(), 'bulk')).toBe(true);
     const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
-    expect(tabEnabled(running, 'bulk')).toBe(false);
-    // A bulk batch forces the tab to bulk, where it stays enabled.
+    for (const tab of STUDIO_TABS) {
+      expect(tabEnabled(running, tab)).toBe(true);
+    }
     const onBulk = { ...running, tab: 'bulk' as const };
     expect(tabEnabled(onBulk, 'bulk')).toBe(true);
   });

@@ -31,23 +31,49 @@ export class WebGpuInferenceProvider implements InferenceProvider {
   private modelId: string | null = null;
   private inputSize: number = 512;
   private ort: OrtModule | null = null;
+  private initialized = false;
+  private initializationPromise: Promise<void> | null = null;
   
   constructor(private webgpuWasmUrl: string, private modelUrl: string) {}
   
   async initialize(model: Model): Promise<void> {
-    this.modelId = model.id;
-    this.inputSize = model.inputSize;
+    if (this.initialized) return;
     
-    this.ort = await import('onnxruntime-web') as unknown as OrtModule;
+    if (this.initializationPromise) {
+      await this.initializationPromise;
+      return;
+    }
     
-    // Configure WebGPU backend
-    this.ort.env.wasm.wasmPaths = this.webgpuWasmUrl;
-    this.ort.env.wasm.numThreads = 1;
+    this.initializationPromise = (async () => {
+      try {
+        this.modelId = model.id;
+        this.inputSize = model.inputSize;
+        
+        this.ort = await import('onnxruntime-web') as unknown as OrtModule;
+        
+        // Configure WebGPU backend
+        this.ort.env.wasm.wasmPaths = this.webgpuWasmUrl;
+        this.ort.env.wasm.numThreads = 1;
+        
+        // On battery-saver laptops the default adapter is often the integrated GPU,
+        // which cannot fit this model's intermediate tensors. Ask for the discrete GPU.
+        if (this.ort.env.webgpu) {
+          this.ort.env.webgpu.powerPreference = 'high-performance';
+        }
+        
+        this.session = await this.ort.InferenceSession.create(this.modelUrl, {
+          executionProviders: ['webgpu'],
+          graphOptimizationLevel: 'all',
+        });
+        
+        this.initialized = true;
+      } catch (e) {
+        this.initialized = false;
+        throw e;
+      }
+    })();
     
-    this.session = await this.ort.InferenceSession.create(this.modelUrl, {
-      executionProviders: ['webgpu'],
-      graphOptimizationLevel: 'all',
-    });
+    await this.initializationPromise;
   }
   
   supports(_model: ModelDefinition, capabilities: RuntimeCapabilities): boolean {
@@ -55,7 +81,7 @@ export class WebGpuInferenceProvider implements InferenceProvider {
   }
   
   async run(input: InferenceRequest): Promise<InferenceResult> {
-    if (!this.session || !this.ort) {
+    if (!this.session || !this.ort || !this.initialized) {
       throw new Error('WebGPU provider not initialized');
     }
     
@@ -153,5 +179,7 @@ export class WebGpuInferenceProvider implements InferenceProvider {
       await this.session.release();
       this.session = null;
     }
+    this.initialized = false;
+    this.initializationPromise = null;
   }
 }

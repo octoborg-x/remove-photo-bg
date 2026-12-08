@@ -27,25 +27,50 @@ export class WasmInferenceProvider implements InferenceProvider {
   private modelId: string | null = null;
   private inputSize: number = 512;
   private ort: OrtModule | null = null;
+  private initialized = false;
+  private initializationPromise: Promise<void> | null = null;
   
   constructor(private wasmUrl: string, private modelUrl: string) {}
   
   async initialize(model: Model): Promise<void> {
-    this.modelId = model.id;
-    this.inputSize = model.inputSize;
+    if (this.initialized) return;
     
-    // Dynamic import of onnxruntime-web to avoid blocking main thread
-    this.ort = await import('onnxruntime-web') as unknown as OrtModule;
+    if (this.initializationPromise) {
+      await this.initializationPromise;
+      return;
+    }
     
-    // Configure WASM backend
-    this.ort.env.wasm.wasmPaths = this.wasmUrl;
-    this.ort.env.wasm.numThreads = 1; // Single-threaded for compatibility
+    this.initializationPromise = (async () => {
+      try {
+        this.modelId = model.id;
+        this.inputSize = model.inputSize;
+        
+        // Dynamic import of onnxruntime-web to avoid blocking main thread
+        this.ort = await import('onnxruntime-web') as unknown as OrtModule;
+        
+        // Configure WASM backend
+        this.ort.env.wasm.wasmPaths = this.wasmUrl;
+        // Use all available cores for the threaded WASM build when SharedArrayBuffer is available
+        if (typeof SharedArrayBuffer !== 'undefined' && typeof navigator !== 'undefined' && navigator.hardwareConcurrency) {
+          this.ort.env.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency);
+        } else {
+          this.ort.env.wasm.numThreads = 1;
+        }
+        
+        // Create session
+        this.session = await this.ort.InferenceSession.create(this.modelUrl, {
+          executionProviders: ['wasm'],
+          graphOptimizationLevel: 'all',
+        });
+        
+        this.initialized = true;
+      } catch (e) {
+        this.initialized = false;
+        throw e;
+      }
+    })();
     
-    // Create session
-    this.session = await this.ort.InferenceSession.create(this.modelUrl, {
-      executionProviders: ['wasm'],
-      graphOptimizationLevel: 'all',
-    });
+    await this.initializationPromise;
   }
   
   supports(_model: ModelDefinition, _capabilities: RuntimeCapabilities): boolean {
@@ -54,7 +79,7 @@ export class WasmInferenceProvider implements InferenceProvider {
   }
   
   async run(input: InferenceRequest): Promise<InferenceResult> {
-    if (!this.session || !this.ort) {
+    if (!this.session || !this.ort || !this.initialized) {
       throw new Error('WASM provider not initialized');
     }
     
@@ -161,5 +186,7 @@ export class WasmInferenceProvider implements InferenceProvider {
       await this.session.release();
       this.session = null;
     }
+    this.initialized = false;
+    this.initializationPromise = null;
   }
 }

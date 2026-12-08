@@ -8,8 +8,8 @@ describe('command-palette pure logic', () => {
   });
 
   it('filters by multi-word case-insensitive terms across label, description, and keywords', () => {
-    const bulk = filterCommands(COMMAND_ITEMS, 'zip bulk');
-    expect(bulk.map((item) => item.id)).toEqual(['studio-bulk']);
+    const library = filterCommands(COMMAND_ITEMS, 'library five');
+    expect(library.map((item) => item.id)).toEqual(['studio-library']);
 
     const dog = filterCommands(COMMAND_ITEMS, 'FUR dog');
     expect(dog.map((item) => item.id)).toEqual(['sample-dog']);
@@ -18,9 +18,9 @@ describe('command-palette pure logic', () => {
     expect(light.map((item) => item.id)).toEqual(['theme-light']);
   });
 
-  it('no longer offers the removed Library workspace', () => {
-    expect(COMMAND_ITEMS.some((item) => item.id === 'studio-library')).toBe(false);
-    expect(COMMAND_ITEMS.some((item) => item.action.type === 'open-studio' && item.action.tab === 'bulk')).toBe(true);
+  it('offers the Session Library and Automation workspaces without Bulk', () => {
+    expect(COMMAND_ITEMS.some((item) => item.id === 'studio-library')).toBe(true);
+    expect(COMMAND_ITEMS.some((item) => item.id === 'studio-bulk')).toBe(false);
   });
 
   it('returns empty array when no command matches', () => {

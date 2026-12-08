@@ -96,24 +96,31 @@ describe('Automation preview workspace, preselections, and 50-image batch queue'
   });
 });
 
-describe('Library direct tab buttons and non-blocking rm-bg processing guards', () => {
-  it('adds direct Photo/Scene/Social buttons on Library cards and To Automation transfer', () => {
+describe('Library edit-to-Photo action and non-blocking rm-bg processing guards', () => {
+  it('provides Library 5-image intake with multi-plus add, edit pencil button, and To Automation transfer', () => {
     expect(HTML).toContain('id="librarySendAutomation"');
-    expect(HTML).toContain('id="openInSocial"');
-    expect(MAIN).toContain('dataset.libraryOpen');
-    expect(MAIN).toMatch(/openLibraryEntryIn\(/);
-    expect(CSS).toContain('.libraryCardActions');
+    expect(HTML).toContain('id="libraryAddImages"');
+    expect(HTML).toContain('id="libraryEmptyPick"');
+    expect(HTML).not.toContain('id="tabBulk"');
+    expect(HTML).not.toContain('id="tabScene"');
+    expect(HTML).not.toContain('id="tabSocial"');
+    expect(HTML).not.toContain('id="openInMenu"');
+    expect(MAIN).toMatch(/editBtn\.className = 'cardEditBtn'/);
+    expect(MAIN).toMatch(/async function addLibraryFiles\(/);
+    expect(CSS).toContain('.cardEditBtn');
     expect(CSS).toContain('.librarySendBtn');
+    expect(CSS).toContain('.libraryCountBadge');
   });
 
   it('disables only add-image controls while rm-bg runs and leaves all Studio tabs unlocked', () => {
     expect(MAIN).toMatch(/function isRmBgProcessing\(\)/);
     expect(MAIN).toContain("dropZone.setAttribute('aria-disabled', String(rmBusy))");
-    expect(MAIN).toContain('if (bulkEmptyPickBtn) bulkEmptyPickBtn.disabled = rmBusy');
+    expect(MAIN).toContain('if (libraryAddImagesBtn) {');
+    expect(MAIN).toContain('if (libraryEmptyPickBtn) {');
     expect(MAIN).toContain('if (newPhotoBtn) newPhotoBtn.disabled = rmBusy');
   });
 
-  it('includes semantic Studio dark surface tokens and new Automation workspace layout styles', () => {
+  it('includes semantic Studio dark surface tokens and unified Automation + Photo sidebar styles', () => {
     expect(HTML).toContain('class="toolbarSep"');
     expect(HTML).toContain('class="heroProofStrip"');
     expect(HTML).toContain('class="automationTeaserSteps"');
@@ -121,5 +128,7 @@ describe('Library direct tab buttons and non-blocking rm-bg processing guards', 
     expect(STUDIO_AI_CSS).toContain('--studio-surface-raised:');
     expect(CSS).toContain('.automationWorkspace');
     expect(CSS).toContain('.automationSidebar');
+    expect(CSS).toContain('.studioToolAcc');
+    expect(CSS).toContain('.exportCustomSection');
   });
 });

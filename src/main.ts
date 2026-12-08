@@ -78,6 +78,7 @@ import {
   reduceSession,
   summarizeLibrary,
   formatBytes,
+  SESSION_LIMIT,
   type SessionEntry,
   type SessionState,
 } from './features/background-removal/session-library';
@@ -163,25 +164,6 @@ import {
   tabHasEngineControls,
   type StudioTab,
 } from './features/background-removal/studio-view';
-import {
-  BULK_LIMIT,
-  addBulkItem,
-  bulkActiveCount,
-  bulkCapacity,
-  bulkCheckedCount,
-  bulkDoneCount,
-  initialBulkState,
-  removeBulkItem,
-  removeBulkItems,
-  selectBulkItem,
-  selectedBulkItem,
-  setBulkBackground,
-  setBulkChecked,
-  setBulkCheckedAll,
-  updateBulkItem,
-  type BulkItem,
-  type BulkState,
-} from './features/background-removal/bulk-batch';
 import { classifyLogLine } from './features/background-removal/console-log';
 import { initAnalyticsUi, type AnalyticsUi } from './features/analytics/ui';
 import type { FailureReason } from './features/analytics/events';
@@ -239,7 +221,6 @@ const downloadImageLabelEl = document.getElementById('downloadImageLabel')!;
 const formatSelectEl = document.getElementById('exportFormatSelect')! as HTMLSelectElement;
 const downloadMenuEl = document.getElementById('downloadMenu')! as HTMLElement;
 const downloadMenuBtn = document.getElementById('downloadMenuBtn') as HTMLButtonElement | null;
-const bulkDownloadBtn = document.getElementById('bulkDownloadBtn') as HTMLButtonElement | null;
 const providerHint = document.getElementById('providerHint')!;
 const maskThresholdInput = document.getElementById('maskThreshold')! as HTMLInputElement;
 const maskThresholdValue = document.getElementById('maskThresholdValue')!;
@@ -265,23 +246,20 @@ const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
 const tabButtons: Record<StudioTab, HTMLButtonElement> = {
   step: document.getElementById('tabStep')! as HTMLButtonElement,
-  scene: document.getElementById('tabScene')! as HTMLButtonElement,
-  bulk: document.getElementById('tabBulk')! as HTMLButtonElement,
   library: document.getElementById('tabLibrary')! as HTMLButtonElement,
-  social: document.getElementById('tabSocial')! as HTMLButtonElement,
   automation: document.getElementById('tabAutomation')! as HTMLButtonElement,
 };
 const tabPanels: Record<StudioTab, HTMLElement> = {
   step: document.getElementById('panelStep')!,
-  scene: document.getElementById('panelScene')!,
-  bulk: document.getElementById('panelBulk')!,
   library: document.getElementById('panelLibrary')!,
-  social: document.getElementById('panelSocial')!,
   automation: document.getElementById('panelAutomation')!,
 };
 
-// Session library controls. The kebab menu lives in the tab row, so it only
-// shows while the Library tab is open.
+// Session library controls (max 5 images; click edit icon to open in Photo).
+const libraryFileInput = document.getElementById('libraryFileInput') as HTMLInputElement | null;
+const libraryAddImagesBtn = document.getElementById('libraryAddImages') as HTMLButtonElement | null;
+const libraryEmptyPickBtn = document.getElementById('libraryEmptyPick') as HTMLButtonElement | null;
+const libraryCountBadgeEl = document.getElementById('libraryCountBadge');
 const libraryGridEl = document.getElementById('libraryGrid');
 const libraryEmptyEl = document.getElementById('libraryEmpty');
 const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
@@ -298,65 +276,39 @@ const libraryFilterInput = document.getElementById('libraryFilter') as HTMLInput
 const librarySelectAllEl = document.getElementById('librarySelectAll') as HTMLInputElement | null;
 const librarySendAutomationBtn = document.getElementById('librarySendAutomation') as HTMLButtonElement | null;
 const libraryExportSelectedBtn = document.getElementById('libraryExportSelected') as HTMLButtonElement | null;
-// Manual process/re-process play buttons and the shared Library/Bulk "open in"
-// menu. The Photo tab never starts inference by itself when a photo came from
-// one of those queues; the user fires it with the play button.
+// Manual play button for an image opened into Photo from the Library.
 const inputProcessBtn = document.getElementById('inputProcessBtn') as HTMLButtonElement | null;
-const processBtn = document.getElementById('processBtn') as HTMLButtonElement | null;
-const openInMenuEl = document.getElementById('openInMenu');
-const openInPhotoBtn = document.getElementById('openInPhoto') as HTMLButtonElement | null;
-const openInSceneBtn = document.getElementById('openInScene') as HTMLButtonElement | null;
-const openInSocialBtn = document.getElementById('openInSocial') as HTMLButtonElement | null;
-let openInContext: { kind: 'library' | 'bulk'; id: number } | null = null;
 
-// Smart Scenes owns the Scene tab: the preview canvas paints the stage, the
-// library sits beside it, and the adjust/shadow/background controls are dropdown
-// menus in the stage actions. The panel reads `lastResultCanvas` lazily
-// (declared below), so creating it here never touches the cut-out before a
-// result exists.
-const sceneDrawerEl = document.getElementById('sceneDrawer')! as HTMLElement;
+// Smart Scenes, Shadow & Photography Effects embedded in the unified Photo sidebar.
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
-const sceneLockedEl = document.getElementById('sceneLocked');
-const sceneLockedTextEl = document.getElementById('sceneLockedText');
-const sceneLockedGoPhotoBtn = document.getElementById('sceneLockedGoPhoto') as HTMLButtonElement | null;
-const sceneLibraryBtn = document.getElementById('sceneLibraryBtn') as HTMLButtonElement | null;
-const sceneToolsEl = document.getElementById('sceneTools') as HTMLElement | null;
-const sceneWorkspaceEl = document.getElementById('sceneWorkspace') as HTMLElement | null;
-const sceneInspectorEl = document.getElementById('sceneInspector') as HTMLElement | null;
-const sceneInspectorTitleEl = document.getElementById('sceneInspectorTitle') as HTMLElement | null;
-const sceneInspectorCloseBtn = document.getElementById('sceneInspectorClose') as HTMLButtonElement | null;
-const sceneInspectorResizeEl = document.getElementById('sceneInspectorResize') as HTMLElement | null;
-const sceneDockButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>('.sceneDockBtn'),
-);
 const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
   background: document.getElementById('sceneMenuBg')! as HTMLElement,
   effects: document.getElementById('sceneMenuEffects')! as HTMLElement,
-  export: document.getElementById('sceneMenuExport')! as HTMLElement,
 };
-const sceneMenuButtons = {
-  adjust: document.getElementById('sceneAdjustBtn') as HTMLButtonElement | null,
-  shadow: document.getElementById('sceneShadowBtn') as HTMLButtonElement | null,
-  background: document.getElementById('sceneBgBtn') as HTMLButtonElement | null,
-  effects: document.getElementById('sceneEffectsBtn') as HTMLButtonElement | null,
-  export: document.getElementById('sceneExportBtn') as HTMLButtonElement | null,
-};
-
-let sceneMode = false;
 
 const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
   stage: sceneStageEl,
   menus: sceneMenuEls,
   getProduct: () => lastResultCanvas,
-  onCloseDrawer: () => setSceneDrawerOpen(false),
-  onExit: () => setSceneMode(false),
+  getPhotoBackground: () => ({
+    background,
+    bgVisible: photoBgVisible,
+    productVisible: photoProductVisible,
+  }),
+  onStateChange: () => {
+    syncUnifiedLayersUi();
+    syncUnifiedStage();
+    socialPanel.refreshSource();
+  },
+  onExit: () => {
+    syncUnifiedLayersUi();
+    syncUnifiedStage();
+  },
   log: (message) => log(message),
 });
-
-sceneLockedGoPhotoBtn?.addEventListener('click', () => setStudioTab('step', true));
 
 // The filename prompt lives inside the studio layer so it stays interactive
 // while the page behind the studio is inert.
@@ -364,14 +316,17 @@ const promptFilename = createFilenamePrompt(studioEl);
 const socialPanel = createSocialPanel({
   root: document.getElementById('socialPanel')!,
   getProduct: () => lastResultCanvas,
-  // The Scene tab keeps its last composite on this canvas; only expose it once
-  // a scene has actually been rendered for the current photo.
   getScene: () =>
-    scenePanel.hasScene()
+    scenePanel.isCompositeActive() && scenePanel.hasScene()
       ? (document.getElementById('sceneCanvas') as HTMLCanvasElement | null)
       : null,
+  isCompositeActive: () => scenePanel.isCompositeActive(),
+  getPhotoBackground: () => ({
+    background,
+    bgVisible: photoBgVisible,
+  }),
   renderScene: (width, height) => scenePanel.renderFrame(width, height),
-  onGoToPhoto: () => setStudioTab('step', true),
+  onGoToPhoto: () => dropZone.click(),
   promptFilename: (defaultName) => promptFilename({ defaultName }),
   log: (message) => log(message),
 });
@@ -440,8 +395,17 @@ const photoWorkspaceEl = document.getElementById('photoWorkspace') as HTMLElemen
 const photoSidebarEl = document.getElementById('photoSidebar') as HTMLElement | null;
 const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as HTMLButtonElement | null;
 const photoSidebarCollapseBtn = document.getElementById('photoSidebarCollapse') as HTMLButtonElement | null;
-const photoLayerBgToggleBtn = document.getElementById('photoLayerBgToggle') as HTMLButtonElement | null;
+const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
 const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
+const layerShadowToggleBtn = document.getElementById('layerShadowToggle') as HTMLButtonElement | null;
+const layerSceneToggleBtn = document.getElementById('layerSceneToggle') as HTMLButtonElement | null;
+const photoLayerBgToggleBtn = document.getElementById('photoLayerBgToggle') as HTMLButtonElement | null;
+const sidebarLayersStateEl = document.getElementById('sidebarLayersState');
+const sidebarSceneStateEl = document.getElementById('sidebarSceneState');
+const sidebarShadowStateEl = document.getElementById('sidebarShadowState');
+const sidebarEffectsStateEl = document.getElementById('sidebarEffectsState');
+const sidebarSceneAccEl = document.getElementById('sidebarSceneAcc') as HTMLDetailsElement | null;
+const sidebarExportAccEl = document.getElementById('sidebarExportAcc') as HTMLDetailsElement | null;
 const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImageElement | null;
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
@@ -487,18 +451,6 @@ document.addEventListener('click', (e) => {
   }
 });
 
-// Bulk queue: up to five photos processed one after another.
-const bulkPickBtn = document.getElementById('bulkPick') as HTMLButtonElement | null;
-const bulkEmptyPickBtn = document.getElementById('bulkEmptyPick') as HTMLButtonElement | null;
-const bulkGridEl = document.getElementById('bulkGrid');
-const bulkEmptyEl = document.getElementById('bulkEmpty');
-const bulkSelectionCountEl = document.getElementById('bulkSelectionCount');
-const bulkStatusEl = document.getElementById('bulkStatus');
-const bulkDownloadAllBtn = document.getElementById('bulkDownloadAll') as HTMLButtonElement | null;
-const bulkSelectAllEl = document.getElementById('bulkSelectAll') as HTMLInputElement | null;
-const bulkDeleteSelectedBtn = document.getElementById('bulkDeleteSelected') as HTMLButtonElement | null;
-const bulkBgButton = document.getElementById('bulkBgButton') as HTMLButtonElement | null;
-const bulkBgSwatch = document.getElementById('bulkBgSwatch');
 // The workspace whose width bounds the sidebar drag (it is shared by all tabs).
 const resultWorkspaceEl = document.getElementById('studioWorkspace');
 // Tiled-inference + edge-refinement engine controls (shared sidebar).
@@ -546,16 +498,7 @@ let resultCompareOn = false;
 // The button whose download menu is open (declared before the first render).
 let downloadMenuTrigger: HTMLButtonElement | null = null;
 
-// ——— Bulk queue ———
-// The source blobs and full-resolution cut-outs are kept here, keyed by the ids
-// the pure bulk state assigns. Object URLs live on the state entries.
-let bulkState: BulkState = initialBulkState();
-const bulkBlobs = new Map<number, Blob>();
-const bulkResults = new Map<number, HTMLCanvasElement>();
-let bulkBatchRunning = false;
-// While a batch owns the engine its progress stays visible; clicking another tab
-// releases this pin so the user is never yanked back.
-let bulkTabPinned = false;
+// (Removed Bulk queue: Library holds up to 5 images without auto-inference)
 
 // ——— Session library ———
 // The images processed during this browser session. Pure state lives in
@@ -613,7 +556,53 @@ limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
 // The studio opens as a full-page layer (its own top bar + workspace) launched
 // from the header. The editor has one Photo tab, plus the Bulk queue.
 function isRmBgProcessing(): boolean {
-  return studioView.running || bulkBatchRunning;
+  return studioView.running;
+}
+
+function updateLibraryAddControls(): void {
+  const rmBusy = isRmBgProcessing();
+  const full = session.entries.length >= SESSION_LIMIT;
+  const label = rmBusy
+    ? 'Background removal in progress — wait before adding images'
+    : full
+      ? `Library limit reached (max ${SESSION_LIMIT} images)`
+      : `Add images (max ${SESSION_LIMIT})`;
+  if (libraryAddImagesBtn) {
+    libraryAddImagesBtn.disabled = rmBusy || full;
+    libraryAddImagesBtn.setAttribute('aria-label', label);
+    libraryAddImagesBtn.title = label;
+  }
+  if (libraryEmptyPickBtn) {
+    libraryEmptyPickBtn.disabled = rmBusy || full;
+    libraryEmptyPickBtn.setAttribute('aria-label', label);
+    libraryEmptyPickBtn.title = label;
+  }
+  if (libraryCountBadgeEl) {
+    libraryCountBadgeEl.textContent = `${session.entries.length} / ${SESSION_LIMIT}`;
+  }
+}
+
+function syncUnifiedStage(): void {
+  const inlineToolOpen = photoToolPanelEl ? !photoToolPanelEl.hidden : false;
+  const showComposite =
+    studioView.tab === 'step' &&
+    studioView.hasResult &&
+    scenePanel.isCompositeActive() &&
+    !retouchModeOpen &&
+    !resultCompareOn &&
+    !inlineToolOpen;
+  outputBox.dataset.bgVisible = String(photoBgVisible);
+  outputBox.dataset.composite = String(showComposite);
+  if (showComposite) {
+    sceneStageEl.hidden = false;
+    if (!scenePanel.isOpen()) scenePanel.open();
+    else scenePanel.refreshProduct();
+    if (resultCompareFigure) resultCompareFigure.hidden = true;
+  } else {
+    if (scenePanel.isOpen()) scenePanel.close();
+    sceneStageEl.hidden = true;
+    if (resultCompareFigure) resultCompareFigure.hidden = false;
+  }
 }
 
 function renderStudioView(): void {
@@ -631,15 +620,13 @@ function renderStudioView(): void {
   const phase = stepPhase(studioView);
   const rmBusy = isRmBgProcessing();
   // Keep every Studio tab interactive while background removal runs, and
-  // disable only add-image controls until the current rm-bg run/queue finishes.
+  // disable only add-image controls until the current rm-bg run finishes.
   if (newPhotoBtn) newPhotoBtn.disabled = rmBusy;
   dropZone.setAttribute('aria-disabled', String(rmBusy));
   dropZone.dataset.disabled = String(rmBusy);
   inputPreviewEl.setAttribute('aria-disabled', String(rmBusy));
   inputPreviewEl.dataset.disabled = String(rmBusy);
-  const bulkCap = bulkCapacity(bulkState);
-  if (bulkPickBtn) bulkPickBtn.disabled = rmBusy || bulkCap === 0;
-  if (bulkEmptyPickBtn) bulkEmptyPickBtn.disabled = rmBusy || bulkCap === 0;
+  updateLibraryAddControls();
 
   // Library saving and storage details live in the Library tab's kebab menu,
   // which shares the tab row and only shows while that tab is open.
@@ -648,13 +635,6 @@ function renderStudioView(): void {
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
   tabButtons.step.textContent = stepTitle(studioView);
-  // The Scene tab needs a cut-out; until one exists the lock note explains why
-  // the workspace is empty.
-  if (sceneLockedEl) sceneLockedEl.hidden = studioView.hasResult;
-  if (sceneLockedTextEl) {
-    sceneLockedTextEl.textContent =
-      'Process a photo first — the scene tools unlock with your cut-out.';
-  }
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -662,23 +642,15 @@ function renderStudioView(): void {
     inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
     inputProcessBtn.disabled = rmBusy;
   }
-  if (processBtn) processBtn.hidden = !(phase === 'result' && studioView.hasResult && !studioView.running);
   if (studioView.percent === null) {
     procPctEl.textContent = '—';
   } else {
     procPctEl.textContent = `${studioView.percent}%`;
   }
-  // While a run is in flight, the console is marked busy so the status label
-  // animates. (The console is a flat terminal — no thread labels to sweep.)
   consoleCardEl.dataset.running = String(studioView.running);
   updateConsoleBusy();
-  // The refinement banner sits over the already-usable preview while the edge
-  // stage runs, and disappears the instant the refined result is swapped in.
   refineNoticeEl.hidden = !studioView.refining;
   outputFrameEl?.classList.toggle('is-refining', studioView.refining);
-  // The console and engine controls belong to the inference editors (Photo and
-  // Bulk). Leaving them closes both and disables their top-bar toggles so a
-  // queue tab cannot turn them back on.
   const engineTab = tabHasEngineControls(studioView.tab);
   if (!engineTab) {
     setConsoleVisible(false);
@@ -686,34 +658,15 @@ function renderStudioView(): void {
   }
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
-  // The Scene tab composites the current cut-out. Opening it and a new result
-  // both refresh the product the composite is built from.
-  const sceneActive = studioView.tab === 'scene' && studioView.hasResult;
-  if (sceneActive !== sceneMode) {
-    sceneMode = sceneActive;
-    sceneStageEl.hidden = !sceneActive;
-    closeDownloadMenu();
-    if (sceneActive) {
-      // Scene opens with no sidebar and no tool active; the library and the
-      // tool panels are opt-in from the actions bar.
-      setSceneDrawerOpen(false);
-      closeSceneMenus();
-      scenePanel.open();
-    } else {
-      scenePanel.close();
-      setSceneDrawerOpen(false);
-      closeSceneMenus();
-    }
-  } else if (sceneActive) {
-    scenePanel.refreshProduct();
-  }
+
+  syncUnifiedLayersUi();
+  syncUnifiedStage();
+  if (studioView.tab === 'step') socialPanel.refreshSource();
   if (studioView.tab === 'library') renderLibrary();
-  if (studioView.tab === 'social') socialPanel.refreshSource();
   if (studioView.tab === 'automation') automationPanel.refresh();
   updateEnginePill();
   updateDownloadUi();
   updateRetouchUi();
-  updateBulkStatus();
 }
 
 function setStudioTab(tab: StudioTab, force = false): void {
@@ -722,324 +675,25 @@ function setStudioTab(tab: StudioTab, force = false): void {
   // Retouch belongs to the step result; leaving the step tab discards an open
   // session exactly like Cancel.
   if (retouchModeOpen && tab !== 'step') cancelRetouchMode(true);
-  if (bulkBatchRunning && tab !== 'bulk') bulkTabPinned = false;
   studioView = { ...studioView, tab };
   renderStudioView();
-  if (tab === 'bulk') renderBulk();
 }
 
-// ——— Smart Scenes mode ———
-// Scene mode composites the existing cut-out inside the Photo view: the library
-// is a drawer over the stage, the preview paints into the photo frame, and the
-// adjust/shadow/background dropdowns sit where the photo actions are. It never
-// starts inference and never changes the cut-out's alpha.
-function setSceneDrawerOpen(next: boolean): void {
-  sceneDrawerEl.hidden = !next;
-  sceneLibraryBtn?.setAttribute('aria-expanded', String(next));
-  if (sceneWorkspaceEl) sceneWorkspaceEl.dataset.libraryOpen = String(next);
-}
+// Unified Photo tab handles Scene, Shadow, Photography Effects and Export
+// directly in the collapsible Photo Tools sidebar (#photoSidebar).
 
-// ——— Dockable scene sidebars ———
-// The scene library and the tool sidebar are two views of one sidebar frame:
-// they share a width and a height, so swapping views (or opening the library
-// instead of a tool) never resizes the product stage. The size never depends on
-// the open tool's content either.
-type ScenePanelDock = 'left' | 'right' | 'bottom';
-
-interface SceneSidebarPref {
-  inspectorDock: ScenePanelDock;
-  libraryDock: ScenePanelDock;
-  /** Width for the side docks; null keeps the CSS default. */
-  size: number | null;
-  /** Height for the bottom dock and the phone layout; null keeps the default. */
-  height: number | null;
-}
-
-const SCENE_SIDEBAR_KEY = 'remove-bg:scene-sidebar';
-/** Legacy keys: the inspector kept its dock and size, the library its dock. */
-const SCENE_INSPECTOR_KEY = 'remove-bg:scene-inspector';
-const SCENE_LIBRARY_KEY = 'remove-bg:scene-library-dock';
-/** Phones stack the panels under the frame, so only one may be open at once. */
-const scenePhoneLayout = window.matchMedia('(max-width: 639px)');
-const SCENE_TOOL_TITLES: Record<keyof typeof sceneMenuEls, string> = {
-  adjust: 'Adjust product',
-  shadow: 'Shadow',
-  background: 'Background',
-  effects: 'Photography effects',
-  export: 'Download scene',
-};
-const sceneLibraryDockButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>('[data-scene-library-dock]'),
-);
-const sceneDrawerResizeEl = document.getElementById('sceneDrawerResize');
-let sceneSidebarPref: SceneSidebarPref | null = null;
-
-const isScenePanelSize = (value: unknown): value is number | null =>
-  value == null || (typeof value === 'number' && Number.isFinite(value));
-
-const isScenePanelDock = (value: unknown): value is ScenePanelDock =>
-  value === 'left' || value === 'right' || value === 'bottom';
-
-function clampScenePanelSize(vertical: boolean, size: number): number {
-  const min = vertical ? 140 : 220;
-  return Math.round(Math.min(560, Math.max(min, size)));
-}
-
-function isSceneSidebarPref(value: unknown): value is SceneSidebarPref {
-  if (!value || typeof value !== 'object') return false;
-  const pref = value as Partial<SceneSidebarPref>;
-  return (
-    isScenePanelDock(pref.inspectorDock) &&
-    isScenePanelDock(pref.libraryDock) &&
-    isScenePanelSize(pref.size) &&
-    isScenePanelSize(pref.height)
-  );
-}
-
-/** Reads the pre-shared keys so an existing dock and size survive the upgrade. */
-function legacySceneSidebarPref(): Partial<SceneSidebarPref> {
-  const inspector = loadPref<Record<string, unknown>>(
-    SCENE_INSPECTOR_KEY,
-    (value): value is Record<string, unknown> => !!value && typeof value === 'object',
-  );
-  const library = loadPref<unknown>(SCENE_LIBRARY_KEY, (value): value is unknown => value != null);
-  const libraryObject =
-    library && typeof library === 'object' ? (library as Record<string, unknown>) : null;
-  const legacy: Partial<SceneSidebarPref> = {};
-  if (isScenePanelDock(inspector?.dock)) legacy.inspectorDock = inspector.dock;
-  if (isScenePanelDock(library)) legacy.libraryDock = library;
-  else if (isScenePanelDock(libraryObject?.dock)) legacy.libraryDock = libraryObject.dock;
-  const size = inspector?.size;
-  const height = inspector?.height;
-  if (isScenePanelSize(size)) legacy.size = size;
-  if (isScenePanelSize(height)) legacy.height = height;
-  return legacy;
-}
-
-function getSceneSidebarPref(): SceneSidebarPref {
-  if (!sceneSidebarPref) {
-    const stored = loadPref<SceneSidebarPref>(SCENE_SIDEBAR_KEY, isSceneSidebarPref);
-    const legacy = stored ? {} : legacySceneSidebarPref();
-    sceneSidebarPref = {
-      inspectorDock: stored?.inspectorDock ?? legacy.inspectorDock ?? 'right',
-      libraryDock: stored?.libraryDock ?? legacy.libraryDock ?? 'right',
-      size: stored?.size ?? legacy.size ?? null,
-      height: stored?.height ?? legacy.height ?? null,
-    };
-  }
-  const pref = sceneSidebarPref;
-  if (pref.size != null) pref.size = clampScenePanelSize(false, pref.size);
-  if (pref.height != null) pref.height = clampScenePanelSize(true, pref.height);
-  return pref;
-}
-
-function saveSceneSidebarPref(): void {
-  savePref(SCENE_SIDEBAR_KEY, getSceneSidebarPref());
-}
-
-function getSceneInspectorDock(): ScenePanelDock {
-  return getSceneSidebarPref().inspectorDock;
-}
-
-function getSceneLibraryDock(): ScenePanelDock {
-  return getSceneSidebarPref().libraryDock;
-}
-
-function setScenePanelSizeVar(name: string, value: number | null): void {
-  if (!sceneWorkspaceEl) return;
-  if (value == null) sceneWorkspaceEl.style.removeProperty(name);
-  else sceneWorkspaceEl.style.setProperty(name, `${value}px`);
-}
-
-function applySceneSidebarPref(): void {
-  if (!sceneWorkspaceEl) return;
-  const pref = getSceneSidebarPref();
-  sceneWorkspaceEl.dataset.inspectorDock = pref.inspectorDock;
-  sceneWorkspaceEl.dataset.libraryDock = pref.libraryDock;
-  setScenePanelSizeVar('--scene-side-size', pref.size);
-  setScenePanelSizeVar('--scene-side-height', pref.height);
-  for (const button of sceneDockButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.sceneDock === pref.inspectorDock));
-  }
-  for (const button of sceneLibraryDockButtons) {
-    button.setAttribute(
-      'aria-pressed',
-      String(button.dataset.sceneLibraryDock === pref.libraryDock),
-    );
-  }
-}
-
-function setSceneSidebarSize(vertical: boolean, size: number): void {
-  const pref = getSceneSidebarPref();
-  if (vertical) pref.height = size;
-  else pref.size = size;
-  applySceneSidebarPref();
-}
-
-// Both sections resize from the edge that faces the product, and both write the
-// same shared size (see the note above).
-interface ScenePanelResizeOptions {
-  handle: HTMLElement | null;
-  dock: () => ScenePanelDock;
-  /** Bottom-docked panels and the stacked phone layout resize vertically. */
-  vertical: () => boolean;
-  apply: (vertical: boolean, size: number) => void;
-  commit: () => void;
-}
-
-function wireScenePanelResize(options: ScenePanelResizeOptions): void {
-  const { handle, dock, vertical, apply, commit } = options;
-  if (!handle) return;
-  let drag: {
-    pointerId: number;
-    start: number;
-    base: number;
-    vertical: boolean;
-    dock: ScenePanelDock;
-  } | null = null;
-  handle.addEventListener('pointerdown', (event) => {
-    const isVertical = vertical();
-    const rect = handle.parentElement?.getBoundingClientRect();
-    drag = {
-      pointerId: event.pointerId,
-      start: isVertical ? event.clientY : event.clientX,
-      base: (isVertical ? rect?.height : rect?.width) ?? 320,
-      vertical: isVertical,
-      dock: dock(),
-    };
-    handle.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  });
-  handle.addEventListener('pointermove', (event) => {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const current = drag.vertical ? event.clientY : event.clientX;
-    const delta = drag.vertical
-      ? drag.start - current
-      : drag.dock === 'left'
-        ? current - drag.start
-        : drag.start - current;
-    apply(drag.vertical, clampScenePanelSize(drag.vertical, drag.base + delta));
-  });
-  const end = (event: PointerEvent): void => {
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    drag = null;
-    if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
-    commit();
-  };
-  handle.addEventListener('pointerup', end);
-  handle.addEventListener('pointercancel', end);
-  // Touch browsers can drop the pointerup when the finger lifts outside the
-  // handle; losing the capture is the last chance to persist the new size.
-  handle.addEventListener('lostpointercapture', end);
-}
-
-for (const button of sceneDockButtons) {
-  button.addEventListener('click', () => {
-    const dock = button.dataset.sceneDock;
-    if (!isScenePanelDock(dock)) return;
-    getSceneSidebarPref().inspectorDock = dock;
-    applySceneSidebarPref();
-    saveSceneSidebarPref();
-  });
-}
-
-for (const button of sceneLibraryDockButtons) {
-  button.addEventListener('click', () => {
-    const dock = button.dataset.sceneLibraryDock;
-    if (!isScenePanelDock(dock)) return;
-    getSceneSidebarPref().libraryDock = dock;
-    applySceneSidebarPref();
-    saveSceneSidebarPref();
-  });
-}
-
-applySceneSidebarPref();
-wireScenePanelResize({
-  handle: sceneDrawerResizeEl,
-  dock: getSceneLibraryDock,
-  vertical: () => getSceneLibraryDock() === 'bottom' || scenePhoneLayout.matches,
-  apply: setSceneSidebarSize,
-  commit: saveSceneSidebarPref,
-});
-wireScenePanelResize({
-  handle: sceneInspectorResizeEl,
-  dock: getSceneInspectorDock,
-  vertical: () => getSceneInspectorDock() === 'bottom' || scenePhoneLayout.matches,
-  apply: setSceneSidebarSize,
-  commit: saveSceneSidebarPref,
-});
-
-function setSceneTool(name: keyof typeof sceneMenuEls | null): void {
-  for (const key of Object.keys(sceneMenuEls) as (keyof typeof sceneMenuEls)[]) {
-    sceneMenuEls[key].hidden = key !== name;
-    sceneMenuButtons[key]?.setAttribute('aria-expanded', String(key === name));
-  }
-  if (!sceneInspectorEl || !sceneWorkspaceEl) return;
-  sceneInspectorEl.hidden = name === null;
-  sceneWorkspaceEl.dataset.inspectorOpen = String(name !== null);
-  if (name) {
-    if (sceneInspectorTitleEl) sceneInspectorTitleEl.textContent = SCENE_TOOL_TITLES[name];
-    // Only one panel per edge (and only one panel at all on a phone): keep the
-    // library when it sits on another side of a wide screen.
-    if (getSceneLibraryDock() === getSceneInspectorDock() || scenePhoneLayout.matches) {
-      setSceneDrawerOpen(false);
-    }
-    applySceneSidebarPref();
-  }
-}
-
-function closeSceneMenus(): void {
-  setSceneTool(null);
-}
-
-function toggleSceneMenu(name: keyof typeof sceneMenuEls): void {
-  const wasOpen = !sceneMenuEls[name].hidden && sceneInspectorEl?.hidden === false;
-  setSceneTool(wasOpen ? null : name);
-}
-
-sceneInspectorCloseBtn?.addEventListener('click', () => closeSceneMenus());
-
-function setSceneMode(on: boolean): void {
-  if (on) {
-    if (!lastResultCanvas) return;
-    if (studioView.tab !== 'scene') setStudioTab('scene', true);
-  } else if (studioView.tab === 'scene') {
-    setStudioTab('step', true);
-  }
-}
-
-sceneLibraryBtn?.addEventListener('click', () => {
-  const opening = sceneDrawerEl.hidden;
-  const sameEdge = getSceneLibraryDock() === getSceneInspectorDock();
-  if (opening && (sameEdge || scenePhoneLayout.matches)) closeSceneMenus();
-  setSceneDrawerOpen(opening);
-});
-for (const name of Object.keys(sceneMenuButtons) as (keyof typeof sceneMenuButtons)[]) {
-  sceneMenuButtons[name]?.addEventListener('click', () => toggleSceneMenu(name));
-}
-// The scene tool sidebar is closed only by its close button (or Escape): a
-// pointer/touch outside it must not dismiss the tool the user is editing.
-
-// The re-process button's visibility depends on the studio's running/result
-// state, so it is refreshed alongside every view transition (the helper itself
-// is declared below, with the mask controls it also depends on).
 function applyStudioView(): void {
-  if (bulkBatchRunning && bulkTabPinned) studioView = { ...studioView, tab: 'bulk' };
   renderStudioView();
   updateReprocessButton();
 }
 
 function studioSelectImage(): void {
-  const preserveTab = bulkBatchRunning && !bulkTabPinned ? studioView.tab : null;
   studioView = reduceStudio(studioView, { type: 'select-image' });
-  if (preserveTab) studioView = { ...studioView, tab: preserveTab };
   applyStudioView();
 }
 
 function studioRunStart(): void {
-  const preserveTab = bulkBatchRunning && !bulkTabPinned ? studioView.tab : null;
   studioView = reduceStudio(studioView, { type: 'run-start' });
-  if (preserveTab) studioView = { ...studioView, tab: preserveTab };
   applyStudioView();
 }
 
@@ -1059,9 +713,7 @@ function studioResult(): void {
 }
 
 function studioError(): void {
-  const preserveTab = bulkBatchRunning && !bulkTabPinned ? studioView.tab : null;
   studioView = reduceStudio(studioView, { type: 'error' });
-  if (preserveTab) studioView = { ...studioView, tab: preserveTab };
   applyStudioView();
 }
 
@@ -1301,10 +953,6 @@ document.addEventListener('keydown', (e) => {
     setBrushPopoverOpen(false);
     return;
   }
-  if (Object.values(sceneMenuEls).some((el) => !el.hidden)) {
-    closeSceneMenus();
-    return;
-  }
   if (menuPanelEl.classList.contains('is-open')) closeMenu();
   else if (studioEl.classList.contains('is-open')) closeStudio();
 });
@@ -1480,9 +1128,6 @@ let maskSettingsTimer: number | null = null;
 let projectWriteQueue: Promise<void> = Promise.resolve();
 /** Restoring re-runs the result path; it must not overwrite the stored record. */
 let restoringWorkspace = false;
-// The step photo's object URL while a bulk batch swaps images through the same
-// loader; the batch restores it when it finishes.
-let protectedObjectUrl: string | null = null;
 let worker: Worker | null = null;
 let modelReady = false;
 let modelError: string | null = null;
@@ -1605,7 +1250,7 @@ function clearOutput(): void {
   // edit was never committed, so dropping it is exactly a Cancel.
   if (retouchSession || retouchModeOpen) discardRetouchSession();
   lastRawMask = null;
-  outputBox.innerHTML = '';
+  resultCompareFigure?.remove();
   outputBox.classList.remove('hasResultCompare');
   resultCompareFigure = null;
   downloadImageBtn.hidden = true;
@@ -1727,6 +1372,7 @@ function setResultCompare(on: boolean): void {
     resultCompareToggleBtn.setAttribute('aria-label', label);
     resultCompareToggleBtn.setAttribute('title', label);
   }
+  syncUnifiedStage();
 }
 
 resultCompareToggleBtn?.addEventListener('click', () => setResultCompare(!resultCompareOn));
@@ -1800,16 +1446,10 @@ function chooseExportFormat(format: ExportFormat): void {
   setExportFormat(format);
 }
 
-// Repoint the download action at the current context: the step result on the
-// step tab, or the selected bulk cut-out on the Bulk tab.
+// Repoint the download action at the current cut-out.
 function applyFormatUi(): void {
   renderFormatOptions();
   refreshExportActions();
-}
-
-function bulkDownloadName(item: BulkItem, extension: string): string {
-  const base = item.name.replace(/\.[^.]+$/, '') || `photo-${item.id}`;
-  return `${base}-background-removed-${item.width}x${item.height}.${extension}`;
 }
 
 // Encoding a full-resolution canvas is expensive, and the progress ticks repaint
@@ -1818,15 +1458,10 @@ let exportCache: { canvas: HTMLCanvasElement; revision: number; format: ExportFo
 
 function refreshExportActions(): void {
   const info = exportFormatInfo(exportFormat);
-  const onBulk = studioView.tab === 'bulk';
-  const bulkItem = onBulk ? selectedBulkItem(bulkState) : null;
-  const canvas = onBulk ? (bulkItem ? bulkResults.get(bulkItem.id) ?? null : null) : lastResultCanvas;
+  const canvas = lastResultCanvas;
   if (canvas) {
-    const bg = onBulk ? bulkItem?.background ?? background : background;
-    // The drag offset is applied at export time, so the stored cut-out stays
-    // non-destructive and a reset restores the original framing.
-    const offsetKey = onBulk ? '0|0' : `${productOffset.x}|${productOffset.y}`;
-    const bgKey = `${bg.kind}|${bg.hex}|${bg.alpha}|${offsetKey}`;
+    const offsetKey = `${productOffset.x}|${productOffset.y}`;
+    const bgKey = `${background.kind}|${background.hex}|${background.alpha}|${offsetKey}`;
     const cached =
       exportCache &&
       exportCache.canvas === canvas &&
@@ -1835,41 +1470,23 @@ function refreshExportActions(): void {
       exportCache.bg === bgKey
         ? exportCache.href
         : null;
-    const exportCanvas = onBulk ? canvas : offsetCanvas(canvas, productOffset.x, productOffset.y);
-    const href = cached ?? canvasToDataUrl(exportCanvas, exportFormat, bg);
+    const exportCanvas = offsetCanvas(canvas, productOffset.x, productOffset.y);
+    const href = cached ?? canvasToDataUrl(exportCanvas, exportFormat, background);
     exportCache = { canvas, revision: resultRevision, format: exportFormat, bg: bgKey, href };
     downloadImageLabelEl.textContent = `Download ${info.label}`;
     downloadImageBtn.href = href;
-    downloadImageBtn.download = bulkItem
-      ? bulkDownloadName(bulkItem, info.extension)
-      : `background-removed-${canvas.width}x${canvas.height}.${info.extension}`;
+    downloadImageBtn.download = `background-removed-${canvas.width}x${canvas.height}.${info.extension}`;
     downloadImageBtn.hidden = false;
   } else {
     downloadImageBtn.hidden = true;
     downloadImageBtn.removeAttribute('href');
   }
-  if (bulkDownloadAllBtn) {
-    const done = bulkDoneCount(bulkState);
-    const targets = bulkExportTargets();
-    bulkDownloadAllBtn.hidden = !onBulk || done === 0;
-    bulkDownloadAllBtn.textContent =
-      targets.length < done ? `Download selected ZIP (${targets.length})` : `Download ZIP (${done})`;
-    bulkDownloadAllBtn.disabled = targets.length === 0;
-  }
 }
 
-// The download menu is meaningful only where there is something to export: the
-// step result, or a Bulk batch with at least one cut-out.
 function updateDownloadUi(): void {
   const hasPhoto = studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen;
-  // While a scene is applied the photo shows the composite, so the plain
-  // cut-out export and colour controls step aside for the scene tools.
-  const plainPhoto = hasPhoto && !sceneMode;
-  const hasBulk = studioView.tab === 'bulk' && bulkDoneCount(bulkState) > 0;
-  if (downloadMenuBtn) downloadMenuBtn.hidden = !plainPhoto;
-  if (bgColorButton) bgColorButton.hidden = !plainPhoto;
-  // Crop / resize edit the plain cut-out; they wait for the settled result so a
-  // late refinement cannot paint over the edit.
+  if (downloadMenuBtn) downloadMenuBtn.hidden = !hasPhoto;
+  if (bgColorButton) bgColorButton.hidden = !hasPhoto;
   const canEditPhoto = hasPhoto && !studioView.refining;
   if (cropButton) {
     cropButton.hidden = !canEditPhoto;
@@ -1879,10 +1496,8 @@ function updateDownloadUi(): void {
     resizeButton.hidden = !canEditPhoto;
     resizeButton.disabled = !studioView.hasResult;
   }
-  if (sceneToolsEl) sceneToolsEl.hidden = !sceneMode;
-  if (bulkDownloadBtn) bulkDownloadBtn.hidden = !hasBulk;
-  if (!plainPhoto && !hasBulk) closeDownloadMenu();
-  if (plainPhoto || hasBulk) refreshExportActions();
+  if (!hasPhoto) closeDownloadMenu();
+  if (hasPhoto) refreshExportActions();
 }
 
 function positionDownloadMenu(trigger: HTMLButtonElement): void {
@@ -1916,10 +1531,6 @@ function toggleDownloadMenu(trigger: HTMLButtonElement): void {
 downloadMenuBtn?.addEventListener('click', (e) => {
   e.stopPropagation();
   if (downloadMenuBtn) toggleDownloadMenu(downloadMenuBtn);
-});
-bulkDownloadBtn?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (bulkDownloadBtn) toggleDownloadMenu(bulkDownloadBtn);
 });
 document.addEventListener('pointerdown', (e) => {
   if (downloadMenuEl.hidden) return;
@@ -2164,6 +1775,7 @@ function openCropDialog(): void {
     width: lastResultCanvas.width,
     height: lastResultCanvas.height,
   });
+  syncUnifiedStage();
 }
 
 function openResizeDialog(): void {
@@ -2175,6 +1787,7 @@ function openResizeDialog(): void {
     width: lastResultCanvas.width,
     height: lastResultCanvas.height,
   });
+  syncUnifiedStage();
 }
 
 const imageEditor = createImageEditorDialog({
@@ -2183,7 +1796,10 @@ const imageEditor = createImageEditorDialog({
   onApplyCrop: applyCropEdit,
   onApplyResize: applyResizeEdit,
   onPreview: (size) => renderPhotoRulers(size?.width, size?.height),
-  onClose: () => renderPhotoRulers(),
+  onClose: () => {
+    renderPhotoRulers();
+    syncUnifiedStage();
+  },
 });
 
 cropButton?.addEventListener('click', openCropDialog);
@@ -2193,32 +1809,103 @@ resizeButton?.addEventListener('click', openResizeDialog);
 let photoBgVisible = true;
 let photoProductVisible = true;
 
+function syncUnifiedLayersUi(): void {
+  const summary = scenePanel.getSummary();
+  const layers: Array<{
+    name: string;
+    visible: boolean;
+    button: HTMLButtonElement | null;
+    showLabel: string;
+    hideLabel: string;
+  }> = [
+    {
+      name: 'effects',
+      visible: summary.effectsEnabled,
+      button: layerEffectsToggleBtn,
+      showLabel: 'Enable photography effect layer',
+      hideLabel: 'Disable photography effect layer',
+    },
+    {
+      name: 'product',
+      visible: photoProductVisible,
+      button: photoLayerProductToggleBtn,
+      showLabel: 'Show product',
+      hideLabel: 'Hide product',
+    },
+    {
+      name: 'shadow',
+      visible: summary.shadowEnabled,
+      button: layerShadowToggleBtn,
+      showLabel: 'Enable shadow layer',
+      hideLabel: 'Disable shadow layer',
+    },
+    {
+      name: 'scene',
+      visible: summary.sceneEnabled,
+      button: layerSceneToggleBtn,
+      showLabel: 'Enable scene layer',
+      hideLabel: 'Disable scene layer',
+    },
+    {
+      name: 'background',
+      visible: photoBgVisible,
+      button: photoLayerBgToggleBtn,
+      showLabel: 'Show background',
+      hideLabel: 'Hide background',
+    },
+  ];
+  let activeCount = 0;
+  for (const layer of layers) {
+    if (layer.visible) activeCount += 1;
+    const row = photoSidebarEl?.querySelector<HTMLElement>(`.photoLayerRow[data-layer="${layer.name}"]`);
+    if (row) row.dataset.visible = String(layer.visible);
+    if (layer.button) {
+      layer.button.setAttribute('aria-pressed', String(layer.visible));
+      const label = layer.visible ? layer.hideLabel : layer.showLabel;
+      layer.button.setAttribute('aria-label', label);
+      layer.button.title = label;
+    }
+  }
+  if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${layers.length}`;
+  if (sidebarSceneStateEl) {
+    sidebarSceneStateEl.textContent = summary.sceneEnabled ? summary.sceneLabel : 'Off';
+    sidebarSceneStateEl.dataset.active = String(summary.sceneEnabled);
+  }
+  if (sidebarShadowStateEl) {
+    sidebarShadowStateEl.textContent = summary.shadowEnabled ? 'On' : 'Off';
+    sidebarShadowStateEl.dataset.active = String(summary.shadowEnabled);
+  }
+  if (sidebarEffectsStateEl) {
+    sidebarEffectsStateEl.textContent = summary.effectsEnabled ? summary.lookLabel : 'Off';
+    sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled);
+  }
+}
+
 function applyPhotoLayers(): void {
   if (resultCompareFigure) {
     resultCompareFigure.dataset.bgVisible = String(photoBgVisible);
     resultCompareFigure.dataset.productVisible = String(photoProductVisible);
   }
-  const bgRow = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerRow[data-layer="background"]');
-  const productRow = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerRow[data-layer="product"]');
-  if (bgRow) bgRow.dataset.visible = String(photoBgVisible);
-  if (productRow) productRow.dataset.visible = String(photoProductVisible);
-  const sync = (button: HTMLButtonElement | null, visible: boolean, show: string, hide: string): void => {
-    if (!button) return;
-    button.setAttribute('aria-pressed', String(visible));
-    const label = visible ? hide : show;
-    button.setAttribute('aria-label', label);
-    button.title = label;
-  };
-  sync(photoLayerBgToggleBtn, photoBgVisible, 'Show transparent background', 'Hide transparent background');
-  sync(photoLayerProductToggleBtn, photoProductVisible, 'Show product', 'Hide product');
+  outputBox.dataset.bgVisible = String(photoBgVisible);
+  syncUnifiedLayersUi();
 }
 
 function setPhotoLayer(layer: 'background' | 'product', visible: boolean): void {
   if (layer === 'background') photoBgVisible = visible;
   else photoProductVisible = visible;
   applyPhotoLayers();
+  if (scenePanel.isCompositeActive()) scenePanel.refreshProduct(true);
 }
 
+layerEffectsToggleBtn?.addEventListener('click', () => {
+  scenePanel.setEffectsEnabled(!scenePanel.isEffectsEnabled());
+});
+layerShadowToggleBtn?.addEventListener('click', () => {
+  scenePanel.setShadowEnabled(!scenePanel.isShadowEnabled());
+});
+layerSceneToggleBtn?.addEventListener('click', () => {
+  scenePanel.setSceneEnabled(!scenePanel.isSceneEnabled());
+});
 photoLayerBgToggleBtn?.addEventListener('click', () => setPhotoLayer('background', !photoBgVisible));
 photoLayerProductToggleBtn?.addEventListener('click', () => setPhotoLayer('product', !photoProductVisible));
 
@@ -2247,8 +1934,6 @@ function renderPhotoRulers(width?: number, height?: number): void {
     photoRulerBottomEl.innerHTML = '';
     return;
   }
-  // The stage is centred in its column when the photo's aspect leaves gutter
-  // space, so offset the ticks to the stage's real edges instead of the ruler's.
   const bottomRect = photoRulerBottomEl.getBoundingClientRect();
   const leftRect = photoRulerLeftEl.getBoundingClientRect();
   const xOffset = rect.left - bottomRect.left;
@@ -2297,6 +1982,8 @@ function setBackground(choice: BackgroundChoice): void {
   const target = formatForChoice(background);
   if (target !== exportFormat) setExportFormat(target);
   renderResultPreview();
+  if (scenePanel.isCompositeActive()) scenePanel.refreshProduct(true);
+  socialPanel.refreshSource();
   updateBackgroundUi();
   applyFormatUi();
   // A background change is a result-stage edit: keep the current tab.
@@ -2510,7 +2197,7 @@ function updateRetouchUi(): void {
   // editing it would leave the session on a stale base, so wait for the settle.
   const canEdit =
     studioView.tab === 'step' && studioView.hasResult && !studioView.refining && !!lastResultAlpha;
-  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen || sceneMode;
+  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen;
   if (retouchPanelEl) retouchPanelEl.hidden = !retouchModeOpen;
   // The before/after slider cannot be used while the brush canvas covers the
   // stage, so its toggle is hidden for the duration of the session.
@@ -2528,6 +2215,7 @@ function setRetouchMode(open: boolean): void {
     resultCompareFigure?.classList.remove('retouchOn');
     setBrushPopoverOpen(false);
   }
+  syncUnifiedStage();
   updateDownloadUi();
   updateRetouchUi();
   if (open) positionRetouchPanel();
@@ -3409,15 +3097,106 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
   }
 }
 
-async function openLibraryEntryIn(id: number, target: 'step' | 'scene' | 'social'): Promise<void> {
+async function openLibraryEntryIn(id: number): Promise<void> {
   await reopenEntry(id);
-  if (target === 'scene' && lastResultCanvas) setStudioTab('scene', true);
-  else if (target === 'social' && lastResultCanvas) setStudioTab('social', true);
+}
+
+async function addLibraryFiles(files: File[]): Promise<void> {
+  if (isRmBgProcessing()) {
+    showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
+    return;
+  }
+  const remaining = Math.max(0, SESSION_LIMIT - session.entries.length);
+  if (remaining === 0) {
+    showToast(`Library holds up to ${SESSION_LIMIT} images. Remove one to add another.`, { kind: 'warn' });
+    return;
+  }
+  if (files.length > remaining) {
+    showToast(`Library holds up to ${SESSION_LIMIT} images; adding the first ${remaining}.`, {
+      kind: 'warn',
+    });
+  }
+  let addedCount = 0;
+  for (const file of files.slice(0, remaining)) {
+    const typeCheck = validateFileTypeAndSize(file);
+    if (!typeCheck.ok) {
+      error(typeCheck.reason, 'upload');
+      continue;
+    }
+    const url = URL.createObjectURL(file);
+    let img: HTMLImageElement;
+    try {
+      img = await loadImageElement(url);
+    } catch {
+      URL.revokeObjectURL(url);
+      error('Failed to decode image', 'upload');
+      continue;
+    }
+    const sourceScale = sourceScaleDecision(img.naturalWidth, img.naturalHeight);
+    const dimCheck = validateDimensions(sourceScale.width, sourceScale.height);
+    if (!dimCheck.ok) {
+      URL.revokeObjectURL(url);
+      error(dimCheck.reason, 'upload');
+      continue;
+    }
+    let displayUrl = url;
+    let sourceBlob: Blob = file;
+    if (sourceScale.downscaled) {
+      const canvas = document.createElement('canvas');
+      canvas.width = sourceScale.width;
+      canvas.height = sourceScale.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const scaledBlob = await canvasToPngBlob(canvas);
+      if (scaledBlob) {
+        displayUrl = URL.createObjectURL(scaledBlob);
+        sourceBlob = scaledBlob;
+        URL.revokeObjectURL(url);
+      }
+    }
+    const entryId = session.nextId;
+    libraryBlobs.set(entryId, sourceBlob);
+    applySession({
+      type: 'add',
+      name: file.name || `Photo ${entryId}`,
+      width: sourceScale.width,
+      height: sourceScale.height,
+      originalUrl: displayUrl,
+      createdAt: Date.now(),
+    });
+    addedCount += 1;
+  }
+  if (addedCount > 0) {
+    log(`Library: added ${addedCount} image(s) (${session.entries.length}/${SESSION_LIMIT}). Click the edit icon to open one in Photo.`);
+  }
+}
+
+function pickLibraryFiles(): void {
+  if (isRmBgProcessing()) {
+    showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
+    return;
+  }
+  if (session.entries.length >= SESSION_LIMIT) {
+    showToast(`Library holds up to ${SESSION_LIMIT} images. Remove one to add another.`, { kind: 'warn' });
+    return;
+  }
+  if (libraryFileInput) {
+    libraryFileInput.value = '';
+    libraryFileInput.click();
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/jpeg,image/png,image/webp';
+  input.multiple = true;
+  input.onchange = () => void addLibraryFiles(Array.from(input.files ?? []));
+  input.click();
 }
 
 function renderLibrary(): void {
   if (!libraryGridEl) return;
-  hideOpenInMenu();
   const visible = visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
@@ -3427,7 +3206,7 @@ function renderLibrary(): void {
       libraryEmptyTextEl.hidden = false;
       libraryEmptyTextEl.textContent = noMatches
         ? 'No images match that name.'
-        : 'Photos you process will appear here.';
+        : `Add up to ${SESSION_LIMIT} images, then click the edit icon on any card to open it in Photo.`;
     }
   }
   for (const entry of visible) {
@@ -3438,8 +3217,7 @@ function renderLibrary(): void {
     card.dataset.active = String(entry.id === session.activeId);
     card.dataset.checked = String(checked);
     card.tabIndex = 0;
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `Open ${entry.name}`);
+    card.setAttribute('aria-label', `${entry.name} (${formatDims(entry.width, entry.height)})`);
 
     const check = document.createElement('input');
     check.type = 'checkbox';
@@ -3461,6 +3239,23 @@ function renderLibrary(): void {
     const thumbWrap = document.createElement('div');
     thumbWrap.className = 'cardThumbWrap';
     thumbWrap.appendChild(thumb);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cardEditBtn';
+    editBtn.dataset.editAction = '';
+    editBtn.setAttribute('aria-label', `Open ${entry.name} in Photo`);
+    editBtn.title = 'Open in Photo (background removal)';
+    editBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void openLibraryEntryIn(entry.id);
+    });
+    editBtn.addEventListener('keydown', (e) => e.stopPropagation());
+    thumbWrap.appendChild(editBtn);
     card.appendChild(thumbWrap);
 
     const meta = document.createElement('div');
@@ -3482,40 +3277,6 @@ function renderLibrary(): void {
       card.appendChild(badge);
     }
 
-    const actions = document.createElement('div');
-    actions.className = 'libraryCardActions';
-    actions.setAttribute('role', 'group');
-    actions.setAttribute('aria-label', `Open ${entry.name} in tab`);
-
-    const makeOpenBtn = (
-      label: string,
-      target: 'step' | 'scene' | 'social',
-      disabled: boolean,
-    ): HTMLButtonElement => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'libraryCardAction';
-      btn.dataset.libraryOpen = target === 'step' ? 'photo' : target;
-      btn.textContent = label;
-      btn.disabled = disabled;
-      btn.title = disabled
-        ? `Process ${entry.name} first to open in ${label}`
-        : `Open ${entry.name} in ${label}`;
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        void openLibraryEntryIn(entry.id, target);
-      });
-      btn.addEventListener('keydown', (e) => e.stopPropagation());
-      return btn;
-    };
-
-    actions.append(
-      makeOpenBtn('Photo', 'step', false),
-      makeOpenBtn('Scene', 'scene', !hasCutout),
-      makeOpenBtn('Social', 'social', !hasCutout),
-    );
-    card.appendChild(actions);
-
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'libraryRemove';
@@ -3527,18 +3288,23 @@ function renderLibrary(): void {
     });
     card.appendChild(remove);
 
-    const open = (): void => void openLibraryEntryIn(entry.id, 'step');
-    card.addEventListener('click', open);
+    const toggleSelect = (): void => {
+      if (libraryChecked.has(entry.id)) libraryChecked.delete(entry.id);
+      else libraryChecked.add(entry.id);
+      renderLibrary();
+    };
+    card.addEventListener('click', toggleSelect);
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        open();
+        toggleSelect();
       }
     });
     libraryGridEl.appendChild(card);
   }
   updateLibraryStats();
   updateLibrarySelectionUi(visible);
+  updateLibraryAddControls();
 }
 
 function libraryDownloadName(entry: SessionEntry, extension: string): string {
@@ -3633,7 +3399,7 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
 }
 
 // Re-open an earlier entry. A completed cut-out opens its stored result; an
-// unprocessed photo is re-run from its original blob.
+// unprocessed photo loads into Photo waiting for the user to start inference.
 async function reopenEntry(id: number): Promise<void> {
   const entry = session.entries.find((e) => e.id === id);
   if (!entry) return;
@@ -3647,6 +3413,8 @@ async function reopenEntry(id: number): Promise<void> {
   applySession({ type: 'activate', id });
   const file = new File([blob], entry.name, { type: blob.type });
   await loadImageFromFile(file, false, false);
+  setStudioTab('step', true);
+  replayStepFade();
 }
 
 // Mark the start of a new run: its preview and refined final update one entry,
@@ -4051,6 +3819,12 @@ function deleteSelectedLibrary(): void {
   log(`Deleted ${ids.length} library image(s).`);
 }
 
+libraryAddImagesBtn?.addEventListener('click', pickLibraryFiles);
+libraryEmptyPickBtn?.addEventListener('click', pickLibraryFiles);
+libraryFileInput?.addEventListener('change', () => {
+  const files = Array.from(libraryFileInput.files ?? []);
+  if (files.length) void addLibraryFiles(files);
+});
 libraryClearBtn?.addEventListener('click', deleteSelectedLibrary);
 libraryMenuBtn?.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -4178,8 +3952,7 @@ async function loadImageFromFile(
   }
 
   // Keep the URL alive while the preview is on screen; release the previous one.
-  // A bulk batch protects the step photo's URL until it restores it afterwards.
-  if (currentObjectUrl && currentObjectUrl !== protectedObjectUrl) {
+  if (currentObjectUrl) {
     URL.revokeObjectURL(currentObjectUrl);
   }
   currentObjectUrl = displayUrl;
@@ -4276,11 +4049,6 @@ function settleModel(error: string | null): void {
   } else {
     modelReady = true;
     window.smokeModelReady = true;
-    // Photos added while the model was failing are still queued; the retry that
-    // just succeeded is their trigger to run.
-    if (studioView.tab === 'bulk' && bulkState.items.some((item) => item.status === 'queued')) {
-      void processBulkBatch();
-    }
   }
   for (const w of modelWaiters.splice(0)) {
     if (error) w.reject(new Error(error));
@@ -4318,20 +4086,13 @@ function pauseModelForMetered(reason: string): void {
   worker?.postMessage({ kind: 'cancel-model', reason });
 }
 
-// The inference run started by the last photo load. A bulk batch awaits it so
-// each photo is fully settled before the next one is loaded.
-let activeRunPromise: Promise<unknown> | null = null;
-
 // The primary action is the upload itself: choosing a photo starts the run
 // automatically, so there is no second button to press. A fatal model error is
 // the one case where a photo must not silently start a run — the recovery panel
 // offers the retry.
 function autoStartIfReady(): void {
   if (currentImage && modelError === null) {
-    // Remember the run so a bulk batch can await the photo it just loaded.
-    activeRunPromise = runSmoke().finally(() => {
-      activeRunPromise = null;
-    });
+    void runSmoke();
   }
 }
 
@@ -5379,11 +5140,14 @@ function applyPhotoPresetSettings(settings: PhotoPresetSettings): void {
 function applyAutomationBundle(bundle: AutomationPreselectionBundle): void {
   applyPhotoPresetSettings(bundle.photo);
   if (bundle.sceneEnabled) {
-    scenePanel.applyPresetSettings(bundle.scene);
+    scenePanel.applyPresetSettings(bundle.scene, true);
+  } else {
+    scenePanel.setSceneEnabled(false);
   }
   socialPanel.applyPresetSettings(bundle.social);
-  showToast('Applied Photo, Scene, and Social preselections.', { kind: 'success' });
-  log('Automation: applied preselections to Photo, Scene, and Social tabs.');
+  setStudioTab('step', true);
+  showToast('Applied Photo, Scene, and Export preselections.', { kind: 'success' });
+  log('Automation: applied preselections to Photo Tools.');
 }
 
 function applyPresetFromAutomation(preset: Preset): void {
@@ -5394,24 +5158,26 @@ function applyPresetFromAutomation(preset: Preset): void {
     return;
   }
   if (preset.kind === 'scene') {
-    scenePanel.applyPresetSettings(preset.settings);
-    setStudioTab(studioView.hasResult ? 'scene' : 'step', true);
+    scenePanel.applyPresetSettings(preset.settings, true);
+    if (sidebarSceneAccEl) sidebarSceneAccEl.open = true;
+    setStudioTab('step', true);
     showToast(
-      studioView.hasResult ? preset.name : `${preset.name} loaded (process a photo to preview in Scene)`,
+      studioView.hasResult ? preset.name : `${preset.name} loaded (process a photo to preview)`,
       { kind: 'info', title: 'Scene preset applied' },
     );
     return;
   }
   if (preset.kind === 'social') {
     socialPanel.applyPresetSettings(preset.settings);
-    setStudioTab('social', true);
-    showToast(preset.name, { kind: 'info', title: 'Social preset applied' });
+    if (sidebarExportAccEl) sidebarExportAccEl.open = true;
+    setStudioTab('step', true);
+    showToast(preset.name, { kind: 'info', title: 'Export preset applied' });
     return;
   }
   const photoPreset = presetStore.get(preset.settings.photoPresetId);
   if (photoPreset?.kind === 'photo') applyPhotoPresetSettings(photoPreset.settings);
   const scenePreset = preset.settings.scenePresetId ? presetStore.get(preset.settings.scenePresetId) : undefined;
-  if (scenePreset?.kind === 'scene') scenePanel.applyPresetSettings(scenePreset.settings);
+  if (scenePreset?.kind === 'scene') scenePanel.applyPresetSettings(scenePreset.settings, true);
   for (const socialId of preset.settings.socialPresetIds) {
     const socialPreset = presetStore.get(socialId);
     if (socialPreset?.kind === 'social') {
@@ -5419,14 +5185,7 @@ function applyPresetFromAutomation(preset: Preset): void {
       break;
     }
   }
-  const targetTab = !studioView.hasResult
-    ? 'step'
-    : preset.settings.socialPresetIds.length > 0
-      ? 'social'
-      : scenePreset?.kind === 'scene'
-        ? 'scene'
-        : 'step';
-  setStudioTab(targetTab, true);
+  setStudioTab('step', true);
   showToast(preset.name, { kind: 'success', title: 'Automation workflow applied' });
 }
 
@@ -5529,9 +5288,6 @@ sidebarCollapseBtn?.addEventListener('click', () => {
   setSidebarCollapsed(!collapsed);
 });
 
-// ——— Export bar: the step result or the whole Bulk batch ———
-// The encoder can fall back to PNG for a format the browser cannot produce
-// (WebP), so the archive entry takes its extension from the actual data URL.
 function dataUrlExtension(dataUrl: string, fallback: string): string {
   if (dataUrl.startsWith('data:image/png')) return 'png';
   if (dataUrl.startsWith('data:image/jpeg')) return 'jpg';
@@ -5552,684 +5308,6 @@ function uniqueZipName(name: string, used: Set<string>): string {
   while (used.has(candidate)) candidate = `${base}-${++index}${extension}`;
   used.add(candidate);
   return candidate;
-}
-
-function bulkExportTargets(): BulkItem[] {
-  const done = bulkState.items.filter((item) => item.status === 'done' && bulkResults.has(item.id));
-  const checked = done.filter((item) => bulkState.checkedIds.includes(item.id));
-  return checked.length ? checked : done;
-}
-
-function downloadAllBulk(): void {
-  const targets = bulkExportTargets();
-  if (!targets.length) return;
-  const used = new Set<string>();
-  const entries = targets.flatMap((item) => {
-    const canvas = bulkResults.get(item.id);
-    if (!canvas) return [];
-    const dataUrl = canvasToDataUrl(canvas, exportFormat, item.background ?? background);
-    const extension = dataUrlExtension(dataUrl, exportFormatInfo(exportFormat).extension);
-    return [
-      {
-        name: uniqueZipName(bulkDownloadName(item, extension), used),
-        data: dataUrlToBytes(dataUrl),
-      },
-    ];
-  });
-  if (!entries.length) return;
-  log(`Downloading ${entries.length} bulk cut-out(s) as a ZIP archive.`);
-
-  const url = URL.createObjectURL(createZipBlob(entries));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `background-removed-${entries.length}-photos.zip`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  trackDownloadInitiated();
-}
-bulkDownloadAllBtn?.addEventListener('click', () => {
-  downloadAllBulk();
-  closeDownloadMenu();
-});
-
-// ——— Bulk queue ———
-function updateBulkStatus(): void {
-  if (!bulkStatusEl) return;
-  if (!bulkBatchRunning) {
-    bulkStatusEl.hidden = true;
-    return;
-  }
-  const active = bulkActiveCount(bulkState);
-  const done = bulkDoneCount(bulkState);
-  const pct = studioView.percent;
-  bulkStatusEl.hidden = false;
-  bulkStatusEl.textContent =
-    `Processing — ${done} cut-out(s) ready, ${active} left` + (pct === null ? '…' : ` — ${pct}%`);
-}
-
-function bulkStatusLabel(item: BulkItem): string {
-  switch (item.status) {
-    case 'processing':
-      return 'Processing…';
-    case 'done':
-      return 'Cut-out ready';
-    case 'error':
-      return item.error ?? 'Failed';
-    default:
-      return 'Queued';
-  }
-}
-
-let bulkBackground: BackgroundChoice = { kind: 'color', hex: '#ffffff', alpha: 100 };
-
-function updateBulkBackgroundUi(): void {
-  paintColorSwatch(bulkBgSwatch, bulkBackground);
-  if (bulkBgButton) colorPicker.syncFor(bulkBgButton, bulkBackground);
-}
-
-function updateBulkToolbar(): void {
-  const total = bulkState.items.length;
-  const checked = bulkCheckedCount(bulkState);
-  if (bulkSelectionCountEl) {
-    bulkSelectionCountEl.textContent = `${checked} / ${total}`;
-  }
-  if (bulkSelectAllEl) {
-    bulkSelectAllEl.disabled = total === 0;
-    bulkSelectAllEl.checked = total > 0 && checked === total;
-    bulkSelectAllEl.indeterminate = checked > 0 && checked < total;
-  }
-  if (bulkDeleteSelectedBtn) {
-    bulkDeleteSelectedBtn.disabled = bulkBatchRunning || checked === 0;
-    const label = checked > 0 ? `Delete ${checked} selected` : 'Delete selected';
-    bulkDeleteSelectedBtn.setAttribute('aria-label', label);
-    bulkDeleteSelectedBtn.title = label;
-  }
-  if (bulkBgButton) {
-    bulkBgButton.disabled = checked === 0;
-    const label =
-      checked > 0
-        ? `Apply background to ${checked} selected`
-        : 'Select an image to apply a background';
-    bulkBgButton.setAttribute('aria-label', label);
-    bulkBgButton.title = label;
-  }
-}
-
-// Opening a bulk image hands it back to the single-photo editor: a finished
-// cut-out is restored as-is (no re-run), otherwise its source is loaded and the
-// normal pipeline starts. Either way the editor switches to the Photo tab.
-async function openBulkItemInStep(id: number): Promise<void> {
-  const item = bulkState.items.find((candidate) => candidate.id === id);
-  if (!item) return;
-  if (bulkBatchRunning) {
-    showToast('Wait for the bulk batch to finish before opening an image.', { kind: 'warn' });
-    return;
-  }
-  bulkState = selectBulkItem(bulkState, id);
-  const blob = bulkBlobs.get(id);
-  const canvas = bulkResults.get(id);
-  if ((!blob && !canvas) || (item.status === 'queued' && !blob)) {
-    showToast('This image is no longer available.', { kind: 'warn' });
-    return;
-  }
-  if (canvas && blob) {
-    const url = URL.createObjectURL(blob);
-    try {
-      const img = await loadImageElement(url);
-      currentImage = img;
-      currentImageData = canvasFromImage(img)
-        .getContext('2d', { willReadFrequently: true })!
-        .getImageData(0, 0, img.naturalWidth, img.naturalHeight);
-      if (currentObjectUrl && currentObjectUrl !== protectedObjectUrl) {
-        URL.revokeObjectURL(currentObjectUrl);
-      }
-      currentObjectUrl = url;
-      showInputImage(img);
-      const preview = previewFromCanvas(canvas);
-      invalidateActiveJob();
-      hideRecovery();
-      clearOutput();
-      currentImageName = item.name;
-      lastResultCanvas = canvas;
-      productOffset = { x: 0, y: 0 };
-      lastPreviewCanvas = preview;
-      lastResultAlpha = canvasAlphaBytes(canvas);
-      resultRevision += 1;
-      scenePanel.refreshProduct(true);
-      resultSettingsKey = engineSettingsKey();
-      outputSection.hidden = false;
-      setStudioTab('step', true);
-      renderResultPreview();
-      applyFormatUi();
-      studioResult();
-      replayStepFade();
-      log(`Opened a bulk cut-out in the Photo tab (${canvas.width}x${canvas.height}).`);
-      return;
-    } catch {
-      URL.revokeObjectURL(url);
-    }
-  }
-  if (!blob) return;
-  setStudioTab('step', true);
-  const file = new File([blob], item.name, { type: blob.type || 'image/png' });
-  await loadImageFromFile(file, librarySavingEnabled, false);
-  replayStepFade();
-}
-
-function hideOpenInMenu(): void {
-  if (openInMenuEl) openInMenuEl.hidden = true;
-  openInContext = null;
-}
-
-function showOpenInMenu(
-  anchor: HTMLElement,
-  context: { kind: 'library' | 'bulk'; id: number },
-  sceneAvailable: boolean,
-): void {
-  if (!openInMenuEl) return;
-  openInContext = context;
-  if (openInSceneBtn) openInSceneBtn.disabled = !sceneAvailable;
-  if (openInSocialBtn) openInSocialBtn.disabled = !sceneAvailable;
-  openInMenuEl.hidden = false;
-  const rect = anchor.getBoundingClientRect();
-  const width = openInMenuEl.offsetWidth;
-  const height = openInMenuEl.offsetHeight;
-  const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
-  const top =
-    rect.bottom + height + 8 > window.innerHeight
-      ? Math.max(8, rect.top - height - 4)
-      : rect.bottom + 4;
-  openInMenuEl.style.left = `${left}px`;
-  openInMenuEl.style.top = `${top}px`;
-}
-
-async function openImageIn(target: 'photo' | 'scene' | 'social'): Promise<void> {
-  const context = openInContext;
-  hideOpenInMenu();
-  if (!context) return;
-  if (context.kind === 'library') {
-    await reopenEntry(context.id);
-  } else {
-    await openBulkItemInStep(context.id);
-  }
-  if (target === 'scene' && lastResultCanvas) setStudioTab('scene', true);
-  else if (target === 'social' && lastResultCanvas) setStudioTab('social', true);
-}
-
-function createCardEditButton(
-  context: { kind: 'library' | 'bulk'; id: number },
-  sceneAvailable: boolean,
-  name: string,
-): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'cardEditBtn';
-  button.dataset.editAction = '';
-  button.setAttribute('aria-label', `Open ${name} in Photo, Scene, or Social`);
-  button.title = 'Open in Photo, Scene, or Social';
-  button.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>';
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
-    showOpenInMenu(button, context, sceneAvailable);
-  });
-  button.addEventListener('keydown', (event) => event.stopPropagation());
-  return button;
-}
-
-function renderBulk(): void {
-  if (!bulkGridEl) return;
-  hideOpenInMenu();
-  bulkGridEl.innerHTML = '';
-  if (bulkEmptyEl) bulkEmptyEl.hidden = bulkState.items.length > 0;
-  const capacity = bulkCapacity(bulkState);
-  const rmBusy = isRmBgProcessing();
-  const label = rmBusy
-    ? 'Background removal in progress — wait before adding images'
-    : capacity === 0
-      ? `Maximum ${BULK_LIMIT} active images`
-      : 'Add images';
-  if (bulkPickBtn) {
-    bulkPickBtn.disabled = rmBusy || capacity === 0;
-    bulkPickBtn.setAttribute('aria-label', label);
-    bulkPickBtn.title = label;
-  }
-  if (bulkEmptyPickBtn) {
-    bulkEmptyPickBtn.disabled = rmBusy || capacity === 0;
-    bulkEmptyPickBtn.setAttribute('aria-label', label);
-    bulkEmptyPickBtn.title = label;
-  }
-
-  for (const item of bulkState.items) {
-    const checked = bulkState.checkedIds.includes(item.id);
-    const card = document.createElement('div');
-    card.className = 'bulkCard';
-    card.dataset.selected = String(item.id === bulkState.selectedId);
-    card.dataset.checked = String(checked);
-    card.dataset.status = item.status;
-    card.tabIndex = 0;
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-label', `Open ${item.name} in the Photo tab`);
-    const open = (): void => void openBulkItemInStep(item.id);
-    card.addEventListener('click', open);
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        open();
-      }
-    });
-
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.className = 'bulkCheck';
-    check.checked = checked;
-    check.setAttribute('aria-label', `Select ${item.name} for bulk actions`);
-    check.addEventListener('click', (e) => e.stopPropagation());
-    check.addEventListener('change', () => {
-      bulkState = setBulkChecked(bulkState, item.id, check.checked);
-      renderBulk();
-    });
-    card.appendChild(check);
-
-    const thumb = document.createElement('img');
-    thumb.className = 'bulkThumb';
-    thumb.alt = '';
-    thumb.src = item.resultUrl ?? item.originalUrl;
-    if (item.resultUrl && item.background && !isTransparent(item.background)) {
-      thumb.style.backgroundImage = 'none';
-      thumb.style.backgroundColor = toRgba(item.background);
-    }
-    const thumbWrap = document.createElement('div');
-    thumbWrap.className = 'cardThumbWrap';
-    thumbWrap.appendChild(thumb);
-    thumbWrap.appendChild(
-      createCardEditButton({ kind: 'bulk', id: item.id }, bulkResults.has(item.id), item.name),
-    );
-    card.appendChild(thumbWrap);
-
-    const meta = document.createElement('div');
-    meta.className = 'bulkMeta';
-    const name = document.createElement('span');
-    name.className = 'bulkName';
-    name.textContent = item.name;
-    const dims = document.createElement('span');
-    dims.className = 'bulkDims';
-    dims.textContent = formatDims(item.width, item.height);
-    meta.appendChild(name);
-    meta.appendChild(dims);
-    card.appendChild(meta);
-
-    const status = document.createElement('span');
-    status.className = 'bulkItemStatus';
-    status.textContent = bulkStatusLabel(item);
-    card.appendChild(status);
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'bulkRemove';
-    remove.setAttribute('aria-label', `Remove ${item.name}`);
-    remove.textContent = '×';
-    remove.disabled = bulkBatchRunning;
-    remove.addEventListener('click', (e) => {
-      e.stopPropagation();
-      removeBulkFile(item.id);
-    });
-    card.appendChild(remove);
-    bulkGridEl.appendChild(card);
-  }
-  updateBulkToolbar();
-  updateBulkStatus();
-  updateDownloadUi();
-}
-
-function removeBulkFile(id: number): void {
-  const { state, revoked } = removeBulkItem(bulkState, id);
-  bulkState = state;
-  for (const url of revoked) URL.revokeObjectURL(url);
-  bulkBlobs.delete(id);
-  bulkResults.delete(id);
-  renderBulk();
-}
-
-function removeSelectedBulkFiles(): void {
-  const ids = [...bulkState.checkedIds];
-  if (!ids.length) return;
-  const { state, revoked } = removeBulkItems(bulkState, ids);
-  bulkState = state;
-  for (const url of revoked) URL.revokeObjectURL(url);
-  for (const id of ids) {
-    bulkBlobs.delete(id);
-    bulkResults.delete(id);
-  }
-  renderBulk();
-  log(`Bulk: removed ${ids.length} image(s).`);
-}
-
-function applyBulkBackground(choice: BackgroundChoice | null): void {
-  const targets = [...bulkState.checkedIds];
-  if (!targets.length) return;
-  bulkState = setBulkBackground(bulkState, targets, choice);
-  renderBulk();
-  log(
-    choice
-      ? `Bulk background: ${describeChoice(choice)} for ${targets.length} image(s).`
-      : `Bulk background: cleared for ${targets.length} image(s).`,
-  );
-}
-
-function pickBulkFiles(): void {
-  if (isRmBgProcessing()) {
-    showToast('Wait for the current background removal queue to finish before adding images.', {
-      kind: 'warn',
-    });
-    return;
-  }
-  if (bulkCapacity(bulkState) === 0) {
-    showToast(
-      `Bulk handles up to ${BULK_LIMIT} active images. Wait for the batch to finish or remove one.`,
-      { kind: 'warn' },
-    );
-    return;
-  }
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = 'image/jpeg,image/png,image/webp';
-  input.multiple = true;
-  input.onchange = () => void addBulkFiles(Array.from(input.files ?? []));
-  input.click();
-}
-
-async function addBulkFiles(files: File[]): Promise<void> {
-  const capacity = bulkCapacity(bulkState);
-  if (capacity === 0) {
-    showToast(
-      `Bulk handles up to ${BULK_LIMIT} active images. Wait for the batch to finish or remove one.`,
-      { kind: 'warn' },
-    );
-    return;
-  }
-  if (files.length > capacity) {
-    showToast(`Bulk handles up to ${BULK_LIMIT} active images; adding the first ${capacity}.`, {
-      kind: 'warn',
-    });
-  }
-  for (const file of files.slice(0, capacity)) {
-    const typeCheck = validateFileTypeAndSize(file);
-    if (!typeCheck.ok) {
-      error(typeCheck.reason, 'upload');
-      continue;
-    }
-    const url = URL.createObjectURL(file);
-    let img: HTMLImageElement;
-    try {
-      img = await loadImageElement(url);
-    } catch {
-      URL.revokeObjectURL(url);
-      error('Failed to decode image', 'upload');
-      continue;
-    }
-    const sourceScale = sourceScaleDecision(img.naturalWidth, img.naturalHeight);
-    if (sourceScale.downscaled) log(sourceScale.reason);
-    const dimCheck = validateDimensions(sourceScale.width, sourceScale.height);
-    if (!dimCheck.ok) {
-      URL.revokeObjectURL(url);
-      error(dimCheck.reason, 'upload');
-      continue;
-    }
-    // The card thumbnail must not keep a full-resolution decode alive for every
-    // queued photo; a batch of five phone photos is the worst case for memory.
-    let displayUrl = url;
-    if (sourceScale.downscaled) {
-      const canvas = document.createElement('canvas');
-      canvas.width = sourceScale.width;
-      canvas.height = sourceScale.height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const scaledBlob = await canvasToPngBlob(canvas);
-      if (scaledBlob) {
-        displayUrl = URL.createObjectURL(scaledBlob);
-        URL.revokeObjectURL(url);
-      }
-    }
-    const added = addBulkItem(bulkState, {
-      name: file.name || `Photo ${bulkState.nextId}`,
-      width: sourceScale.width,
-      height: sourceScale.height,
-      originalUrl: displayUrl,
-    });
-    bulkState = added.state;
-    if (!added.item) {
-      URL.revokeObjectURL(displayUrl);
-      break;
-    }
-    bulkBlobs.set(added.item.id, file);
-  }
-  renderBulk();
-  log(`Bulk: ${bulkState.items.length} image(s) in the queue.`);
-  // Adding photos is the trigger: the batch starts on its own.
-  if (bulkState.items.some((item) => item.status === 'queued')) void processBulkBatch();
-}
-
-bulkPickBtn?.addEventListener('click', pickBulkFiles);
-bulkEmptyPickBtn?.addEventListener('click', pickBulkFiles);
-bulkSelectAllEl?.addEventListener('change', () => {
-  bulkState = setBulkCheckedAll(bulkState, bulkSelectAllEl.checked);
-  renderBulk();
-});
-bulkDeleteSelectedBtn?.addEventListener('click', removeSelectedBulkFiles);
-bulkBgButton?.addEventListener('click', () => {
-  colorPicker.toggle(bulkBgButton, bulkBackground, (choice) => {
-    bulkBackground = choice;
-    updateBulkBackgroundUi();
-    applyBulkBackground(choice);
-  });
-});
-updateBulkBackgroundUi();
-renderBulk();
-
-// A bulk batch drives the same single-image pipeline, so it temporarily takes
-// over the step editor. Snapshot the step photo/result and put them back when the
-// batch ends; the user's single-image work is never lost.
-interface StepSnapshot {
-  image: HTMLImageElement | null;
-  imageData: ImageData | null;
-  objectUrl: string | null;
-  imageName: string;
-  result: HTMLCanvasElement | null;
-  preview: HTMLCanvasElement | null;
-  resultImageData: ImageData | null;
-  compareBeforeUrl: string | null;
-  alpha: Uint8ClampedArray | null;
-  view: typeof studioView;
-  settingsKey: string | null;
-}
-
-function snapshotStep(): StepSnapshot {
-  return {
-    image: currentImage,
-    imageData: currentImageData,
-    objectUrl: currentObjectUrl,
-    imageName: currentImageName,
-    result: lastResultCanvas,
-    preview: lastPreviewCanvas,
-    resultImageData: lastResultImageData,
-    compareBeforeUrl: resultCompareBeforeUrl,
-    alpha: lastResultAlpha,
-    view: studioView,
-    settingsKey: resultSettingsKey,
-  };
-}
-
-function restoreStep(snapshot: StepSnapshot): void {
-  invalidateActiveJob();
-  if (currentObjectUrl && currentObjectUrl !== snapshot.objectUrl) {
-    URL.revokeObjectURL(currentObjectUrl);
-  }
-  currentImage = snapshot.image;
-  currentImageData = snapshot.imageData;
-  currentObjectUrl = snapshot.objectUrl;
-  currentImageName = snapshot.imageName;
-  lastResultCanvas = snapshot.result;
-  productOffset = { x: 0, y: 0 };
-  lastPreviewCanvas = snapshot.preview;
-  lastResultImageData = snapshot.resultImageData;
-  resultCompareBeforeUrl = snapshot.compareBeforeUrl;
-  lastResultAlpha = snapshot.alpha;
-  outputBox.innerHTML = '';
-  outputBox.classList.remove('hasResultCompare');
-  resultCompareFigure = null;
-  if (snapshot.objectUrl) {
-    inputPreviewImg.src = snapshot.objectUrl;
-    inputPreviewEl.hidden = false;
-    stepInputEl.classList.add('has-preview');
-  } else {
-    inputPreviewImg.removeAttribute('src');
-    inputPreviewEl.hidden = true;
-    stepInputEl.classList.remove('has-preview');
-  }
-  outputSection.hidden = !snapshot.result;
-  // Keep whatever tab the user is on: the batch normally leaves them on Bulk to
-  // download, but a manual tab switch during the run is respected.
-  studioView = { ...snapshot.view, tab: studioView.tab };
-  resultSettingsKey = snapshot.settingsKey;
-  applyStudioView();
-  if (snapshot.result) {
-    renderResultPreview();
-    applyFormatUi();
-  }
-}
-
-interface EngineSnapshot {
-  maskAdjust: MaskAdjust;
-  tileGrid: TileGrid;
-  refine: FastRefinementConfig;
-}
-
-function snapshotEngine(): EngineSnapshot {
-  return {
-    maskAdjust: { ...maskAdjust },
-    tileGrid,
-    refine: {
-      ...refineConfig,
-      maskUpscale: { ...refineConfig.maskUpscale },
-      edgeRefinement: { ...refineConfig.edgeRefinement },
-      cleanup: { ...refineConfig.cleanup },
-      performance: { ...refineConfig.performance },
-    },
-  };
-}
-
-// Bulk runs never inherit the experimental Photo/Result engine controls: the
-// batch uses the stock mask adjustment, a single full-image pass, and the
-// default refinement config. The user's settings are restored when it ends.
-function applyDefaultEngine(): void {
-  maskAdjust = { ...DEFAULT_MASK_ADJUST };
-  tileGrid = 1;
-  Object.assign(refineConfig, resolveRefinementConfig());
-  applyMaskUi();
-  applyTilingUi();
-  applyRefineUi();
-  updateReprocessButton();
-}
-
-function restoreEngine(snapshot: EngineSnapshot): void {
-  maskAdjust = snapshot.maskAdjust;
-  tileGrid = snapshot.tileGrid;
-  Object.assign(refineConfig, snapshot.refine);
-  applyMaskUi();
-  applyTilingUi();
-  applyRefineUi();
-  updateReprocessButton();
-}
-
-async function processBulkBatch(): Promise<void> {
-  if (bulkBatchRunning) return;
-  if (modelError) {
-    showToast(modelError, { kind: 'error' });
-    return;
-  }
-  let pending = bulkState.items.filter((item) => item.status !== 'done');
-  if (!pending.length) return;
-
-  bulkBatchRunning = true;
-  let snapshot: StepSnapshot | null = null;
-  let engine: EngineSnapshot | null = null;
-  try {
-    // Adding photos starts the batch even while a single photo is still running;
-    // wait for that run instead of dropping the request.
-    if (studioView.running && activeRunPromise) {
-      log('Bulk: waiting for the current photo to finish first.');
-      await activeRunPromise;
-      pending = bulkState.items.filter((item) => item.status !== 'done');
-      if (!pending.length) return;
-    }
-    snapshot = snapshotStep();
-    engine = snapshotEngine();
-    protectedObjectUrl = currentObjectUrl;
-    bulkTabPinned = true;
-    downloadConsentDeclined = false;
-    setStudioTab('bulk', true);
-    applyDefaultEngine();
-    log('Bulk: using the default engine settings.');
-    renderBulk();
-    const total = pending.length;
-    let index = 0;
-    for (const item of pending) {
-      index += 1;
-      bulkState = updateBulkItem(bulkState, item.id, { status: 'processing', error: null });
-      renderBulk();
-      const blob = bulkBlobs.get(item.id);
-      if (!blob) {
-        bulkState = updateBulkItem(bulkState, item.id, {
-          status: 'error',
-          error: 'Source photo is no longer available',
-        });
-        renderBulk();
-        continue;
-      }
-      log(`Bulk ${index}/${total}: processing a ${item.width}x${item.height} photo.`);
-      const file = new File([blob], item.name, { type: blob.type || 'image/png' });
-      const revisionBefore = resultRevision;
-      await loadImageFromFile(file);
-      const run = activeRunPromise;
-      if (run) await run;
-      if (downloadConsentDeclined) {
-        bulkState = updateBulkItem(bulkState, item.id, {
-          status: 'error',
-          error: 'Model download not confirmed',
-        });
-        log('Bulk run stopped: the model download was not confirmed.');
-        break;
-      }
-      await waitForJobSettled();
-      // A run that never painted a result must not reuse the previous item's
-      // canvas; resultRevision only moves when a fresh result lands.
-      const canvas = resultRevision !== revisionBefore ? lastResultCanvas : null;
-      if (canvas) {
-        bulkResults.set(item.id, canvas);
-        const png = await canvasToPngBlob(previewFromCanvas(canvas));
-        const resultUrl = png ? URL.createObjectURL(png) : null;
-        bulkState = updateBulkItem(bulkState, item.id, { status: 'done', resultUrl });
-        log(`Bulk ${index}/${total}: cut-out ready (${canvas.width}x${canvas.height}).`);
-      } else {
-        bulkState = updateBulkItem(bulkState, item.id, { status: 'error', error: 'No cut-out produced' });
-        log(`Bulk ${index}/${total}: no cut-out produced.`);
-      }
-      renderBulk();
-    }
-  } finally {
-    bulkBatchRunning = false;
-    bulkTabPinned = false;
-    if (snapshot) restoreStep(snapshot);
-    if (engine) restoreEngine(engine);
-    protectedObjectUrl = null;
-    renderBulk();
-    log(`Bulk finished: ${bulkDoneCount(bulkState)} of ${bulkState.items.length} cut-out(s).`);
-  }
 }
 
 // ——— Info bubbles ———
@@ -6454,25 +5532,6 @@ inputProcessBtn?.addEventListener('click', (event) => {
   startProcessing();
 });
 inputProcessBtn?.addEventListener('keydown', (event) => event.stopPropagation());
-processBtn?.addEventListener('click', () => startProcessing());
-
-openInPhotoBtn?.addEventListener('click', () => void openImageIn('photo'));
-openInSceneBtn?.addEventListener('click', () => void openImageIn('scene'));
-openInSocialBtn?.addEventListener('click', () => void openImageIn('social'));
-document.addEventListener('pointerdown', (event) => {
-  if (!openInMenuEl || openInMenuEl.hidden) return;
-  const target = event.target as Element | null;
-  if (openInMenuEl.contains(event.target as Node)) return;
-  if (target?.closest?.('.cardEditBtn')) return;
-  hideOpenInMenu();
-});
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && openInMenuEl && !openInMenuEl.hidden) {
-    hideOpenInMenu();
-  }
-});
-window.addEventListener('resize', hideOpenInMenu);
-window.addEventListener('scroll', hideOpenInMenu, true);
 
 // Restore every engine control to its default: the GPU gate's provider, mask
 // threshold/feather off, tiling off, and the stock edge-refinement config.
@@ -7310,16 +6369,12 @@ function showMeteredPausePrompt(): void {
 // it as a confirmation (the background fetch loop can download for free).
 let downloadPromptPromise: Promise<boolean> | null = null;
 let downloadPromptResolve: ((confirmed: boolean) => void) | null = null;
-// Set when the prompt is dismissed, so a bulk batch stops instead of asking
-// again for every remaining photo.
-let downloadConsentDeclined = false;
 
 function requestDownloadConfirmation(): Promise<boolean> {
   if (!selectedModel) return Promise.resolve(true);
   if (sessionStorage.getItem('remove-bg:download-confirmed') === '1') {
     return Promise.resolve(true);
   }
-  downloadConsentDeclined = false;
   if (!downloadPromptPromise) {
     showNetWarn();
     downloadPromptPromise = new Promise<boolean>((resolve) => {
@@ -7331,7 +6386,6 @@ function requestDownloadConfirmation(): Promise<boolean> {
 
 function settleDownloadPrompt(confirmed: boolean): void {
   netWarnEl.hidden = true;
-  downloadConsentDeclined = !confirmed;
   downloadPromptResolve?.(confirmed);
   downloadPromptResolve = null;
   downloadPromptPromise = null;

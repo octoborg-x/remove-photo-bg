@@ -55,8 +55,8 @@ describe('adaptive downscale is wired before the pixels are read', () => {
     expect(MAIN).toMatch(/deviceClass: readDeviceMobile\(\) \? 'mobile' : 'desktop'/);
   });
 
-  it('applies the same decision to the bulk upload path', () => {
-    const body = functionBody(MAIN, 'addBulkFiles');
+  it('applies the same decision to the Library multi-upload path', () => {
+    const body = functionBody(MAIN, 'addLibraryFiles');
     expect(body.indexOf('sourceScaleDecision(')).toBeGreaterThan(-1);
     expect(body).toMatch(/width: sourceScale\.width/);
   });

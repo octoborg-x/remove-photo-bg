@@ -1,14 +1,11 @@
 // Pure presentation state for the Studio editor, kept out of main.ts so the tab
 // transitions and the console scrubber are unit-testable without a DOM.
 
-export type StudioTab = 'step' | 'scene' | 'bulk' | 'library' | 'social' | 'automation';
+export type StudioTab = 'step' | 'library' | 'automation';
 
 export const STUDIO_TABS: readonly StudioTab[] = [
   'step',
-  'scene',
-  'bulk',
   'library',
-  'social',
   'automation',
 ];
 
@@ -99,7 +96,7 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
       // state; `running` stays true so the console still shows the job as in
       // flight and a later `result` (or `error`) can settle it.
       // The tab is left alone: a late refinement must not yank a user who moved
-      // to the Bulk tab back to the photo editor.
+      // to Library or Automation back to the photo editor.
       return { ...state, hasResult: true, refining: true, percent: null };
     case 'result':
       return { ...state, running: false, hasResult: true, refining: false, percent: 100 };
@@ -118,7 +115,7 @@ export function reduceStudio(state: StudioViewState, ev: StudioEvent): StudioVie
 
 export function tabEnabled(_state: StudioViewState, _tab: StudioTab): boolean {
   // All Studio tabs stay navigable and unmasked while background removal runs;
-  // only add-image controls disable while an inference job or queue is active.
+  // only add-image controls disable while an inference job is active.
   return true;
 }
 
@@ -132,9 +129,9 @@ export function tabContentLocked(_state: StudioViewState, tab: StudioTab): boole
   return tabPreviewOnly(tab);
 }
 
-/** The console and engine controls belong to the editors that run inference. */
+/** The console and engine controls belong to the Photo editor. */
 export function tabHasEngineControls(tab: StudioTab): boolean {
-  return tab === 'step' || tab === 'bulk';
+  return tab === 'step';
 }
 
 // The console is user-visible, so it must not leak the private repository, the

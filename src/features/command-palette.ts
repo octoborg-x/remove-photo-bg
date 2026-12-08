@@ -5,7 +5,7 @@
 export type CommandCategory = 'Studio' | 'Samples' | 'Navigation' | 'Appearance';
 
 export type CommandAction =
-  | { type: 'open-studio'; tab?: 'step' | 'bulk' | 'automation' }
+  | { type: 'open-studio'; tab?: 'step' | 'library' | 'automation' }
   | { type: 'load-sample'; url: string; filename: string }
   | { type: 'scroll-to'; selector: string }
   | { type: 'set-theme'; mode: 'light' | 'dark' | 'system' };
@@ -31,13 +31,13 @@ export const COMMAND_ITEMS: readonly CommandItem[] = [
     action: { type: 'open-studio', tab: 'step' },
   },
   {
-    id: 'studio-bulk',
-    label: 'Batch Process Photos (Bulk)',
-    description: 'Queue up to five product photos and download a ZIP archive',
+    id: 'studio-library',
+    label: 'Open Session Library',
+    description: 'Manage up to five photos and send any image to the editor',
     category: 'Studio',
-    shortcut: 'B',
-    keywords: ['bulk', 'batch', 'zip', 'multiple', 'five', 'ecommerce'],
-    action: { type: 'open-studio', tab: 'bulk' },
+    shortcut: 'L',
+    keywords: ['library', 'photos', 'five', 'session', 'images'],
+    action: { type: 'open-studio', tab: 'library' },
   },
   {
     id: 'sample-perfume',

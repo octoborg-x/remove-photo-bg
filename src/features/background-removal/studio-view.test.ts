@@ -88,25 +88,22 @@ describe('reduceStudio step transitions', () => {
   });
 
   it('keeps all tabs enabled while background removal is running', () => {
-    expect(tabEnabled(initialStudioView(), 'bulk')).toBe(true);
+    expect(tabEnabled(initialStudioView(), 'library')).toBe(true);
     const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
     for (const tab of STUDIO_TABS) {
       expect(tabEnabled(running, tab)).toBe(true);
     }
-    const onBulk = { ...running, tab: 'bulk' as const };
-    expect(tabEnabled(onBulk, 'bulk')).toBe(true);
+    const onLibrary = { ...running, tab: 'library' as const };
+    expect(tabEnabled(onLibrary, 'library')).toBe(true);
   });
 
-  it('lists the tabs in Photo, Scene, Bulk, Library, Social, Automation order', () => {
-    expect(STUDIO_TABS).toEqual(['step', 'scene', 'bulk', 'library', 'social', 'automation']);
+  it('lists the tabs in Photo, Library, Automation order', () => {
+    expect(STUDIO_TABS).toEqual(['step', 'library', 'automation']);
   });
 
-  it('the console and engine controls belong to the inference editors', () => {
+  it('the console and engine controls belong to the Photo inference editor', () => {
     expect(tabHasEngineControls('step')).toBe(true);
-    expect(tabHasEngineControls('bulk')).toBe(true);
-    expect(tabHasEngineControls('scene')).toBe(false);
     expect(tabHasEngineControls('library')).toBe(false);
-    expect(tabHasEngineControls('social')).toBe(false);
     expect(tabHasEngineControls('automation')).toBe(false);
   });
 
@@ -114,17 +111,6 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(initialStudioView(), 'library')).toBe(true);
     const running = run([{ type: 'select-image' }, { type: 'run-start' }]);
     expect(tabEnabled(running, 'library')).toBe(true);
-  });
-
-  it('the scene tab is live and only asks for a photo while there is no result', () => {
-    expect(tabEnabled(initialStudioView(), 'scene')).toBe(true);
-    expect(tabContentLocked(initialStudioView(), 'scene')).toBe(false);
-    const withResult = run([{ type: 'run-start' }, { type: 'result' }]);
-    expect(tabEnabled(withResult, 'scene')).toBe(true);
-    expect(tabContentLocked(withResult, 'scene')).toBe(false);
-    const preview = run([{ type: 'run-start' }, { type: 'preview' }]);
-    expect(tabEnabled(preview, 'scene')).toBe(true);
-    expect(tabContentLocked(preview, 'scene')).toBe(false);
   });
 
   it('every editor tab is live and unlocked', () => {
@@ -141,10 +127,10 @@ describe('reduceStudio step transitions', () => {
     expect(tabEnabled(initialStudioView(), 'automation')).toBe(true);
   });
 
-  it('a late result does not yank the user off the Bulk tab', () => {
-    const onBulk = { ...run([{ type: 'preview' }]), tab: 'bulk' as const };
-    const settled = reduceStudio(onBulk, { type: 'result' });
-    expect(settled.tab).toBe('bulk');
+  it('a late result does not yank the user off the Library tab', () => {
+    const onLibrary = { ...run([{ type: 'preview' }]), tab: 'library' as const };
+    const settled = reduceStudio(onLibrary, { type: 'result' });
+    expect(settled.tab).toBe('library');
     expect(settled.hasResult).toBe(true);
     expect(settled.refining).toBe(false);
   });

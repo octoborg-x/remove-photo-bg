@@ -1,7 +1,17 @@
-// Social export panel: pick the photo cut-out or the scene composite, a
-// platform and a set of sizes, then download the chosen renders as one ZIP.
+// Export panel inside the merged Photo sidebar:
+// 1. Custom dimensions (width x height, aspect lock, format, single download)
+// 2. Platform dimensions (social presets ZIP export across Photo or Scene/Composite)
 
 import { createZipBlob, dataUrlToBytes } from '../background-removal/zip';
+import {
+  EXPORT_FORMATS,
+  canEncode,
+  canvasToDataUrl,
+  exportFormatInfo,
+  isExportFormat,
+  type ExportFormat,
+} from '../background-removal/export-image';
+import { DEFAULT_BACKGROUND, type BackgroundChoice } from '../background-removal/background-color';
 import {
   SOCIAL_PLATFORMS,
   defaultSocialPlatform,
@@ -17,13 +27,19 @@ import type { SocialPresetSettings } from '../automation/preset-types';
 
 export type SocialSourceKind = 'photo' | 'scene';
 
+const CUSTOM_MAX_SIDE = 8192;
+
 export interface SocialPanelOptions {
   root: HTMLElement;
   /** The current cut-out, or null before the first result. */
   getProduct: () => HTMLCanvasElement | null;
-  /** The last scene composite, or null until the Scene tab has rendered one. */
+  /** The active composite canvas, or null when Scene/Shadow/Effects are off. */
   getScene?: () => HTMLCanvasElement | null;
-  /** Renders the current scene at an arbitrary size, for full-resolution exports. */
+  /** True when Scene, Shadow, or Photography Effects are active. */
+  isCompositeActive?: () => boolean;
+  /** Photo-level background fill for plain cut-out / custom exports. */
+  getPhotoBackground?: () => { background: BackgroundChoice; bgVisible: boolean };
+  /** Renders the active composite (Scene / Shadow / Effects) at exact size. */
   renderScene?: (width: number, height: number) => Promise<HTMLCanvasElement | null>;
   /** Jump to the Photo tab when no cut-out is ready yet. */
   onGoToPhoto?: () => void;
@@ -33,9 +49,9 @@ export interface SocialPanelOptions {
 }
 
 export interface SocialPanel {
-  /** The cut-out or scene changed (new run, retouch, restored result). */
+  /** The cut-out or composite changed (new run, edit, layer toggle). */
   refreshSource(): void;
-  /** Read current Social export settings as a serializable preset payload. */
+  /** Read current Platform export settings as a serializable preset payload. */
   getPresetSettings(): SocialPresetSettings;
   /** Apply a saved Social preset payload to the panel. */
   applyPresetSettings(settings: SocialPresetSettings): void;
@@ -56,23 +72,60 @@ function template(): string {
   const platformOptions = SOCIAL_PLATFORMS.map(
     (platform) => `<option value="${platform.id}">${platform.label}</option>`,
   ).join('');
+  const formatOptions = EXPORT_FORMATS.map((fmt) => {
+    const supported = canEncode(fmt.id);
+    return `<option value="${fmt.id}"${supported ? '' : ' disabled'}>${fmt.label}${supported ? '' : ' (unsupported)'}</option>`;
+  }).join('');
+
   return `
-    <div class="socialPanelInner">
+    <div class="socialPanelInner exportPanelInner">
+      <section class="socialSection exportCustomSection" aria-labelledby="exportCustomHeading">
+        <div class="socialSourceHead">
+          <h4 id="exportCustomHeading" class="socialSectionTitle">1. Custom dimensions</h4>
+          <label class="exportCustomLockLabel">
+            <input id="exportCustomLock" type="checkbox" checked />
+            <span>Lock ratio</span>
+          </label>
+        </div>
+        <div class="exportCustomDimsRow">
+          <label class="socialField exportDimField" for="exportCustomWidth">
+            <span>Width (px)</span>
+            <input id="exportCustomWidth" class="exportDimInput" type="number" min="1" max="${CUSTOM_MAX_SIDE}" step="1" value="1080" />
+          </label>
+          <span class="exportDimTimes" aria-hidden="true">×</span>
+          <label class="socialField exportDimField" for="exportCustomHeight">
+            <span>Height (px)</span>
+            <input id="exportCustomHeight" class="exportDimInput" type="number" min="1" max="${CUSTOM_MAX_SIDE}" step="1" value="1080" />
+          </label>
+        </div>
+        <div class="exportCustomActionRow">
+          <label class="socialField exportFormatField" for="exportCustomFormat">
+            <span>Format</span>
+            <select id="exportCustomFormat" class="socialSelect">${formatOptions}</select>
+          </label>
+          <button id="exportCustomBtn" type="button" class="socialExportBtn btn-obsidian exportCustomBtn" disabled>
+            Download
+          </button>
+        </div>
+      </section>
+
+      <div class="exportDivider" aria-hidden="true"></div>
+
       <section class="socialSection" aria-labelledby="socialSourceHeading">
         <div class="socialSourceHead">
-          <h4 id="socialSourceHeading" class="socialSectionTitle">1. Photo or scene <span class="socialRequired">Required</span></h4>
+          <h4 id="socialSourceHeading" class="socialSectionTitle">2. Platform dimensions</h4>
           <div id="socialSourceSwitch" class="socialSourceSwitch" role="group" aria-label="Choose the export source">
             <button type="button" class="socialSourceOption" data-source="photo" aria-pressed="true">Photo</button>
             <button type="button" class="socialSourceOption" data-source="scene" aria-pressed="false">Scene</button>
           </div>
         </div>
         <div id="socialSource" class="socialSourceCard" data-ready="false" data-source="photo">
-          <span class="socialSourceThumb"><canvas id="socialSourceCanvas" width="96" height="96"></canvas></span>
+          <span class="socialSourceThumb"><canvas id="socialSourceCanvas" width="72" height="72"></canvas></span>
           <span class="socialSourceBody">
-            <span id="socialSourceTitle" class="socialSourceTitle">No photo or scene selected</span>
-            <span id="socialSourceHint" class="socialSourceHint">Process a photo in the Photo tab first.</span>
+            <span id="socialSourceTitle" class="socialSourceTitle">No photo ready</span>
+            <span id="socialSourceHint" class="socialSourceHint">Process a photo first.</span>
             <span class="socialSourceActions">
-              <button id="socialGoPhoto" type="button" class="panelLockGoBtn" hidden>Open Photo tab</button>
+              <button id="socialGoPhoto" type="button" class="panelLockGoBtn" hidden>Choose photo</button>
             </span>
           </span>
         </div>
@@ -80,20 +133,20 @@ function template(): string {
 
       <div class="socialSelectors">
         <label class="socialField" for="socialPlatform">
-          <span>2. Platform</span>
+          <span>Platform</span>
           <select id="socialPlatform" class="socialSelect">${platformOptions}</select>
         </label>
       </div>
 
       <section class="socialSection" aria-labelledby="socialSizesHeading">
         <div class="socialSizesHead">
-          <h4 id="socialSizesHeading" class="socialSectionTitle">3. Available dimensions</h4>
+          <h4 id="socialSizesHeading" class="socialSectionTitle">Available presets</h4>
           <div class="socialSizesTools">
             <label class="socialSelectAll"><input id="socialSelectAll" type="checkbox" /> Select all</label>
             <span id="socialSelectionCount" class="socialSelectionCount">0 / 0</span>
           </div>
         </div>
-        <div id="socialGrid" class="socialGrid" role="group" aria-label="Export dimensions"></div>
+        <div id="socialGrid" class="socialGrid" role="group" aria-label="Platform dimensions"></div>
       </section>
 
       <div class="socialActions">
@@ -112,9 +165,15 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
 
   const must = <T extends HTMLElement>(id: string): T => {
     const el = document.getElementById(id);
-    if (!el) throw new Error(`Social panel element missing: #${id}`);
+    if (!el) throw new Error(`Export panel element missing: #${id}`);
     return el as T;
   };
+
+  const customWidthEl = must<HTMLInputElement>('exportCustomWidth');
+  const customHeightEl = must<HTMLInputElement>('exportCustomHeight');
+  const customLockEl = must<HTMLInputElement>('exportCustomLock');
+  const customFormatEl = must<HTMLSelectElement>('exportCustomFormat');
+  const customExportBtn = must<HTMLButtonElement>('exportCustomBtn');
 
   const platformSelect = must<HTMLSelectElement>('socialPlatform');
   const gridEl = must<HTMLElement>('socialGrid');
@@ -136,10 +195,10 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   let platform: SocialPlatform = defaultSocialPlatform();
   let sourceKind: SocialSourceKind = 'photo';
   let exporting = false;
-  // Cached so the panel can be built before the studio's result canvas exists
-  // (`getProduct` is a closure declared later in main.ts).
   let cachedProduct: HTMLCanvasElement | null = null;
   let cachedScene: HTMLCanvasElement | null = null;
+  let customAspect = 1;
+  let customDimsSeeded = false;
 
   const log = (message: string): void => options.log?.(message);
   const setStatus = (message: string): void => {
@@ -148,6 +207,11 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
 
   function currentSource(): HTMLCanvasElement | null {
     return sourceKind === 'scene' ? cachedScene : cachedProduct;
+  }
+
+  function clampDim(val: number, fallback: number): number {
+    if (!Number.isFinite(val)) return fallback;
+    return Math.max(1, Math.min(CUSTOM_MAX_SIDE, Math.round(val)));
   }
 
   function drawContained(
@@ -178,30 +242,47 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     }
     sourceEl.dataset.source = sourceKind;
     sourceEl.dataset.ready = String(Boolean(currentSource()));
+    customExportBtn.disabled = exporting || !currentSource();
+  }
+
+  function syncCustomDimsToSource(source: HTMLCanvasElement | null): void {
+    if (!source || source.width <= 0 || source.height <= 0) {
+      customDimsSeeded = false;
+      return;
+    }
+    customAspect = source.width / source.height;
+    if (!customDimsSeeded) {
+      customWidthEl.value = String(source.width);
+      customHeightEl.value = String(source.height);
+      customDimsSeeded = true;
+    }
   }
 
   function refreshSource(): void {
     cachedProduct = options.getProduct();
     cachedScene = options.getScene?.() ?? null;
-    // Losing the scene (new photo, cleared result) must not leave the panel
-    // pointing at an empty source.
-    if (sourceKind === 'scene' && !cachedScene && cachedProduct) sourceKind = 'photo';
+    if (options.isCompositeActive?.() && cachedScene) {
+      sourceKind = 'scene';
+    } else if (sourceKind === 'scene' && !cachedScene && cachedProduct) {
+      sourceKind = 'photo';
+    }
     syncSourceUi();
 
     const source = currentSource();
+    syncCustomDimsToSource(source);
     const isScene = sourceKind === 'scene';
     goPhotoBtn.hidden = Boolean(cachedProduct) || !options.onGoToPhoto;
     if (source) {
-      sourceTitleEl.textContent = isScene ? 'Scene composite' : 'Photo cut-out';
+      sourceTitleEl.textContent = isScene ? 'Scene / composite' : 'Photo cut-out';
       sourceHintEl.textContent = isScene
-        ? 'Background included — exports at the selected size'
-        : `${source.width} × ${source.height} — transparent, ready to export`;
-      drawContained(sourceCanvas, source, 96, 96);
+        ? 'Active layers included at selected size'
+        : `${source.width} × ${source.height} — ready to export`;
+      drawContained(sourceCanvas, source, 72, 72);
     } else {
-      sourceTitleEl.textContent = 'No photo or scene selected';
+      sourceTitleEl.textContent = 'No photo ready';
       sourceHintEl.textContent = cachedProduct
-        ? 'Open the Scene tab to build a scene first.'
-        : 'Process a photo in the Photo tab first.';
+        ? 'Turn on Scene, Shadow, or Effects to export composite.'
+        : 'Process a photo first.';
       const ctx = sourceCanvas.getContext('2d');
       ctx?.clearRect(0, 0, sourceCanvas.width, sourceCanvas.height);
     }
@@ -262,6 +343,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     exportBtn.textContent = exporting
       ? 'Preparing ZIP…'
       : `Export ${count || ''} selected as ZIP`.replace(/\s+/g, ' ');
+    customExportBtn.disabled = exporting || !currentSource();
   }
 
   function choosePlatform(id: string): void {
@@ -279,18 +361,62 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     refreshSource();
   }
 
-  async function renderFormat(
+  async function renderAtSize(
     source: HTMLCanvasElement,
     kind: SocialSourceKind,
-    format: SocialPlatform['formats'][number],
+    width: number,
+    height: number,
   ): Promise<HTMLCanvasElement> {
-    if (kind === 'scene' && options.renderScene) {
-      const rendered = await options.renderScene(format.width, format.height);
+    if ((kind === 'scene' || options.isCompositeActive?.()) && options.renderScene) {
+      const rendered = await options.renderScene(width, height);
       if (rendered) return rendered;
     }
     const canvas = document.createElement('canvas');
-    drawContained(canvas, source, format.width, format.height);
+    drawContained(canvas, source, width, height);
     return canvas;
+  }
+
+  async function exportCustom(): Promise<void> {
+    if (exporting) return;
+    const source = currentSource();
+    if (!source) return;
+    const width = clampDim(Number(customWidthEl.value), source.width);
+    const height = clampDim(Number(customHeightEl.value), source.height);
+    customWidthEl.value = String(width);
+    customHeightEl.value = String(height);
+
+    const rawFmt = customFormatEl.value;
+    const format: ExportFormat = isExportFormat(rawFmt) && canEncode(rawFmt) ? rawFmt : 'png';
+    const info = exportFormatInfo(format);
+
+    const base = await options.promptFilename(`export-${width}x${height}`);
+    if (!base) return;
+
+    exporting = true;
+    setStatus('');
+    updateSelection();
+    root.setAttribute('aria-busy', 'true');
+    try {
+      const canvas = await renderAtSize(source, sourceKind, width, height);
+      const photoBg = options.getPhotoBackground?.();
+      const bg: BackgroundChoice =
+        sourceKind === 'photo' && photoBg?.bgVisible && photoBg.background
+          ? photoBg.background
+          : DEFAULT_BACKGROUND;
+      const dataUrl = canvasToDataUrl(canvas, format, bg);
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `${base.replace(/\.[^.]+$/, '')}.${info.extension}`;
+      link.click();
+      setStatus(`Downloaded ${width} × ${height} ${info.label}.`);
+      log(`Custom export: ${width}×${height} ${info.label}.`);
+    } catch (err) {
+      setStatus(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed.');
+    } finally {
+      exporting = false;
+      updateSelection();
+      root.removeAttribute('aria-busy');
+    }
   }
 
   async function exportSelected(): Promise<void> {
@@ -308,7 +434,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     try {
       const entries: { name: string; data: Uint8Array }[] = [];
       for (const format of formats) {
-        const canvas = await renderFormat(source, kind, format);
+        const canvas = await renderAtSize(source, kind, format.width, format.height);
         const dataUrl = canvas.toDataURL('image/png');
         entries.push({
           name: socialExportFileName(base, platform.id, format, 'png'),
@@ -322,7 +448,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       setStatus(`Exported ${entries.length} ${kind} size${entries.length === 1 ? '' : 's'}.`);
-      log(`Social export: ${entries.length} size(s) for ${platform.label} (${kind}).`);
+      log(`Platform export: ${entries.length} size(s) for ${platform.label} (${kind}).`);
     } catch (err) {
       setStatus(err instanceof Error ? `Export failed: ${err.message}` : 'Export failed.');
     } finally {
@@ -331,6 +457,25 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
       root.removeAttribute('aria-busy');
     }
   }
+
+  customWidthEl.addEventListener('input', () => {
+    const w = clampDim(Number(customWidthEl.value), 1);
+    if (customLockEl.checked && customAspect > 0) {
+      customHeightEl.value = String(clampDim(w / customAspect, 1));
+    }
+  });
+  customHeightEl.addEventListener('input', () => {
+    const h = clampDim(Number(customHeightEl.value), 1);
+    if (customLockEl.checked && customAspect > 0) {
+      customWidthEl.value = String(clampDim(h * customAspect, 1));
+    }
+  });
+  customLockEl.addEventListener('change', () => {
+    const w = clampDim(Number(customWidthEl.value), 1080);
+    const h = clampDim(Number(customHeightEl.value), 1080);
+    if (w > 0 && h > 0) customAspect = w / h;
+  });
+  customExportBtn.addEventListener('click', () => void exportCustom());
 
   for (const option of sourceOptions) {
     option.addEventListener('click', () => {
@@ -377,7 +522,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     }
     refreshSource();
     if (settings.source === 'scene' && !cachedScene) {
-      setStatus(`Loaded ${platform.label} preset (render a Scene to switch source to Scene).`);
+      setStatus(`Loaded ${platform.label} preset (enable Scene to switch source to Scene).`);
     } else {
       setStatus(`Applied ${platform.label} preset (${selected.size} size${selected.size === 1 ? '' : 's'}).`);
     }
@@ -386,9 +531,6 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   goPhotoBtn.addEventListener('click', () => options.onGoToPhoto?.());
 
   selected.add(platform.formats[0]?.id ?? '');
-  // Build the initial grid without touching `getProduct` / `getScene`: those
-  // closures read `lastResultCanvas`, which is still in its temporal dead zone
-  // while main.ts builds the panel. `renderStudioView` refreshes on first open.
   syncSourceUi();
   renderGrid();
 

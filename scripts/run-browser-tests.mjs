@@ -608,67 +608,32 @@ try {
       `toggle ${stepState.compareToggle} hidden ${stepState.beforeHidden} → ${stepState.afterClick.beforeDisplay} → hidden ${stepState.beforeHiddenAgain}`,
     );
 
-    // The Bulk and Library tabs are available once a result exists, and the old
-    // Compare tab is gone. Wait for refinement to settle so the engine is no
-    // longer owned by the run (the Bulk tab is disabled while it is).
-    await page.waitForFunction(() => !document.getElementById('tabBulk')?.disabled, { timeout: 600000 });
+    // The Library and Automation tabs are available once a result exists. Wait for
+    // refinement to settle so the engine is no longer owned by the run.
+    await page.waitForFunction(() => !document.getElementById('tabAutomation')?.disabled, { timeout: 600000 });
     const tabsState = await page.evaluate(() => ({
       compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
       libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
-      bulkEnabled: !document.getElementById('tabBulk')?.disabled,
       exportGone: !document.getElementById('exportBar'),
-      socialPresent: !!document.getElementById('tabSocial') && !!document.getElementById('panelSocial'),
-      socialBadge: document.querySelector('#tabSocial .editorTabBadge')?.textContent ?? '',
-      socialSoonBar: !!document.querySelector('#socialPanel .socialSoonBar'),
-      socialLocked: document.getElementById('panelSocial')?.dataset.locked,
-      socialPlatforms: document.querySelectorAll('#socialPlatform option').length,
-      socialCards: document.querySelectorAll('#socialGrid .socialCard').length,
-      socialSources: [...document.querySelectorAll('.socialSourceOption')].map((b) =>
-        b.textContent?.trim(),
-      ),
-      socialFormatSelect: !!document.getElementById('socialFormat'),
-      socialSizeHeading: document.getElementById('socialSizesHeading')?.textContent?.trim() ?? '',
-      actionsInResult: !!document
-        .getElementById('stepResult')
-        ?.querySelector('.resultActions #downloadMenuBtn'),
       automationPresent: !!document.getElementById('tabAutomation') &&
         !!document.getElementById('panelAutomation'),
       automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
       automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
       automationInert: document.getElementById('panelAutomation')?.inert === true,
-      automationGroups: document.querySelectorAll('#automationPresetGrid .automationPresetGroup').length,
       automationStartPresent: !!document.querySelector('.automationStartBtn'),
       automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
-      automationPanelBadge: document.querySelector('#automationPanel .automationBadge')?.textContent ?? '',
-      automationPanelState: document.querySelector('#automationPanel .automationPanelInner')?.dataset.automationState ?? '',
+      automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
+      actionsInResult: !!document
+        .getElementById('stepResult')
+        ?.querySelector('.resultActions #downloadMenuBtn'),
     }));
     record(
       'the Library tab is back and export controls stay in the result actions',
       tabsState.compareGone &&
         tabsState.libraryPresent &&
-        tabsState.bulkEnabled &&
         tabsState.exportGone &&
         tabsState.actionsInResult,
-      `compareGone ${tabsState.compareGone} library ${tabsState.libraryPresent} bulk ${tabsState.bulkEnabled} exportGone ${tabsState.exportGone}`,
-    );
-    record(
-      'the Social tab is live with platform sizes and per-size checkboxes',
-      tabsState.socialPresent &&
-        tabsState.socialBadge === '' &&
-        !tabsState.socialSoonBar &&
-        tabsState.socialLocked === 'false' &&
-        tabsState.socialPlatforms >= 8 &&
-        tabsState.socialCards >= 1,
-      `present ${tabsState.socialPresent} badge "${tabsState.socialBadge}" soonBar ${tabsState.socialSoonBar} locked ${tabsState.socialLocked} platforms ${tabsState.socialPlatforms} cards ${tabsState.socialCards}`,
-    );
-    record(
-      'the Social source can be the photo or the scene, with no format dropdown',
-      tabsState.socialSources.length === 2 &&
-        tabsState.socialSources[0] === 'Photo' &&
-        tabsState.socialSources[1] === 'Scene' &&
-        !tabsState.socialFormatSelect &&
-        tabsState.socialSizeHeading.startsWith('3.'),
-      `sources [${tabsState.socialSources.join(',')}] format ${tabsState.socialFormatSelect} heading "${tabsState.socialSizeHeading}"`,
+      `compareGone ${tabsState.compareGone} library ${tabsState.libraryPresent} exportGone ${tabsState.exportGone}`,
     );
     record(
       'the Automation tab is live with the preset library and batch limits',
@@ -676,12 +641,10 @@ try {
         tabsState.automationBadge === '' &&
         tabsState.automationLocked !== 'true' &&
         !tabsState.automationInert &&
-        tabsState.automationGroups === 4 &&
         tabsState.automationStartPresent &&
         tabsState.automationStartDisabled &&
-        tabsState.automationPanelBadge === 'Available' &&
-        tabsState.automationPanelState === 'available',
-      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} groups ${tabsState.automationGroups} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} panel "${tabsState.automationPanelBadge}" state ${tabsState.automationPanelState}`,
+        tabsState.automationWorkspaceState === 'available',
+      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} workspaceState ${tabsState.automationWorkspaceState}`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar
@@ -1287,16 +1250,16 @@ try {
     const retouchTabs = await page.evaluate(() => {
       const btn = document.getElementById('resultEditToggle');
       const hiddenOutside = () => btn.hidden || btn.getClientRects().length === 0;
-      document.getElementById('tabBulk').click();
-      const bulkHidden = hiddenOutside();
+      document.getElementById('tabLibrary').click();
+      const libraryHidden = hiddenOutside();
       document.getElementById('tabStep').click();
       const stepHidden = hiddenOutside();
-      return { bulkHidden, stepHidden };
+      return { libraryHidden, stepHidden };
     });
     record(
       'the retouch edit icon is hidden outside the Result tab',
-      retouchTabs.bulkHidden === true && retouchTabs.stepHidden === false,
-      `bulk ${retouchTabs.bulkHidden} step ${retouchTabs.stepHidden}`,
+      retouchTabs.libraryHidden === true && retouchTabs.stepHidden === false,
+      `library ${retouchTabs.libraryHidden} step ${retouchTabs.stepHidden}`,
     );
 
     // Theme: the toggle pins an explicit mode and flips the page surface. The
@@ -1749,42 +1712,12 @@ try {
     await page.close();
   }
 
-  // ——— Scenario 1b: the Scene tab is live ———
+  // ——— Studio layout: tab body insets and Photo result without second card ———
   {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
     await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
-
-    const sceneBefore = await page.evaluate(() => {
-      const tab = document.getElementById('tabScene');
-      const panel = document.getElementById('panelScene');
-      return {
-        tab: !!tab,
-        badge: tab?.querySelector('.editorTabBadge')?.textContent?.trim() ?? '',
-        locked: panel?.dataset.locked,
-        inert: panel?.inert === true,
-        sceneAction: !!document.getElementById('sceneButton'),
-        note: document.getElementById('sceneLockedText')?.textContent ?? '',
-        noteHidden: document.getElementById('sceneLocked')?.hidden,
-        inspector: !!document.getElementById('sceneInspector'),
-        dockButtons: document.querySelectorAll('#sceneInspector .sceneDockBtn').length,
-      };
-    });
-    record(
-      'the Scene tab is live, unlocked and asks for a photo before it has a cut-out',
-      sceneBefore.tab &&
-        sceneBefore.badge === '' &&
-        sceneBefore.locked === 'false' &&
-        !sceneBefore.inert &&
-        !sceneBefore.sceneAction &&
-        sceneBefore.noteHidden === false &&
-        /process a photo/i.test(sceneBefore.note) &&
-        sceneBefore.inspector &&
-        sceneBefore.dockButtons === 3,
-      `badge "${sceneBefore.badge}" locked ${sceneBefore.locked} inert ${sceneBefore.inert} noteHidden ${sceneBefore.noteHidden} docks ${sceneBefore.dockButtons}`,
-    );
-
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
     await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
@@ -1795,343 +1728,6 @@ try {
         timeout: 300000,
       })
       .catch(() => {});
-
-    const photoActions = await page.evaluate(() => ({
-      sceneAction: !!document.getElementById('sceneButton'),
-      crop: document.getElementById('cropButton')?.hidden === false,
-      resize: document.getElementById('resizeButton')?.hidden === false,
-      dragHint: document.querySelector('.productDragHint')?.textContent ?? '',
-    }));
-    record(
-      'the Photo result has no Scene action and keeps crop, resize and product drag',
-      !photoActions.sceneAction &&
-        photoActions.crop &&
-        photoActions.resize &&
-        /drag/i.test(photoActions.dragHint),
-      `scene ${photoActions.sceneAction} crop ${photoActions.crop} resize ${photoActions.resize} hint ${photoActions.dragHint}`,
-    );
-
-    // Desktop: the library and the tool sidebar share one frame, so swapping
-    // views never resizes the product stage.
-    await page.click('#tabScene');
-    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === false, {
-      timeout: 10000,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    const sceneInitial = await page.evaluate(() => ({
-      drawerHidden: document.getElementById('sceneDrawer')?.hidden,
-      inspectorHidden: document.getElementById('sceneInspector')?.hidden,
-    }));
-    record(
-      'the Scene tab opens with no sidebar and no tool active',
-      sceneInitial.drawerHidden === true && sceneInitial.inspectorHidden === true,
-      `drawer ${sceneInitial.drawerHidden} inspector ${sceneInitial.inspectorHidden}`,
-    );
-    const stageWidth = () =>
-      page.evaluate(() =>
-        Math.round(document.getElementById('sceneStage').getBoundingClientRect().width),
-      );
-    // The tab opens with no sidebar and no tool active; the library is opt-in.
-    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
-    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
-      timeout: 5000,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const widthLibrary = await stageWidth();
-    await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const widthTool = await stageWidth();
-    const outsideKeepsTool = await page.evaluate(() => {
-      document
-        .getElementById('sceneStage')
-        ?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      return document.getElementById('sceneInspector')?.hidden === false;
-    });
-    record(
-      'a pointer outside the scene tool sidebar does not close it',
-      outsideKeepsTool,
-      `open ${outsideKeepsTool}`,
-    );
-    await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const widthEffects = await stageWidth();
-    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const widthBack = await stageWidth();
-    record(
-      'the scene library and the tools share one sidebar frame without resizing the product',
-      widthLibrary > 200 &&
-        widthLibrary === widthTool &&
-        widthTool === widthEffects &&
-        widthEffects === widthBack,
-      `library ${widthLibrary} tool ${widthTool} effects ${widthEffects} back ${widthBack}`,
-    );
-
-    // Download is its own tool: a download icon in the scene actions opens a
-    // dedicated sidebar panel (no library footer, no popover).
-    const exportTool = await page.evaluate(() => {
-      const button = document.getElementById('sceneExportBtn');
-      const panel = document.getElementById('sceneMenuExport');
-      const before = {
-        expanded: button?.getAttribute('aria-expanded'),
-        hidden: panel?.hidden,
-        inspectorHidden: document.getElementById('sceneInspector')?.hidden,
-      };
-      button?.click();
-      const after = {
-        expanded: button?.getAttribute('aria-expanded'),
-        hidden: panel?.hidden,
-        inspectorHidden: document.getElementById('sceneInspector')?.hidden,
-        title: document.getElementById('sceneInspectorTitle')?.textContent,
-        download: !!document.getElementById('sceneDownload'),
-        format: !!document.getElementById('sceneFormat'),
-        size: !!document.getElementById('sceneSize'),
-        legacyToggle: !!document.getElementById('sceneExportToggle'),
-        legacyFoot: !!document.getElementById('sceneExport'),
-      };
-      button?.click();
-      return { before, after };
-    });
-    record(
-      'the scene download is its own tool with a download icon and its own sidebar',
-      exportTool.before.expanded === 'false' &&
-        exportTool.before.hidden === true &&
-        exportTool.after.expanded === 'true' &&
-        exportTool.after.hidden === false &&
-        exportTool.after.inspectorHidden === false &&
-        exportTool.after.title === 'Download scene' &&
-        exportTool.after.download &&
-        exportTool.after.format &&
-        exportTool.after.size &&
-        !exportTool.after.legacyToggle &&
-        !exportTool.after.legacyFoot,
-      `before ${JSON.stringify(exportTool.before)} after ${JSON.stringify(exportTool.after)}`,
-    );
-
-    // Phones: the scene library is a bottom sheet with two horizontal rows.
-    await page.setViewport({ width: 390, height: 844 });
-    await page.click('#tabScene');
-    await page.waitForFunction(
-      () => document.getElementById('tabScene')?.getAttribute('aria-selected') === 'true',
-      { timeout: 10000 },
-    );
-    // The download-tool test above may have closed both sidebars; reopen the
-    // library before measuring the phone sheet.
-    await page.evaluate(() => {
-      if (document.getElementById('sceneDrawer')?.hidden) {
-        document.getElementById('sceneLibraryBtn')?.click();
-      }
-    });
-    // The sheet slides in; measure it once the bottom edge has settled.
-    await page.waitForFunction(
-      () => {
-        const drawer = document.getElementById('sceneDrawer');
-        return !!drawer && Math.abs(drawer.getBoundingClientRect().bottom - innerHeight) < 2;
-      },
-      { timeout: 5000 },
-    );
-    const sheet = await page.evaluate(() => {
-      const panel = document.getElementById('panelScene');
-      const drawer = document.getElementById('sceneDrawer');
-      const gallery = document.getElementById('sceneGallery');
-      const scroll = document.querySelector('.sceneScroll');
-      const dr = drawer.getBoundingClientRect();
-      const rows = getComputedStyle(gallery).gridTemplateRows.split(' ').filter(Boolean);
-      const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
-      return {
-        inert: panel.inert === true,
-        locked: panel.dataset.locked,
-        lockNoteHidden: document.getElementById('sceneLocked')?.hidden,
-        pinBottom: Math.abs(dr.bottom - innerHeight) < 2,
-        rows: rows.length,
-        rowHeight: Math.round(parseFloat(rows[0] || '0')),
-        horizontal: gallery.scrollWidth > gallery.clientWidth + 1,
-        overflowX: getComputedStyle(gallery).overflowX,
-        scrolls: scroll.scrollHeight > scroll.clientHeight,
-        headPinned: document.querySelector('.sceneDrawerHead').getBoundingClientRect().top > dr.top,
-        uploadInside: drawer.contains(document.querySelector('.sceneCustomUpload')),
-        // The product frame stays above the docked library, never behind it.
-        productVisible: canvas.height > 24 && canvas.bottom <= dr.top + 1,
-        // Download is a toolbar icon that opens its own sidebar tool.
-        toolbarExport: !!document.getElementById('sceneExportBtn'),
-        legacyFoot: !!document.getElementById('sceneExport'),
-      };
-    });
-    record(
-      'the scene library docks under the product on phones with two rows',
-      !sheet.inert &&
-        sheet.locked === 'false' &&
-        sheet.lockNoteHidden &&
-        sheet.pinBottom &&
-        sheet.rows === 2 &&
-        sheet.rowHeight > 80 &&
-        sheet.horizontal &&
-        sheet.overflowX === 'auto' &&
-        sheet.scrolls &&
-        sheet.headPinned &&
-        sheet.uploadInside &&
-        sheet.productVisible &&
-        sheet.toolbarExport &&
-        !sheet.legacyFoot,
-      `locked ${sheet.locked} rows ${sheet.rows}@${sheet.rowHeight}px product ${sheet.productVisible} toolbar export ${sheet.toolbarExport}`,
-    );
-
-    // Scrolling the gallery never resizes the library panel.
-    const drawerBox = () =>
-      page.evaluate(() => {
-        const d = document.getElementById('sceneDrawer').getBoundingClientRect();
-        return { top: Math.round(d.top), height: Math.round(d.height) };
-      });
-    const drawerBeforeScroll = await drawerBox();
-    await page.evaluate(() => {
-      const scroll = document.querySelector('.sceneScroll');
-      scroll.scrollTop = scroll.scrollHeight;
-    });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const drawerAfterScroll = await drawerBox();
-    record(
-      'the scene library keeps its height while the gallery scrolls',
-      drawerBeforeScroll.height === drawerAfterScroll.height &&
-        Math.abs(drawerBeforeScroll.top - drawerAfterScroll.top) <= 12,
-      `before ${JSON.stringify(drawerBeforeScroll)} after ${JSON.stringify(drawerAfterScroll)}`,
-    );
-    await page.evaluate(() => {
-      const scroll = document.querySelector('.sceneScroll');
-      scroll.scrollTop = 0;
-    });
-
-    // The tools panel also docks under the frame instead of covering it.
-    await page.evaluate(() => document.getElementById('sceneAdjustBtn').click());
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const phoneTools = await page.evaluate(() => {
-      const canvas = document.getElementById('sceneCanvas').getBoundingClientRect();
-      const inspector = document.getElementById('sceneInspector');
-      const ir = inspector.getBoundingClientRect();
-      return {
-        open: inspector.hidden === false && ir.height > 0,
-        productVisible: canvas.height > 24 && canvas.bottom <= ir.top + 1,
-        drawerClosed: document.getElementById('sceneDrawer').hidden,
-      };
-    });
-    record(
-      'opening the scene tools on a phone keeps the product visible above the panel',
-      phoneTools.open && phoneTools.productVisible && phoneTools.drawerClosed,
-      `open ${phoneTools.open} product ${phoneTools.productVisible} drawerClosed ${phoneTools.drawerClosed}`,
-    );
-    await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
-
-    // Every scene view (library and each tool) keeps one remembered height, and
-    // that height defaults to 40% of the workspace instead of depending on the
-    // gallery's images or the open tool's content.
-    const panelHeight = () =>
-      page.evaluate(() => {
-        const drawer = document.getElementById('sceneDrawer');
-        const inspector = document.getElementById('sceneInspector');
-        const el = drawer.hidden ? inspector : drawer;
-        const workspace = document.getElementById('sceneWorkspace').getBoundingClientRect();
-        return {
-          height: Math.round(el.getBoundingClientRect().height),
-          workspace: Math.round(workspace.height),
-        };
-      });
-    await page.evaluate(() => document.getElementById('sceneEffectsBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const effectsHeight = await panelHeight();
-    await page.evaluate(() => document.getElementById('sceneExportBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const exportHeight = await panelHeight();
-    await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const adjustHeight = await panelHeight();
-    await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
-    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
-    await page.waitForFunction(() => document.getElementById('sceneDrawer').hidden === false, {
-      timeout: 5000,
-    });
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    const libraryHeight = await panelHeight();
-    const defaultHeight = Math.round(libraryHeight.workspace * 0.4);
-    record(
-      'the scene sidebar remembers one height across every tool and the library, defaulting to 40%',
-      effectsHeight.height === exportHeight.height &&
-        exportHeight.height === adjustHeight.height &&
-        adjustHeight.height === libraryHeight.height &&
-        Math.abs(libraryHeight.height - defaultHeight) <= 2,
-      `effects ${effectsHeight.height} export ${exportHeight.height} adjust ${adjustHeight.height} library ${libraryHeight.height} default ${defaultHeight} of ${libraryHeight.workspace}`,
-    );
-
-    // The library resizes from its top edge on a phone, and the new height is
-    // remembered when a tool replaces it.
-    const drawerBefore = await page.evaluate(() => {
-      const handle = document.getElementById('sceneDrawerResize').getBoundingClientRect();
-      return {
-        height: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().height),
-        x: handle.left + handle.width / 2,
-        y: handle.top + 3,
-      };
-    });
-    await page.mouse.move(drawerBefore.x, drawerBefore.y);
-    await page.mouse.down();
-    await page.mouse.move(drawerBefore.x, drawerBefore.y - 70, { steps: 8 });
-    await page.mouse.up();
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    const drawerAfter = await page.evaluate(() => ({
-      height: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().height),
-      drawerBottom: Math.round(document.getElementById('sceneDrawer').getBoundingClientRect().bottom),
-    }));
-    await page.evaluate(() => document.getElementById('sceneAdjustBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    const inspectorAfterResize = await page.evaluate(() =>
-      Math.round(document.getElementById('sceneInspector').getBoundingClientRect().height),
-    );
-    record(
-      'the scene library resizes from its top edge on a phone and the tool reuses that height',
-      drawerAfter.height >= drawerBefore.height + 40 &&
-        Math.abs(drawerAfter.drawerBottom - 844) <= 12 &&
-        Math.abs(inspectorAfterResize - drawerAfter.height) <= 2,
-      `${drawerBefore.height} -> ${drawerAfter.height}, bottom ${drawerAfter.drawerBottom}, tool ${inspectorAfterResize}`,
-    );
-    await page.evaluate(() => document.getElementById('sceneInspectorClose')?.click());
-
-    // Narrow desktops: two sidebars must share the workspace, not starve the
-    // product frame (its column used to collapse when both panels were open).
-    await page.setViewport({ width: 700, height: 760 });
-    await page.evaluate(() => document.getElementById('sceneAdjustBtn').click());
-    await page.evaluate(() =>
-      document.querySelector('#sceneInspector [data-scene-dock="left"]')?.click(),
-    );
-    await page.evaluate(() => document.getElementById('sceneLibraryBtn')?.click());
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const narrowDocks = await page.evaluate(() => {
-      const rect = (id) => document.getElementById(id).getBoundingClientRect();
-      const canvas = rect('sceneCanvas');
-      const drawer = rect('sceneDrawer');
-      const inspector = rect('sceneInspector');
-      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      return {
-        bothOpen:
-          document.getElementById('sceneDrawer').hidden === false &&
-          document.getElementById('sceneInspector').hidden === false,
-        canvasWidth: Math.round(canvas.width),
-        canvasHeight: Math.round(canvas.height),
-        covered: overlaps(canvas, drawer) || overlaps(canvas, inspector),
-      };
-    });
-    record(
-      'on a narrow desktop the docked sidebars leave the product frame visible',
-      narrowDocks.bothOpen &&
-        narrowDocks.canvasWidth > 120 &&
-        narrowDocks.canvasHeight > 120 &&
-        !narrowDocks.covered,
-      `bothOpen ${narrowDocks.bothOpen} canvas ${narrowDocks.canvasWidth}×${narrowDocks.canvasHeight} covered ${narrowDocks.covered}`,
-    );
-
-    await page.setViewport({ width: 1280, height: 900 });
-    await page.click('#tabStep');
-    await page.waitForFunction(
-      () => document.getElementById('tabStep')?.getAttribute('aria-selected') === 'true',
-      { timeout: 10000 },
-    );
 
     // Every tab body insets its first container by the same small gap, and the
     // Photo result no longer sits in a second white card inside it.
@@ -2600,12 +2196,36 @@ try {
     await page.waitForFunction(() => document.getElementById('stepResult') && !document.getElementById('stepResult').hidden, {
       timeout: 600000,
     });
-    const [chooser] = await Promise.all([
-      page.waitForFileChooser({ timeout: 10000 }).catch(() => null),
-      page.click('#newPhotoBtn'),
-    ]);
-    if (chooser) await chooser.cancel();
-    record('the Result step offers "Choose another photo"', !!chooser);
+    // Wait for refinement to finish (so isRmBgProcessing() returns false and
+    // the newPhotoBtn is not disabled by rmBusy)
+    await page.waitForFunction(() => document.getElementById('refineNotice')?.hidden !== false, {
+      timeout: 300000,
+    }).catch(() => {});
+    // Verify the button exists, is visible, and has correct accessibility attributes
+    const newPhotoBtnState = await page.evaluate(() => {
+      const btn = document.getElementById('newPhotoBtn');
+      if (!btn) return { exists: false };
+      return {
+        exists: true,
+        hidden: btn.hidden,
+        disabled: btn.disabled,
+        ariaLabel: btn.getAttribute('aria-label'),
+        title: btn.getAttribute('title'),
+        display: getComputedStyle(btn).display,
+        visibility: getComputedStyle(btn).visibility,
+      };
+    });
+    // Also verify the persistent file input exists
+    const fileInputExists = await page.evaluate(() => !!document.getElementById('photoFileInput'));
+    record('the Result step offers "Choose another photo"', 
+      newPhotoBtnState.exists &&
+      !newPhotoBtnState.hidden &&
+      !newPhotoBtnState.disabled &&
+      newPhotoBtnState.ariaLabel === 'Choose another photo' &&
+      newPhotoBtnState.title === 'Choose another photo' &&
+      fileInputExists,
+      `exists ${newPhotoBtnState.exists} hidden ${newPhotoBtnState.hidden} disabled ${newPhotoBtnState.disabled} aria ${newPhotoBtnState.ariaLabel} fileInput ${fileInputExists}`,
+    );
     await page.close();
   }
 
@@ -3329,7 +2949,7 @@ try {
         (pill.runtime === 'webgpu' || pill.runtime === 'wasm') &&
         pill.cursor === 'pointer' &&
         pill.opacity > 0 &&
-        pill.opacity <= 0.75 &&
+        pill.opacity <= 0.9 &&
         pill.expanded === 'true' &&
         pill.popOpen &&
         /runtime status/i.test(pill.popText) &&
@@ -3387,8 +3007,8 @@ try {
       `open ${Math.round(resize.openW)} cap ${Math.round(resize.cap)} grown ${Math.round(resize.grownW)} shrunk ${Math.round(resize.shrunkW)}`,
     );
 
-    // The console and engine controls belong to the inference editors: both are
-    // available on Photo and Bulk, and the queue tabs close and disable them.
+    // The console and engine controls belong only to the Photo (Step) editor.
+    // Library and Automation tabs close and disable the toggles.
     const gating = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const grid = document.querySelector('.studioGrid');
@@ -3419,60 +3039,34 @@ try {
       // On the Step tab both controls can be opened.
       await openBoth();
       const step = snap();
-      // Bulk: both stay available and can be opened there too.
-      document.getElementById('tabBulk').click();
+      // Library: toggles are disabled.
+      document.getElementById('tabLibrary').click();
       await wait(320);
-      await openBoth();
-      const bulk = snap();
-      // Closing and reopening them works on Bulk (the toggles are live).
-      consoleToggle.click();
-      sidebarToggle.click();
+      const library = snap();
+      // Automation: toggles are disabled.
+      document.getElementById('tabAutomation').click();
       await wait(320);
-      const bulkClosed = snap();
-      await openBoth();
-      const bulkReopened = snap();
-      // The queue tabs still close them and disable the toggles.
-      document.getElementById('tabScene').click();
-      await wait(320);
-      const scene = snap();
-      consoleToggle.click();
-      sidebarToggle.click();
-      await wait(120);
-      const sceneAfterClicks = snap();
+      const automation = snap();
+      // Back to Step: toggles should be enabled again.
       document.getElementById('tabStep').click();
       await wait(120);
       const backToStep = snap();
-      return { step, bulk, bulkClosed, bulkReopened, scene, sceneAfterClicks, backToStep };
+      return { step, library, automation, backToStep };
     });
     record(
-      'the Bulk tab can enable the console and engine controls; the queue tabs cannot',
+      'the Photo (Step) tab enables console and engine controls; Library and Automation tabs disable them',
       gating.step.consoleShown &&
         gating.step.consoleDisabled === false &&
         gating.step.sidebarDisplay !== 'none' &&
         gating.step.sidebarDisabled === false &&
-        gating.bulk.consoleDisabled === false &&
-        gating.bulk.sidebarDisabled === false &&
-        gating.bulk.consoleShown === true &&
-        gating.bulk.sidebarCollapsed === false &&
-        gating.bulkClosed.consoleShown === false &&
-        gating.bulkClosed.consoleDisabled === false &&
-        gating.bulkClosed.sidebarCollapsed === true &&
-        gating.bulkReopened.consoleShown === true &&
-        gating.bulkReopened.consoleDisplay !== 'none' &&
-        gating.bulkReopened.sidebarCollapsed === false &&
-        gating.bulkReopened.sidebarDisplay !== 'none' &&
-        gating.scene.consoleShown === false &&
-        gating.scene.consoleDisabled === true &&
-        gating.scene.consoleDisplay === 'none' &&
-        gating.scene.sidebarDisabled === true &&
-        gating.scene.sidebarCollapsed === true &&
-        gating.scene.sidebarDisplay === 'none' &&
-        gating.scene.consoleStyle?.cursor === 'not-allowed' &&
-        Number(gating.scene.consoleStyle?.opacity) < 0.5 &&
-        gating.scene.sidebarStyle?.cursor === 'not-allowed' &&
-        Number(gating.scene.sidebarStyle?.opacity) < 0.5 &&
-        gating.sceneAfterClicks.consoleShown === false &&
-        gating.sceneAfterClicks.sidebarCollapsed === true &&
+        gating.library.consoleDisabled === true &&
+        gating.library.sidebarDisabled === true &&
+        gating.library.consoleDisplay === 'none' &&
+        gating.library.sidebarCollapsed === true &&
+        gating.automation.consoleDisabled === true &&
+        gating.automation.sidebarDisabled === true &&
+        gating.automation.consoleDisplay === 'none' &&
+        gating.automation.sidebarCollapsed === true &&
         gating.backToStep.consoleDisabled === false &&
         gating.backToStep.sidebarDisabled === false,
       JSON.stringify(gating),

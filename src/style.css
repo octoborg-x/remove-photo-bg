@@ -6139,6 +6139,9 @@ button {
   user-select: none;
   list-style: none;
   transition: background 0.12s ease;
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 .studioToolAccHead::-webkit-details-marker {
   display: none;

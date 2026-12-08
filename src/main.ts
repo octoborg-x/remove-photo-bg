@@ -288,6 +288,61 @@ const sceneMenuEls = {
   effects: document.getElementById('sceneMenuEffects')! as HTMLElement,
 };
 
+// ——— Core shared preferences & workspace state (declared before panel wiring) ———
+const CONSOLE_PROMPT = '❯';
+const LS_PROVIDER = 'remove-bg:provider';
+const LS_MASK_ADJUST = 'remove-bg:mask-adjust';
+const LS_EXPORT_FORMAT = 'remove-bg:export-format';
+const LS_BACKGROUND = 'remove-bg:background';
+
+const urlParams = new URLSearchParams(location.search);
+const forcedProvider = urlParams.get('provider');
+const forcedModel = urlParams.get('model');
+const forcedMaxSourceSide = (() => {
+  const raw = urlParams.get('maxSourceSide');
+  if (raw == null) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+})();
+
+function loadPref<T>(key: string, guard: (v: unknown) => v is T): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw == null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return guard(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePref(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage can be full/blocked; persistence is a nice-to-have.
+  }
+}
+
+let models: ModelManifestEntry[] = [];
+let selectedModel: ModelManifestEntry | null = null;
+let gpuState: Awaited<ReturnType<typeof detectWebGpu>> | null = null;
+let runtimeHasWebGpuBundle = false;
+let maskAdjust: MaskAdjust = { ...DEFAULT_MASK_ADJUST };
+
+let lastResultCanvas: HTMLCanvasElement | null = null;
+let resultRevision = 0;
+let lastPreviewCanvas: HTMLCanvasElement | null = null;
+let lastResultImageData: ImageData | null = null;
+let resultCompareBeforeUrl: string | null = null;
+let productOffset = { x: 0, y: 0 };
+let exportCache: { canvas: HTMLCanvasElement; revision: number; format: ExportFormat; bg: string; href: string } | null = null;
+
+let photoBgVisible = true;
+let photoProductVisible = true;
+let exportFormat: ExportFormat = initExportFormat();
+let background: BackgroundChoice = initBackground();
+
 const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
   stage: sceneStageEl,
@@ -956,7 +1011,7 @@ document.addEventListener('keydown', (e) => {
   if (menuPanelEl.classList.contains('is-open')) closeMenu();
   else if (studioEl.classList.contains('is-open')) closeStudio();
 });
-renderStudioView();
+// Initial Studio render is invoked once all module-level UI state is declared (before boot()).
 
 // ——— Theme (light/dark) ———
 // The page follows the operating system by default; the toggle stores an
@@ -1084,30 +1139,8 @@ function showToast(
   const timer = setTimeout(remove, opts.durationMs ?? TOAST_DEFAULT_MS);
 }
 
-// Persisted user preferences: provider and mask adjustments.
-// Scrubbed to safe values on read so stale/corrupt entries are ignored.
-const LS_PROVIDER = 'remove-bg:provider';
-const LS_MASK_ADJUST = 'remove-bg:mask-adjust';
-const LS_EXPORT_FORMAT = 'remove-bg:export-format';
-
-function loadPref<T>(key: string, guard: (v: unknown) => v is T): T | null {
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw == null) return null;
-    const parsed: unknown = JSON.parse(raw);
-    return guard(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function savePref(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Storage can be full/blocked; persistence is a nice-to-have.
-  }
-}
+// Pref keys (`LS_PROVIDER`, `LS_MASK_ADJUST`, `LS_EXPORT_FORMAT`) and `loadPref`/`savePref`
+// are declared before panel initialization at the top of this module.
 
 let currentImage: HTMLImageElement | null = null;
 let currentImageData: ImageData | null = null;
@@ -1174,28 +1207,9 @@ let refinementSucceeded: boolean | null = null;
 // Processing errors, kept so a report taken after a failure still carries them.
 const diagnosticErrors: string[] = [];
 
-// ——— Model + provider selection ———
-let models: ModelManifestEntry[] = [];
-let selectedModel: ModelManifestEntry | null = null;
-// GPU availability is the app's actual decision; recorded so the device report
-// can say why. webGpuRuntimeHosted distinguishes "browser has WebGPU" from
-// "this host can actually serve the WebGPU-capable ORT bundle".
-let gpuState: Awaited<ReturnType<typeof detectWebGpu>> | null = null;
-let runtimeHasWebGpuBundle = false;
-let maskAdjust: MaskAdjust = { ...DEFAULT_MASK_ADJUST };
-const urlParams = new URLSearchParams(location.search);
-// ?provider=, ?model= and the mask controls keep overriding for testing even
-// with a saved pref.
-const forcedProvider = urlParams.get('provider');
-const forcedModel = urlParams.get('model');
-// ?maxSourceSide= caps the decoded source for scripted runs and A/B checks. It
-// is clamped by recommendSourceScale, so it can never exceed the upload cap.
-const forcedMaxSourceSide = (() => {
-  const raw = urlParams.get('maxSourceSide');
-  if (raw == null) return null;
-  const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : null;
-})();
+// Model/provider selection & URL override state (`models`, `selectedModel`, `gpuState`,
+// `runtimeHasWebGpuBundle`, `maskAdjust`, `urlParams`, `forcedProvider`, `forcedModel`,
+// `forcedMaxSourceSide`) are initialized near the top of the module before panel creation.
 
 function readDeviceMemoryGb(): number | null {
   if (typeof navigator === 'undefined') return null;
@@ -1269,28 +1283,9 @@ function clearOutput(): void {
 }
 
 // ——— Export format ———
-// The composited cut-out is kept so changing the format (or the background)
-// re-encodes without re-running inference.
-let lastResultCanvas: HTMLCanvasElement | null = null;
-// Bumped whenever a new cut-out is painted, so the export cache can never serve
-// an encoding of a canvas that was repainted in place.
-let resultRevision = 0;
-// The on-screen preview, at most ≤450 px on its longest side, so switching the
-// background or format never re-encodes a full-resolution PNG just to repaint
-// the display. Rebuilt whenever a new result is composited.
-let lastPreviewCanvas: HTMLCanvasElement | null = null;
-// Source pixels behind the current result, kept so a crop or resize can rebuild
-// the compare "before" image at the exact same geometry.
-let lastResultImageData: ImageData | null = null;
-// Cropped/resized original for the compare slider; null falls back to the
-// selected photo's object URL.
-let resultCompareBeforeUrl: string | null = null;
-// Where the product sits inside its frame, as a fraction of the canvas size.
-// Dragging updates the preview; the export applies the same shift.
-let productOffset = { x: 0, y: 0 };
-// The before/after slider in the Result editor, reused across background changes.
-// (`resultCompareFigure`/`resultCompareOn` are declared before the first render.)
-let exportFormat: ExportFormat = initExportFormat();
+// (`lastResultCanvas`, `resultRevision`, `lastPreviewCanvas`, `lastResultImageData`,
+// `resultCompareBeforeUrl`, `productOffset`, and `exportFormat` are declared near the
+// top of the module so panels and initial renders never hit a TDZ.)
 
 // ——— Manual retouch session ———
 /** A retouch action: a brush stroke or the automatic contour cleanup. Keeping
@@ -1452,9 +1447,7 @@ function applyFormatUi(): void {
   refreshExportActions();
 }
 
-// Encoding a full-resolution canvas is expensive, and the progress ticks repaint
-// the view many times. Cache the encoded data URL per canvas + format + background.
-let exportCache: { canvas: HTMLCanvasElement; revision: number; format: ExportFormat; bg: string; href: string } | null = null;
+// `exportCache` is declared near the top of the module.
 
 function refreshExportActions(): void {
   const info = exportFormatInfo(exportFormat);
@@ -1555,12 +1548,7 @@ downloadImageBtn.addEventListener('click', () => {
 });
 
 // ——— Background colour ———
-// One system picker replaces the old swatch palette: a transparent toggle, the
-// browser's native colour input, and a screen eyedropper (EyeDropper API). The
-// alpha slider refines a chosen colour. The choice paints the result preview,
-// feeds the export encoder and repaints the compare view, so all three agree.
-const LS_BACKGROUND = 'remove-bg:background';
-let background: BackgroundChoice = initBackground();
+// (`LS_BACKGROUND` and `background` are declared near the top of the module.)
 
 function initBackground(): BackgroundChoice {
   const fromUrl = urlParams.get('bg');
@@ -1806,8 +1794,7 @@ cropButton?.addEventListener('click', openCropDialog);
 resizeButton?.addEventListener('click', openResizeDialog);
 
 // ——— Photo layers + tool sidebar + rulers ———
-let photoBgVisible = true;
-let photoProductVisible = true;
+// (`photoBgVisible` and `photoProductVisible` are declared near the top of the module.)
 
 function syncUnifiedLayersUi(): void {
   const summary = scenePanel.getSummary();
@@ -2591,10 +2578,7 @@ function log(msg: string): void {
 }
 
 // ——— Console: flat terminal output ———
-// Every log line is printed in arrival order as one monospace row, prefixed with
-// a prompt glyph, newest at the bottom. There are no categories, threads, or
-// collapsible groups.
-const CONSOLE_PROMPT = '❯';
+// (`CONSOLE_PROMPT` is declared near the top of the module.)
 
 function appendConsoleLine(line: string): void {
   const classified = classifyLogLine(scrubConsoleLine(line));
@@ -6429,6 +6413,7 @@ netWarnDismiss.addEventListener('click', () => {
   // data, and Wi-Fi can still fetch the model in the background.
 });
 
+renderStudioView();
 initParallelBackground();
 initScrollAssembly();
 

@@ -554,4 +554,24 @@ describe('result toolbar, compare, and quality report', () => {
     expect(CSS).toMatch(/\.reportModal\s*\{[^}]*position:\s*fixed/s);
     expect(CSS).toMatch(/\.qualityReportForm\s*\{[^}]*overflow-y:\s*auto/s);
   });
+
+  it('initializes shared Photo/Scene/Export/Console state before panel wiring and initial renderStudioView()', () => {
+    const panelInitIdx = MAIN.indexOf('const scenePanel = createScenePanel(');
+    expect(panelInitIdx).toBeGreaterThan(-1);
+    for (const decl of [
+      'const CONSOLE_PROMPT',
+      'const urlParams',
+      'let lastResultCanvas',
+      'let photoBgVisible = true;',
+      'let photoProductVisible = true;',
+      'let exportFormat: ExportFormat = initExportFormat();',
+      'let background: BackgroundChoice = initBackground();',
+    ]) {
+      const declIdx = MAIN.indexOf(decl);
+      expect(declIdx).toBeGreaterThan(-1);
+      expect(declIdx).toBeLessThan(panelInitIdx);
+    }
+    const firstRenderIdx = MAIN.indexOf('\nrenderStudioView();');
+    expect(firstRenderIdx).toBeGreaterThan(MAIN.indexOf('let analyticsUi:'));
+  });
 });

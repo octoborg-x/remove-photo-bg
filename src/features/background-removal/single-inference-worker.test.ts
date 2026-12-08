@@ -36,6 +36,13 @@ function shippedSources(): string[] {
   return [...src, ...pub, join(ROOT, 'index.html')];
 }
 
+/** Files that are allowed to create InferenceSession - the new inference provider architecture */
+const ALLOWED_SESSION_CREATORS = [
+  'src/adapters/inference/WasmInferenceProvider.ts',
+  'src/adapters/inference/WebGpuInferenceProvider.ts',
+  'public/inference-worker.js', // Legacy worker (to be migrated)
+];
+
 describe('single authoritative inference worker', () => {
   it('ships the classic worker and loads it un-bundled from /public', () => {
     expect(statSync(LIVE_WORKER).isFile()).toBe(true);
@@ -46,13 +53,13 @@ describe('single authoritative inference worker', () => {
     expect(main).toMatch(/type:\s*'classic'/);
   });
 
-  it('is the only shipped file that creates an ONNX Runtime session', () => {
+  it('only allowed files create an ONNX Runtime session', () => {
     const creators = shippedSources().filter((f) =>
       /InferenceSession\.create/.test(readFileSync(f, 'utf8')),
     );
-    expect(creators.map((f) => f.replace(`${ROOT}/`, ''))).toEqual([
-      'public/inference-worker.js',
-    ]);
+    const relativePaths = creators.map((f) => f.replace(`${ROOT}/`, ''));
+    // Sort both arrays for consistent comparison
+    expect(relativePaths.sort()).toEqual(ALLOWED_SESSION_CREATORS.sort());
   });
 
   it('loads the ORT runtime in the classic worker via importScripts', () => {

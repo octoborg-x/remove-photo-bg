@@ -1,0 +1,80 @@
+# Cloudflare Workers/Pages configuration for remove-photo-bg
+# Run: wrangler dev (local) | wrangler deploy (production)
+
+name = "remove-photo-bg"
+main = "src/worker-entry.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Build configuration for Pages + Workers
+[build]
+command = "npm run build"
+cwd = "."
+
+# Static assets served by Pages/Workers (<= 25 MiB each)
+[assets]
+directory = "dist"
+binding = "ASSETS"
+# Files larger than 25 MiB must be in R2, not here
+
+# R2 Buckets for large assets (> 25 MiB)
+[[r2_buckets]]
+binding = "MODEL_ASSETS"
+bucket_name = "remove-bg-model-assets"
+preview_bucket_name = "remove-bg-model-assets-dev"
+
+[[r2_buckets]]
+binding = "USER_UPLOADS"
+bucket_name = "remove-bg-user-uploads"
+preview_bucket_name = "remove-bg-user-uploads-dev"
+
+[[r2_buckets]]
+binding = "USER_RESULTS"
+bucket_name = "remove-bg-user-results"
+preview_bucket_name = "remove-bg-user-results-dev"
+
+# D1 Database for jobs, entitlements, usage
+[[d1_databases]]
+binding = "DB"
+database_name = "remove-bg-db"
+database_id = "your-database-id-here"
+preview_database_id = "your-preview-database-id-here"
+
+# Queues for async batch processing
+[[queues]]
+binding = "BATCH_QUEUE"
+queue_name = "remove-bg-batch-jobs"
+max_batch_size = 10
+max_batch_timeout = 30
+
+# Cron triggers for cleanup
+[[triggers]]
+crons = ["0 3 * * *"]  # Daily cleanup at 3 AM
+
+# Environment variables (secrets set via wrangler secret put)
+[vars]
+APP_ENV = "production"
+MODEL_MANIFEST_URL = "https://models.smartcut-ai.com/models-manifest.json"
+MODEL_ASSETS_PUBLIC_URL = "https://models.smartcut-ai.com"
+WASM_ASSETS_PUBLIC_URL = "https://models.smartcut-ai.com/wasm"
+R2_PUBLIC_DOMAIN = "models.smartcut-ai.com"
+
+# Development environment
+[env.dev]
+name = "remove-photo-bg-dev"
+[vars.dev]
+APP_ENV = "development"
+MODEL_MANIFEST_URL = "http://localhost:8787/models-manifest.json"
+MODEL_ASSETS_PUBLIC_URL = "http://localhost:8787/r2/model-assets"
+WASM_ASSETS_PUBLIC_URL = "http://localhost:8787/r2/model-assets/wasm"
+R2_PUBLIC_DOMAIN = "localhost:8787"
+
+# Preview/staging environment
+[env.preview]
+name = "remove-photo-bg-preview"
+[vars.preview]
+APP_ENV = "preview"
+MODEL_MANIFEST_URL = "https://models-preview.smartcut-ai.com/models-manifest.json"
+MODEL_ASSETS_PUBLIC_URL = "https://models-preview.smartcut-ai.com"
+WASM_ASSETS_PUBLIC_URL = "https://models-preview.smartcut-ai.com/wasm"
+R2_PUBLIC_DOMAIN = "models-preview.smartcut-ai.com"

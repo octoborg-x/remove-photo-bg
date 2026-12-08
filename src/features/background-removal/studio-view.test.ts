@@ -22,7 +22,7 @@ describe('reduceStudio step transitions', () => {
     const s = initialStudioView();
     expect(s.tab).toBe('step');
     expect(stepPhase(s)).toBe('input');
-    expect(stepTitle(s)).toBe('Photo');
+    expect(stepTitle(s)).toBe('Editor');
     expect(tabEnabled(s, 'step')).toBe(true);
   });
 
@@ -31,7 +31,7 @@ describe('reduceStudio step transitions', () => {
     expect(s.tab).toBe('step');
     expect(s.running).toBe(true);
     expect(stepPhase(s)).toBe('processing');
-    expect(stepTitle(s)).toBe('Photo');
+    expect(stepTitle(s)).toBe('Editor');
   });
 
   it('progress keeps the processing view and clamps the percentage', () => {
@@ -54,12 +54,12 @@ describe('reduceStudio step transitions', () => {
     expect(s.percent).toBeNull();
   });
 
-  it('the result event shows the cut-out while the tab stays Photo', () => {
+  it('the result event shows the cut-out while the tab stays Editor', () => {
     const s = run([{ type: 'select-image' }, { type: 'run-start' }, { type: 'result' }]);
     expect(s.tab).toBe('step');
     expect(s.hasResult).toBe(true);
     expect(stepPhase(s)).toBe('result');
-    expect(stepTitle(s)).toBe('Photo');
+    expect(stepTitle(s)).toBe('Editor');
   });
 
   it('the preview event shows a usable result while refinement continues', () => {
@@ -144,7 +144,7 @@ describe('reduceStudio step transitions', () => {
   it('selecting a new image resets the step view and drops the result', () => {
     const s = run([{ type: 'run-start' }, { type: 'result' }, { type: 'select-image' }]);
     expect(stepPhase(s)).toBe('input');
-    expect(stepTitle(s)).toBe('Photo');
+    expect(stepTitle(s)).toBe('Editor');
     expect(s.hasResult).toBe(false);
     expect(s.percent).toBeNull();
   });
@@ -156,7 +156,7 @@ describe('reduceStudio step transitions', () => {
 
     const noResult = run([{ type: 'select-image' }, { type: 'run-start' }, { type: 'error' }]);
     expect(stepPhase(noResult)).toBe('input');
-    expect(stepTitle(noResult)).toBe('Photo');
+    expect(stepTitle(noResult)).toBe('Editor');
   });
 });
 

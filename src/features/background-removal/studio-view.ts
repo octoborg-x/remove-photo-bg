@@ -29,7 +29,7 @@ export function stepPhase(state: StudioViewState): StepPhase {
 
 /** The step tab keeps one stable label: the photo editor. */
 export function stepTitle(_state: StudioViewState): string {
-  return 'Photo';
+  return 'Editor';
 }
 
 /** Floating overlays that stay interactive while the studio inerts the page. */

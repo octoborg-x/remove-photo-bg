@@ -209,6 +209,28 @@ import {
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
 
+import {
+  InferenceProviderManager,
+  type RuntimeCapabilities,
+} from './adapters/inference';
+import {
+  InferenceStateMachine,
+  ExportStateMachine,
+} from './domain/jobs';
+import {
+  getEntitlement,
+  checkBatchSize,
+} from './domain/entitlements';
+import {
+  type ModelMetadata,
+  type InferenceResult as DomainInferenceResult,
+  type InferenceJob,
+  type ExportJob,
+  type Entitlement,
+} from './domain/models';
+import { type Model as SchemaModel } from './schemas';
+import { MemoryStorageAdapter } from './adapters/storage';
+
 const consoleOutputEl = document.getElementById('consoleOutput')!;
 const consoleScrollEl = document.querySelector<HTMLElement>('.consoleScroll')!;
 const outputBox = document.getElementById('outputBox')!;
@@ -1161,9 +1183,14 @@ let maskSettingsTimer: number | null = null;
 let projectWriteQueue: Promise<void> = Promise.resolve();
 /** Restoring re-runs the result path; it must not overwrite the stored record. */
 let restoringWorkspace = false;
-let worker: Worker | null = null;
+
+// New architecture: InferenceProviderManager replaces the worker
+let inferenceManager: InferenceProviderManager | null = null;
 let modelReady = false;
 let modelError: string | null = null;
+
+// Legacy worker state (for backward compatibility during migration)
+let worker: Worker | null = null;
 // Set as soon as the worker posts anything at all; distinguishes "never started"
 // from "working on a long download".
 let workerResponded = false;
@@ -4109,6 +4136,42 @@ async function initWorker(): Promise<void> {
   });
   if (ASSET_BASE) log('Heavy assets are served from the configured asset host.');
 
+  // Initialize new architecture InferenceProviderManager
+  // This replaces the legacy worker-based inference
+  const wasmUrl = '/wasm/';
+  const webgpuWasmUrl = '/wasm/';
+  const modelUrl = selectedModel?.url || '';
+  
+  inferenceManager = new InferenceProviderManager(wasmUrl, webgpuWasmUrl, modelUrl);
+  
+  // Detect capabilities (WebGPU, WASM SIMD, etc.)
+  const capabilities = inferenceManager.getCapabilities();
+  log(`Inference capabilities: WebGPU=${capabilities.webgpu}, WASM SIMD=${capabilities.wasmSimd}, WASM Threads=${capabilities.wasmThreads}`);
+  
+  // Initialize the providers with the selected model
+  if (selectedModel) {
+    // Convert selectedModel to SchemaModel format for the provider manager
+    const schemaModel: SchemaModel = {
+      id: selectedModel.id,
+      aliases: [],
+      file: selectedModel.id + '.onnx',
+      size: selectedModel.size,
+      sha256: selectedModel.sha256,
+      label: selectedModel.id,
+      description: `Model ${selectedModel.id}`,
+      inputSize: selectedModel.inputSize,
+      outputIsProbability: selectedModel.outputIsProbability,
+      default: selectedModel.id === defaultModelId(models),
+      url: selectedModel.url,
+      status: 'active',
+    };
+    
+    await inferenceManager.initializeProviders(schemaModel);
+    const provider = inferenceManager.getCurrentProvider();
+    log(`Inference provider initialized: ${provider?.name} (${provider?.id})`);
+  }
+  
+  // Legacy worker for backward compatibility during migration
   // Classic worker (plain JS in /public) so onnxruntime-web's wasm loaders are
   // fetched as static files instead of being transformed by Vite. The runtime
   // bundle is chosen here: any selectable GPU adapter means the WebGPU-capable
@@ -5585,6 +5648,8 @@ function runOneInference(): Promise<number> {
     postRunMessage(runId, imageData);
   });
 }
+
+
 
 // A GPU run failed mid-execution. Rather than let the worker rebuild a WASM
 // session inside the same ORT module (which the aborted GPU run may have left

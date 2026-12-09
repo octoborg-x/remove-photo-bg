@@ -1,7 +1,8 @@
 // Cloudflare Worker Entry Point
-// Handles API routes for entitlement, batch jobs, uploads, and model manifest
+// Handles API routes for entitlement, batch jobs, uploads, model manifest, and billing
 
 import type { D1Database, R2Bucket, Queue, ExecutionContext, ScheduledEvent, MessageBatch, Fetcher } from '@cloudflare/workers-types';
+import { createBillingProvider, type NormalizedWebhookEvent } from './adapters/billing/index.js';
 
 // Environment bindings
 export interface Env {
@@ -16,6 +17,15 @@ export interface Env {
   WASM_ASSETS_PUBLIC_URL: string;
   R2_PUBLIC_DOMAIN: string;
   APP_ENV: string;
+  // PayPal secrets (set via wrangler secret put)
+  PAYPAL_CLIENT_ID: string;
+  PAYPAL_CLIENT_SECRET: string;
+  PAYPAL_ENVIRONMENT: string;
+  PAYPAL_WEBHOOK_ID: string;
+  PAYPAL_PLAN_VIP_MONTHLY: string;
+  PAYPAL_PLAN_VIP_YEARLY: string;
+  // App URL for redirects
+  APP_URL: string;
 }
 
 // CORS headers
@@ -380,6 +390,218 @@ async function handleHealth(): Promise<Response> {
 }
 
 // ============================================================
+// BILLING: Checkout Session
+// ============================================================
+async function handleCheckoutSession(env: Env, request: Request): Promise<Response> {
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return errorResponse('Unauthorized', 401);
+  }
+
+  if (request.method !== 'POST') {
+    return errorResponse('Method not allowed', 405);
+  }
+
+  const token = authHeader.slice(7);
+  const [userId] = token.split(':');
+
+  // Get user email from DB
+  const user = await env.DB.prepare(
+    'SELECT email FROM users WHERE id = ?'
+  ).bind(userId).first<{ email: string }>();
+
+  if (!user?.email) {
+    return errorResponse('User not found', 404);
+  }
+
+  const body = await request.json() as { planId: string };
+  const { planId } = body;
+
+  if (!['vip_monthly', 'vip_yearly'].includes(planId)) {
+    return errorResponse('Invalid plan', 400);
+  }
+
+  try {
+    const provider = createBillingProvider({
+      provider: 'paypal',
+      paypal: {
+        clientId: env.PAYPAL_CLIENT_ID,
+        clientSecret: env.PAYPAL_CLIENT_SECRET,
+        environment: env.PAYPAL_ENVIRONMENT as 'sandbox' | 'production',
+        webhookId: env.PAYPAL_WEBHOOK_ID,
+        planIds: {
+          vip_monthly: env.PAYPAL_PLAN_VIP_MONTHLY,
+          vip_yearly: env.PAYPAL_PLAN_VIP_YEARLY,
+        },
+      },
+    });
+
+    const baseUrl = env.APP_URL;
+    const session = await provider.createCheckoutSession({
+      userId,
+      email: user.email,
+      planId,
+      successUrl: `${baseUrl}/billing/success?session_id={session_id}`,
+      cancelUrl: `${baseUrl}/billing/cancel`,
+      metadata: { userId },
+    });
+
+    return jsonResponse({
+      sessionId: session.sessionId,
+      url: session.url,
+    });
+  } catch (e) {
+    return errorResponse(`Checkout failed: ${e instanceof Error ? e.message : String(e)}`, 500);
+  }
+}
+
+// ============================================================
+// BILLING: PayPal Webhook Handler
+// ============================================================
+async function handlePayPalWebhook(env: Env, request: Request): Promise<Response> {
+  if (request.method !== 'POST') {
+    return errorResponse('Method not allowed', 405);
+  }
+
+  try {
+    const payload = await request.text();
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, key) => { headers[key] = value; });
+
+    const provider = createBillingProvider({
+      provider: 'paypal',
+      paypal: {
+        clientId: env.PAYPAL_CLIENT_ID,
+        clientSecret: env.PAYPAL_CLIENT_SECRET,
+        environment: env.PAYPAL_ENVIRONMENT as 'sandbox' | 'production',
+        webhookId: env.PAYPAL_WEBHOOK_ID,
+        planIds: {
+          vip_monthly: env.PAYPAL_PLAN_VIP_MONTHLY,
+          vip_yearly: env.PAYPAL_PLAN_VIP_YEARLY,
+        },
+      },
+    });
+
+    // Verify signature
+    const verification = await provider.verifyWebhook(payload, headers);
+    if (!verification.valid) {
+      console.error('PayPal webhook verification failed:', verification.error);
+      return errorResponse('Invalid webhook signature', 400);
+    }
+
+    // Parse event
+    const event = await provider.parseWebhookEvent(payload);
+
+    // Check idempotency
+    const existing = await env.DB.prepare(
+      'SELECT 1 FROM webhook_events WHERE provider = ? AND event_id = ?'
+    ).bind('paypal', event.eventId).first();
+
+    if (existing) {
+      return jsonResponse({ received: true, duplicate: true });
+    }
+
+    // Record webhook event
+    await env.DB.prepare(`
+      INSERT INTO webhook_events (provider, event_id, event_type, payload, processed, created_at, processed_at)
+      VALUES (?, ?, ?, ?, 1, ?, ?)
+    `).bind('paypal', event.eventId, event.eventType, payload, Date.now(), Date.now()).run();
+
+    // Handle subscription events
+    if (event.subscriptionId && event.customerId) {
+      await handleSubscriptionEvent(env, event);
+    }
+
+    return jsonResponse({ received: true });
+  } catch (e) {
+    console.error('Webhook error:', e);
+    return errorResponse(`Webhook processing failed: ${e instanceof Error ? e.message : String(e)}`, 500);
+  }
+}
+
+async function handleSubscriptionEvent(env: Env, event: NormalizedWebhookEvent): Promise<void> {
+  const userId = event.metadata?.custom_id;
+  if (!userId) return;
+
+  const isActive = event.status === 'active';
+  const tier = isActive ? 'vip' : 'free';
+
+  // Upsert user
+  await env.DB.prepare(`
+    INSERT INTO users (id, email, tier, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET tier = ?, updated_at = ?
+  `).bind(userId, event.customerId, tier, Date.now(), Date.now(), tier, Date.now()).run();
+
+  // Update quota based on tier
+  const dailyLimit = tier === 'vip' ? 50 : 5;
+  await env.DB.prepare(`
+    INSERT INTO user_quotas (user_id, period, used_count, max_count, reset_at, created_at, updated_at)
+    VALUES (?, 'daily', 0, ?, ?, ?, ?)
+    ON CONFLICT(user_id, period) DO UPDATE SET max_count = ?, updated_at = ?
+  `).bind(
+    userId,
+    dailyLimit,
+    Date.now() + 86400000,
+    Date.now(),
+    Date.now(),
+    dailyLimit,
+    Date.now()
+  ).run();
+
+  // Record usage ledger for subscription changes
+  await env.DB.prepare(`
+    INSERT INTO usage_ledger (idempotency_key, user_id, operation, image_count, credits_used, metadata, created_at)
+    VALUES (?, ?, ?, 0, 0, ?, ?)
+  `).bind(
+    `sub_${event.eventId}`,
+    userId,
+    'subscription_change',
+    JSON.stringify({ eventId: event.eventId, status: event.status, planId: event.planId }),
+    Date.now()
+  ).run();
+}
+
+// ============================================================
+// BILLING: Customer Portal
+// ============================================================
+async function handleBillingPortal(env: Env, request: Request): Promise<Response> {
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return errorResponse('Unauthorized', 401);
+  }
+
+  if (request.method !== 'POST') {
+    return errorResponse('Method not allowed', 405);
+  }
+
+  const token = authHeader.slice(7);
+  const [userId] = token.split(':');
+
+  try {
+    const provider = createBillingProvider({
+      provider: 'paypal',
+      paypal: {
+        clientId: env.PAYPAL_CLIENT_ID,
+        clientSecret: env.PAYPAL_CLIENT_SECRET,
+        environment: env.PAYPAL_ENVIRONMENT as 'sandbox' | 'production',
+        webhookId: env.PAYPAL_WEBHOOK_ID,
+        planIds: {
+          vip_monthly: env.PAYPAL_PLAN_VIP_MONTHLY,
+          vip_yearly: env.PAYPAL_PLAN_VIP_YEARLY,
+        },
+      },
+    });
+
+    const portalUrl = await provider.createPortalSession(userId, env.APP_URL);
+    
+    return jsonResponse({ url: portalUrl });
+  } catch (e) {
+    return errorResponse(`Portal failed: ${e instanceof Error ? e.message : String(e)}`, 500);
+  }
+}
+
+// ============================================================
 // MAIN FETCH HANDLER
 // ============================================================
 export default {
@@ -425,6 +647,19 @@ export default {
 
     if (path.startsWith('/wasm/')) {
       return handleWasmAsset(env, path.slice(1));
+    }
+
+    // Billing routes
+    if (path === '/api/v1/checkout/session') {
+      return handleCheckoutSession(env, request);
+    }
+
+    if (path === '/api/webhooks/paypal') {
+      return handlePayPalWebhook(env, request);
+    }
+
+    if (path === '/api/v1/billing/portal') {
+      return handleBillingPortal(env, request);
     }
 
     // Fall back to static assets

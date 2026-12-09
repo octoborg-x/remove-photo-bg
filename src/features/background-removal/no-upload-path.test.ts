@@ -26,7 +26,9 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const ANALYTICS_DIR = join(ROOT, 'src', 'features', 'analytics');
+const BILLING_DIR = join(ROOT, 'src', 'adapters', 'billing');
 const isAnalyticsFile = (f: string): boolean => f.startsWith(ANALYTICS_DIR);
+const isBillingFile = (f: string): boolean => f.startsWith(BILLING_DIR);
 
 function shippedSources(): string[] {
   const files = [
@@ -69,14 +71,14 @@ describe('no app-level image upload path (MVP §9)', () => {
 
   for (const { name, re } of FORBIDDEN) {
     it(`does not use ${name} (outside the text-only analytics module)`, () => {
-      const offenders = sources.filter((f) => !isAnalyticsFile(f) && re.test(readFileSync(f, 'utf8')));
+      const offenders = sources.filter((f) => !isAnalyticsFile(f) && !isBillingFile(f) && re.test(readFileSync(f, 'utf8')));
       expect(offenders, `found ${name} in: ${offenders.join(', ')}`).toEqual([]);
     });
   }
 
-  it('does not reference a remote API endpoint outside the analytics module', () => {
+  it('does not reference a remote API endpoint outside the analytics/billing modules', () => {
     const offenders = sources.filter(
-      (f) => !isAnalyticsFile(f) && /https?:\/\/[^\s'"]*\/api\//.test(readFileSync(f, 'utf8')),
+      (f) => !isAnalyticsFile(f) && !isBillingFile(f) && /https?:\/\/[^\s'"]*\/api\//.test(readFileSync(f, 'utf8')),
     );
     expect(offenders).toEqual([]);
   });

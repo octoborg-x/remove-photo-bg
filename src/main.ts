@@ -472,6 +472,7 @@ const resizeButton = document.getElementById('resizeButton') as HTMLButtonElemen
 // fields; its visibility is independent of the engine sidebar on the left.
 const photoWorkspaceEl = document.getElementById('photoWorkspace') as HTMLElement | null;
 const photoSidebarEl = document.getElementById('photoSidebar') as HTMLElement | null;
+const photoSidebarResizeEl = document.getElementById('photoSidebarResize') as HTMLElement | null;
 const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as HTMLButtonElement | null;
 const photoSidebarCloseBtn = document.getElementById('photoSidebarClose') as HTMLButtonElement | null;
 const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
@@ -5343,6 +5344,67 @@ window.addEventListener('resize', () => {
 sidebarToggleBtn?.addEventListener('click', () => {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';
   setSidebarCollapsed(!collapsed);
+});
+
+// ——— Photo sidebar drag-resize ———
+// The photo sidebar sits on the right; its handle is on its LEFT edge, so
+// dragging LEFT widens it and dragging RIGHT narrows it.
+const PHOTO_SIDEBAR_MIN_PX = 224; // 14rem
+const PHOTO_SIDEBAR_MAX_FRACTION = 0.4; // 40vw
+let photoSidebarWidthPx: number | null = null;
+
+function applyPhotoSidebarWidth(px: number | null): void {
+  if (!photoWorkspaceEl || !photoSidebarEl) return;
+  const wsW = photoWorkspaceEl.getBoundingClientRect().width;
+  if (!wsW) return;
+  if (px == null) {
+    photoSidebarWidthPx = null;
+    photoWorkspaceEl.style.removeProperty('--photo-side-size');
+    return;
+  }
+  const max = Math.min(wsW * PHOTO_SIDEBAR_MAX_FRACTION, wsW - 160); // leave space for stage
+  const width = Math.max(PHOTO_SIDEBAR_MIN_PX, Math.min(px, max));
+  photoSidebarWidthPx = width;
+  photoWorkspaceEl.style.setProperty('--photo-side-size', `${Math.round(width)}px`);
+}
+
+let photoSidebarResizing = false;
+let photoSidebarStartX = 0;
+let photoSidebarStartW = 0;
+
+photoSidebarResizeEl?.addEventListener('pointerdown', (e) => {
+  const pointer = e as PointerEvent;
+  if (!photoSidebarEl || photoSidebarEl.dataset.collapsed === 'true') return;
+  photoSidebarResizing = true;
+  photoSidebarStartX = pointer.clientX;
+  photoSidebarStartW = photoSidebarEl.getBoundingClientRect().width;
+  (photoSidebarResizeEl as HTMLElement).setPointerCapture(pointer.pointerId);
+  document.body.classList.add('photo-sidebar-resizing');
+});
+photoSidebarResizeEl?.addEventListener('pointermove', (e) => {
+  if (!photoSidebarResizing) return;
+  const pointer = e as PointerEvent;
+  // Handle is on the LEFT edge of the sidebar, so dragging LEFT (negative delta)
+  // widens the sidebar.
+  applyPhotoSidebarWidth(photoSidebarStartW - (pointer.clientX - photoSidebarStartX));
+});
+function endPhotoSidebarResize(): void {
+  if (!photoSidebarResizing) return;
+  photoSidebarResizing = false;
+  document.body.classList.remove('photo-sidebar-resizing');
+}
+photoSidebarResizeEl?.addEventListener('pointerup', endPhotoSidebarResize);
+photoSidebarResizeEl?.addEventListener('pointercancel', endPhotoSidebarResize);
+photoSidebarResizeEl?.addEventListener('keydown', (e) => {
+  const key = (e as KeyboardEvent).key;
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+  e.preventDefault();
+  const current = photoSidebarEl?.getBoundingClientRect().width ?? 0;
+  // ArrowLeft widens, ArrowRight narrows
+  applyPhotoSidebarWidth(current + (key === 'ArrowLeft' ? 24 : -24));
+});
+window.addEventListener('resize', () => {
+  if (photoSidebarWidthPx != null) applyPhotoSidebarWidth(photoSidebarWidthPx);
 });
 sidebarCollapseBtn?.addEventListener('click', () => {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';

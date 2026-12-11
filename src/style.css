@@ -6134,12 +6134,37 @@ button {
   width: 0.8rem;
   height: 0.8rem;
 }
-/* Resize handle on the left edge of the sidebar */
-.photoSidebar::-webkit-resizer {
-  display: block;
-  width: 4px;
-  background: var(--studio-hairline, var(--color-slate-200));
-  cursor: ew-resize;
+/* Resize handle on the right edge of the sidebar (between sidebar and stage). */
+.photoSidebarResize {
+  position: absolute;
+  top: 0;
+  right: -0.55rem;
+  bottom: 0;
+  width: 0.55rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+  z-index: 2;
+}
+.photoSidebarResizeGrip {
+  width: 0.22rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: var(--color-slate-300);
+  transition: background 0.15s ease, height 0.15s ease;
+}
+.photoSidebarResize:hover .photoSidebarResizeGrip,
+.photoSidebarResize:focus-visible .photoSidebarResizeGrip {
+  background: var(--color-blue-500);
+  height: 3.6rem;
+}
+body.photo-sidebar-resizing,
+body.photo-sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 .photoSidebarBody {
   flex: 1;

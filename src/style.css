@@ -714,12 +714,24 @@
   .showcasePanel[hidden] {
     display: none;
   }
+  /* Fix the compare stage height for consistent Before/After layout.
+     All showcase images scale to this height while preserving aspect ratio. */
+  .showcaseGallery .compareStage {
+    height: 28rem; /* 448px - consistent height for all examples */
+  }
+  .showcaseGallery .compareImg {
+    height: 100%;
+    object-fit: contain;
+  }
   /* Narrow sources (a cropped phone, a full-body jogger) would blur if stretched
      to the full stage width, so they keep a compact, centered stage. */
   .showcasePanel--compact .compareStage,
   .showcasePanel--compact .compareRange {
     max-width: 20rem;
     margin-inline: auto;
+  }
+  .showcasePanel--compact .compareStage {
+    height: 20rem; /* 320px for compact panels */
   }
   .showcaseRail {
     display: flex;

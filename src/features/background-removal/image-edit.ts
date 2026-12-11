@@ -29,6 +29,50 @@ export const MAX_EDIT_SIDE = 8192;
  *  of the canvas size. Keeps part of the cut-out inside the frame. */
 export const MAX_PRODUCT_OFFSET = 0.35;
 
+/** Computes the tight bounding box of non-transparent pixels in an alpha channel.
+ *  Returns null if the alpha channel is fully transparent. */
+export interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function computeAlphaBBox(
+  alpha: Uint8ClampedArray | Uint8Array,
+  width: number,
+  height: number,
+  threshold = 1,
+): BoundingBox | null {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y++) {
+    const rowStart = y * width;
+    for (let x = 0; x < width; x++) {
+      if (alpha[rowStart + x] >= threshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return null; // Fully transparent
+  }
+
+  return {
+    x: minX,
+    y: minY,
+    width: maxX - minX + 1,
+    height: maxY - minY + 1,
+  };
+}
+
 export function clampProductOffset(x: number, y: number, max = MAX_PRODUCT_OFFSET): { x: number; y: number } {
   const safe = (value: number): number => (Number.isFinite(value) ? Math.min(max, Math.max(-max, value)) : 0);
   return { x: safe(x), y: safe(y) };
@@ -262,6 +306,19 @@ export function previewCanvas(source: HTMLCanvasElement, maxSide = PREVIEW_MAX_S
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
+}
+
+/** Crops a canvas to the tight bounding box of its alpha channel.
+ *  Returns the cropped canvas and the bounding box used.
+ *  If the canvas is fully transparent, returns the original canvas and null. */
+export function cropCanvasToAlphaBBox(source: HTMLCanvasElement): { canvas: HTMLCanvasElement; bbox: BoundingBox | null } {
+  const alpha = alphaBytesFromCanvas(source);
+  const bbox = computeAlphaBBox(alpha, source.width, source.height);
+  if (!bbox) {
+    return { canvas: source, bbox: null };
+  }
+  const cropped = cropCanvas(source, bbox);
+  return { canvas: cropped, bbox };
 }
 
 /** The alpha channel as one byte per pixel, the shape retouch/mask code uses. */

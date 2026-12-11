@@ -12,6 +12,8 @@ import {
   resizeToHeight,
   resizeToWidth,
   unitRectFromCrop,
+  computeAlphaBBox,
+  type BoundingBox,
 } from './image-edit';
 
 describe('clampCropRect', () => {
@@ -145,5 +147,47 @@ describe('cropImageData', () => {
     const before = Array.from(image.data);
     cropImageData(image, { x: 0, y: 0, width: 1, height: 1 });
     expect(Array.from(image.data)).toEqual(before);
+  });
+});
+
+describe('computeAlphaBBox', () => {
+  it('finds the bounding box of opaque pixels', () => {
+    const alpha = new Uint8ClampedArray(10 * 10);
+    // Fill a rectangle from (2, 3) to (7, 6) with opaque pixels
+    for (let y = 3; y <= 6; y++) {
+      for (let x = 2; x <= 7; x++) {
+        alpha[y * 10 + x] = 255;
+      }
+    }
+    const bbox = computeAlphaBBox(alpha, 10, 10);
+    expect(bbox).toEqual({ x: 2, y: 3, width: 6, height: 4 });
+  });
+
+  it('returns null for fully transparent image', () => {
+    const alpha = new Uint8ClampedArray(10 * 10);
+    // All zeros
+    const bbox = computeAlphaBBox(alpha, 10, 10);
+    expect(bbox).toBeNull();
+  });
+
+  it('handles threshold parameter', () => {
+    const alpha = new Uint8ClampedArray(10 * 10);
+    // Fill with semi-transparent pixels
+    for (let i = 0; i < alpha.length; i++) {
+      alpha[i] = 100;
+    }
+    // With default threshold (1), should find all pixels
+    const bbox1 = computeAlphaBBox(alpha, 10, 10, 1);
+    expect(bbox1).toEqual({ x: 0, y: 0, width: 10, height: 10 });
+    // With higher threshold, should return null
+    const bbox2 = computeAlphaBBox(alpha, 10, 10, 150);
+    expect(bbox2).toBeNull();
+  });
+
+  it('handles single opaque pixel', () => {
+    const alpha = new Uint8ClampedArray(10 * 10);
+    alpha[5 * 10 + 5] = 255; // Single pixel at (5, 5)
+    const bbox = computeAlphaBBox(alpha, 10, 10);
+    expect(bbox).toEqual({ x: 5, y: 5, width: 1, height: 1 });
   });
 });

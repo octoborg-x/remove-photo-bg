@@ -151,7 +151,7 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/function applyResizeEdit\(/);
     expect(MAIN).toMatch(/cropCanvas\(source, rect\)/);
     expect(MAIN).toMatch(/resizeCanvas\(source, size\.width, size\.height\)/);
-    expect(MAIN).toMatch(/lastResultAlpha = alphaBytesFromCanvas\(canvas\)/);
+    expect(MAIN).toMatch(/lastResultAlpha = mask \? new Uint8ClampedArray\(mask\) : alphaBytesFromCanvas\(croppedCanvas\)/);
     expect(CSS).toMatch(/\.imageEditCropBox\s*\{/);
     expect(CSS).toMatch(/\.imageEditHandle\[data-handle='se'\]\s*\{/);
   });

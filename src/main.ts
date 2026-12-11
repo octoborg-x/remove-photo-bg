@@ -184,6 +184,7 @@ import { createSocialPanel } from './features/social/social-panel';
 import { createFilenamePrompt } from './features/background-removal/filename-prompt';
 import { createImageEditorDialog } from './features/background-removal/image-editor-dialog';
 import {
+  cropCanvasToAlphaBBox,
   alphaBytesFromCanvas,
   canvasFromImageData,
   clampProductOffset,
@@ -193,6 +194,7 @@ import {
   previewCanvas,
   resizeCanvas,
   resizeImageData,
+  type BoundingBox,
   type CropRect,
   type Size,
 } from './features/background-removal/image-edit';
@@ -471,7 +473,7 @@ const resizeButton = document.getElementById('resizeButton') as HTMLButtonElemen
 const photoWorkspaceEl = document.getElementById('photoWorkspace') as HTMLElement | null;
 const photoSidebarEl = document.getElementById('photoSidebar') as HTMLElement | null;
 const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as HTMLButtonElement | null;
-const photoSidebarCollapseBtn = document.getElementById('photoSidebarCollapse') as HTMLButtonElement | null;
+const photoSidebarCloseBtn = document.getElementById('photoSidebarClose') as HTMLButtonElement | null;
 const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
 const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
 const layerShadowToggleBtn = document.getElementById('layerShadowToggle') as HTMLButtonElement | null;
@@ -1726,11 +1728,16 @@ function commitEditedResult(
   imageData: ImageData | null,
   message: string,
 ): void {
-  lastResultCanvas = canvas;
+  // Crop the result canvas to the tight bounding box of the alpha channel
+  // so the product layer dimensions match the product contour.
+  const { canvas: croppedCanvas, bbox } = cropCanvasToAlphaBBox(canvas);
+  const { canvas: croppedPreview, bbox: previewBBox } = cropCanvasToAlphaBBox(preview);
+  
+  lastResultCanvas = croppedCanvas;
   productOffset = { x: 0, y: 0 };
-  lastPreviewCanvas = preview;
+  lastPreviewCanvas = croppedPreview;
   lastResultImageData = imageData;
-  lastResultAlpha = alphaBytesFromCanvas(canvas);
+  lastResultAlpha = alphaBytesFromCanvas(croppedCanvas);
   resultCompareBeforeUrl = imageData
     ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
     : null;
@@ -1740,7 +1747,7 @@ function commitEditedResult(
   scenePanel.refreshProduct(true);
   // Keep the library entry in step with the edited cut-out so re-opening it
   // restores what the user sees, not the pre-crop pixels.
-  storeLibraryResult(canvas);
+  storeLibraryResult(croppedCanvas);
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
@@ -1748,7 +1755,7 @@ function commitEditedResult(
   renderStudioView();
   updateRetouchUi();
   updateReprocessButton();
-  queuePersistEditedProject(canvas);
+  queuePersistEditedProject(croppedCanvas);
   log(message);
 }
 
@@ -1932,7 +1939,7 @@ function setPhotoSidebarOpen(open: boolean): void {
 photoSidebarToggleBtn?.addEventListener('click', () =>
   setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true'),
 );
-photoSidebarCollapseBtn?.addEventListener('click', () => setPhotoSidebarOpen(false));
+photoSidebarCloseBtn?.addEventListener('click', () => setPhotoSidebarOpen(false));
 setPhotoSidebarOpen(true);
 
 /** Repaints the left and bottom rulers in product pixels. `width`/`height`
@@ -2417,11 +2424,13 @@ function enterRetouchMode(): void {
   if (retouchModeOpen) return;
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
   const retouchSource = lastResultImageData ?? currentImageData;
-  if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource) return;
+  if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource || !lastResultCanvas) return;
   // Make sure the compare figure exists before we attach the overlay to it.
   renderResultPreview();
-  const previewWidth = lastPreviewCanvas.width;
-  const previewHeight = lastPreviewCanvas.height;
+  // Use the result canvas dimensions (which are cropped to the product contour)
+  // so the retouch canvas matches the product image dimensions.
+  const previewWidth = lastResultCanvas.width;
+  const previewHeight = lastResultCanvas.height;
   const session: RetouchSession = {
     fullImage: retouchSource,
     fullWidth: retouchSource.width,
@@ -4669,18 +4678,23 @@ function finishResult(
   phase: 'preview' | 'final' = 'final',
   mask: Uint8ClampedArray | null = null,
 ): void {
-  lastResultCanvas = canvas;
+  // Crop the result canvas to the tight bounding box of the alpha channel
+  // so the product layer dimensions match the product contour, not the original image.
+  const { canvas: croppedCanvas, bbox } = cropCanvasToAlphaBBox(canvas);
+  const { canvas: croppedPreview, bbox: previewBBox } = cropCanvasToAlphaBBox(preview);
+  
+  lastResultCanvas = croppedCanvas;
   productOffset = { x: 0, y: 0 };
-  lastPreviewCanvas = preview;
+  lastPreviewCanvas = croppedPreview;
   lastResultImageData = currentImageData;
   resultCompareBeforeUrl = null;
   // The mask is optional (a preview or a worker path may not return one), but
   // retouch needs the alpha channel; derive it from the canvas when absent.
-  lastResultAlpha = mask ? new Uint8ClampedArray(mask) : alphaBytesFromCanvas(canvas);
+  lastResultAlpha = mask ? new Uint8ClampedArray(mask) : alphaBytesFromCanvas(croppedCanvas);
   resultRevision += 1;
   scenePanel.refreshProduct(true);
   // Add (or update) this run's session-library entry with the pixels shown.
-  storeLibraryResult(canvas);
+  storeLibraryResult(croppedCanvas);
 
   const ctx = canvas.getContext('2d')!;
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);

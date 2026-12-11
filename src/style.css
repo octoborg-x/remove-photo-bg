@@ -6087,6 +6087,11 @@ button {
   border-radius: 0.75rem;
   background: var(--studio-rail, var(--color-white));
   overflow: hidden;
+  /* Resizable from the left edge */
+  resize: horizontal;
+  overflow: auto;
+  min-width: 14rem;
+  max-width: 40vw;
 }
 .photoSidebar[data-collapsed='true'] {
   display: none;
@@ -6097,32 +6102,44 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.45rem 0.55rem;
+  padding: 0.3rem 0.55rem; /* Reduced height */
   border-bottom: 1px solid var(--studio-hairline, var(--color-slate-200));
   background: var(--studio-surface, var(--color-white));
 }
 .photoSidebarTitle {
-  font-size: 0.68rem;
-  font-weight: 700;
+  font-size: 0.6rem; /* Smaller */
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--color-slate-700);
+  color: var(--color-slate-500); /* Greyer, less attention */
 }
-.photoSidebarCollapse {
+.photoSidebarClose {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: 0.4rem;
-  border: 1px solid var(--studio-hairline, var(--color-slate-200));
-  background: var(--studio-surface-raised, var(--color-white));
-  color: var(--color-slate-600);
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 0.35rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-slate-400);
   cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.photoSidebarCollapse svg {
-  width: 0.9rem;
-  height: 0.9rem;
+.photoSidebarClose:hover {
+  background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
+  color: var(--color-slate-700);
+}
+.photoSidebarClose svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+/* Resize handle on the left edge of the sidebar */
+.photoSidebar::-webkit-resizer {
+  display: block;
+  width: 4px;
+  background: var(--studio-hairline, var(--color-slate-200));
+  cursor: ew-resize;
 }
 .photoSidebarBody {
   flex: 1;
@@ -7561,6 +7578,19 @@ button {
     cursor: pointer;
   }
   .exportCustomLockLabel input[type='checkbox'] {
+    accent-color: var(--color-blue-600);
+  }
+  .exportCustomEnableLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.64rem;
+    font-weight: 600;
+    color: var(--color-slate-600);
+    cursor: pointer;
+    margin-left: 0.5rem;
+  }
+  .exportCustomEnableLabel input[type='checkbox'] {
     accent-color: var(--color-blue-600);
   }
   .exportCustomDimsRow {

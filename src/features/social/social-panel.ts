@@ -86,8 +86,12 @@ function template(): string {
             <input id="exportCustomLock" type="checkbox" checked />
             <span>Lock ratio</span>
           </label>
+          <label class="exportCustomEnableLabel" title="Enable custom dimensions and disable platform exports">
+            <input id="exportCustomEnable" type="checkbox" checked />
+            <span>Enable custom</span>
+          </label>
         </div>
-        <div class="exportCustomDimsRow">
+        <div class="exportCustomDimsRow" id="exportCustomDimsRow">
           <label class="socialField exportDimField" for="exportCustomWidth">
             <span>Width (px)</span>
             <input id="exportCustomWidth" class="exportDimInput" type="number" min="1" max="${CUSTOM_MAX_SIDE}" step="1" value="1080" />
@@ -98,7 +102,7 @@ function template(): string {
             <input id="exportCustomHeight" class="exportDimInput" type="number" min="1" max="${CUSTOM_MAX_SIDE}" step="1" value="1080" />
           </label>
         </div>
-        <div class="exportCustomActionRow">
+        <div class="exportCustomActionRow" id="exportCustomActionRow">
           <label class="socialField exportFormatField" for="exportCustomFormat">
             <span>Format</span>
             <select id="exportCustomFormat" class="socialSelect">${formatOptions}</select>
@@ -174,6 +178,9 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   const customLockEl = must<HTMLInputElement>('exportCustomLock');
   const customFormatEl = must<HTMLSelectElement>('exportCustomFormat');
   const customExportBtn = must<HTMLButtonElement>('exportCustomBtn');
+  const customEnableEl = must<HTMLInputElement>('exportCustomEnable');
+  const customDimsRowEl = must<HTMLElement>('exportCustomDimsRow');
+  const customActionRowEl = must<HTMLElement>('exportCustomActionRow');
 
   const platformSelect = must<HTMLSelectElement>('socialPlatform');
   const gridEl = must<HTMLElement>('socialGrid');
@@ -339,11 +346,11 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     countEl.textContent = `${count} / ${total}`;
     selectAllEl.checked = total > 0 && count === total;
     selectAllEl.indeterminate = count > 0 && count < total;
-    exportBtn.disabled = exporting || count === 0 || !currentSource();
+    exportBtn.disabled = exporting || count === 0 || !currentSource() || customEnableEl.checked;
     exportBtn.textContent = exporting
       ? 'Preparing ZIP…'
       : `Export ${count || ''} selected as ZIP`.replace(/\s+/g, ' ');
-    customExportBtn.disabled = exporting || !currentSource();
+    customExportBtn.disabled = exporting || !currentSource() || !customEnableEl.checked;
   }
 
   function choosePlatform(id: string): void {
@@ -476,6 +483,31 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     if (w > 0 && h > 0) customAspect = w / h;
   });
   customExportBtn.addEventListener('click', () => void exportCustom());
+
+  function toggleCustomEnabled(enabled: boolean): void {
+    customDimsRowEl.style.display = enabled ? 'flex' : 'none';
+    customActionRowEl.style.display = enabled ? 'flex' : 'none';
+    customWidthEl.disabled = !enabled;
+    customHeightEl.disabled = !enabled;
+    customLockEl.disabled = !enabled;
+    customFormatEl.disabled = !enabled;
+    customExportBtn.disabled = !enabled || !currentSource();
+    // Disable social platform fields when custom is enabled
+    platformSelect.disabled = enabled;
+    selectAllEl.disabled = enabled;
+    exportBtn.disabled = enabled || exporting || !currentSource();
+    // Visual indication
+    sourceSwitchEl.style.opacity = enabled ? '0.4' : '1';
+    sourceSwitchEl.style.pointerEvents = enabled ? 'none' : 'auto';
+    gridEl.style.opacity = enabled ? '0.4' : '1';
+    gridEl.style.pointerEvents = enabled ? 'none' : 'auto';
+  }
+
+  customEnableEl.addEventListener('change', () => {
+    toggleCustomEnabled(customEnableEl.checked);
+  });
+  // Initialize state
+  toggleCustomEnabled(customEnableEl.checked);
 
   for (const option of sourceOptions) {
     option.addEventListener('click', () => {

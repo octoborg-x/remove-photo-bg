@@ -394,7 +394,7 @@ describe('studio UI refinements', () => {
     expect(libPanel).toContain('id="libraryEmptyPick"');
     expect(libPanel).toContain('id="libraryCountBadge"');
     expect(libPanel).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
-    expect((libPanel.match(/class="bulkSlot[ "]/g) ?? []).length).toBe(5);
+    expect((libPanel.match(/class="bulkSlot[ "]/g) ?? []).length).toBe(1);
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);
     expect(MAIN).toMatch(/SESSION_LIMIT/);
     // Adding images to Library reads dimensions into the store without invoking rm-bg inference.

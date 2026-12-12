@@ -350,6 +350,11 @@
   }
   .heroCompareFigure .compareStage {
     border-radius: 0.75rem;
+    height: 28rem; /* 448px - consistent height matching showcase */
+  }
+  .heroCompareFigure .compareImg {
+    height: 100%;
+    object-fit: contain;
   }
 
   /* ——— Command Palette (⌘K) ——— */

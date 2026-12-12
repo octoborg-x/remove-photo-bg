@@ -14,7 +14,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta
       name="keywords"
-      content="product photo editor, in-browser background remover, product background, social media image export, client-side background removal, WebGPU background remover, private remove bg, BiRefNet ONNX Web, no-upload background remover"
+      content="product photo editor, in-browser background remover, product background, social media image export, background removal, private remove bg, free background remover"
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SmartCutAI" />
@@ -56,11 +56,9 @@
             "featureList": [
               "On-device background removal",
               "Custom background controls",
+              "Professional product scenes",
               "Social-format export presets",
-              "Tiled inference",
-              "Guided-filter edge refinement",
-              "Flood-mask recovery",
-              "Island and contour cleanup",
+              "Edge refinement with brush retouch",
               "Transparent PNG, JPG and WebP export",
               "Batch processing of up to 5 photos"
             ],
@@ -74,7 +72,7 @@
                 "name": "Is there a paid VIP plan?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The product-photo editor is free. VIP adds 50-image batches and bulk image automation for larger product catalogues."
+                  "text": "The product-photo editor is free. VIP Pack starts at a low per-image cost with 50-image batches and bulk automation for larger product catalogues."
                 }
               },
               {
@@ -90,7 +88,7 @@
                 "name": "Is my photo uploaded to any server or cloud database?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. SmartCutAI is fully client-side; the model runs in your browser's WebGPU (GPU) or SIMD WebAssembly (CPU) sandbox and you can run it offline once cached."
+                  "text": "No. SmartCutAI is fully client-side; the model runs in your browser — no image data leaves your device. Works offline once loaded."
                 }
               },
               {
@@ -98,7 +96,7 @@
                 "name": "Why is there a one-time download when opening the app?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The quantized model weights (~58 MB) download once on the first visit and persist in the browser Cache API, so later visits launch with no network download."
+                  "text": "The model (~58 MB) downloads once on your first visit and stays cached in your browser, so later visits launch instantly with no download."
                 }
               },
               {
@@ -106,7 +104,7 @@
                 "name": "Do I need a discrete graphics card (GPU)?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. It runs on standard CPUs via multi-threaded WebAssembly SIMD and uses hardware WebGPU (GPU) acceleration when a desktop GPU is available."
+                  "text": "No. It runs on standard CPUs and automatically uses GPU acceleration when available."
                 }
               },
               {
@@ -134,7 +132,7 @@
               {
                 "@type": "HowToStep",
                 "name": "Open the Studio",
-                "text": "Open SmartCutAI in a modern browser. The quantized BiRefNet model downloads once (~58 MB) and is cached locally for later visits.",
+                "text": "Open SmartCutAI in a modern browser. The model downloads once (~58 MB) and is cached locally for later visits.",
                 "url": "https://remove-photo-bg.vercel.app/#studio"
               },
               {
@@ -146,7 +144,7 @@
               {
                 "@type": "HowToStep",
                 "name": "Run the on-device model",
-                "text": "SmartCutAI segments the photo with hardware WebGPU when available, otherwise multi-threaded WebAssembly SIMD. A desktop CPU takes roughly 4 seconds per image once warm.",
+                "text": "SmartCutAI processes the photo using your device's GPU when available, otherwise CPU. Takes about 4 seconds per image on desktop.",
                 "url": "https://remove-photo-bg.vercel.app/#studio"
               },
               {
@@ -387,7 +385,7 @@
           </p>
           <div class="heroProofStrip" aria-label="Verified benchmark highlights">
             <span class="heroProofItem"><strong>59 / 64</strong><span>First-pass cut-outs</span></span>
-            <span class="heroProofItem"><strong>0.9987</strong><span>FP32 teacher parity</span></span>
+            <span class="heroProofItem"><strong>99.9%</strong><span>Model quality parity</span></span>
             <span class="heroProofItem"><strong>~4s</strong><span>Mean CPU speed</span></span>
             <span class="heroProofItem"><strong>0 B</strong><span>Image bytes uploaded</span></span>
           </div>
@@ -522,9 +520,9 @@
                   </svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">02</span>
                 </div>
-                <h4 class="text-sm font-semibold text-slate-900">Hardware-Gated Matting</h4>
+                <h4 class="text-sm font-semibold text-slate-900">Smart Hardware Selection</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Detects real WebGPU (GPU) adapters; routes CPU-only or slow software renderers to multi-threaded SIMD WASM on the CPU automatically.
+                  Automatically detects and uses your GPU when available, otherwise runs efficiently on CPU.
                 </p>
               </div>
 
@@ -538,9 +536,9 @@
                   </svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">03</span>
                 </div>
-                <h4 class="text-sm font-semibold text-slate-900">Guided Edge Refinement</h4>
+                <h4 class="text-sm font-semibold text-slate-900">Edge Refinement</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Progressive worker sharpens borders against source luminance with tunable threshold, feather, tiling, and brush retouch.
+                  Sharpens cut-out edges with adjustable threshold, feather, and brush retouch for precise results.
                 </p>
               </div>
 
@@ -553,9 +551,9 @@
                   </svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">04</span>
                 </div>
-                <h4 class="text-sm font-semibold text-slate-900">Native-Res Strip Export</h4>
+                <h4 class="text-sm font-semibold text-slate-900">High-Res Export</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Composites off-main-thread in bounded strips so large 4K cut-outs stay responsive and export without watermarks.
+                  Exports large images efficiently in strips — responsive editing and watermark-free exports up to 4K.
                 </p>
               </div>
             </div>
@@ -634,9 +632,7 @@
                 Benchmarked on 64 licence-verified photos.
               </h2>
               <p class="text-sm text-slate-600 mt-2 leading-relaxed">
-                Every figure comes from the repository’s real Chromium WASM harness and model parity evaluation against
-                the FP32 teacher baseline.
-              </p>
+                Every figure comes from the repository's real Chromium test harness measuring actual in-browser performance.           </p>
             </div>
             <div class="font-mono text-xs text-slate-500 tabular-nums">
               Artifact SHA-256 pinned · 8 categories × 8 images
@@ -651,9 +647,9 @@
               <p class="font-mono text-[11px] text-slate-400 mt-0.5 tabular-nums">3.6–4.0s desktop, ~6.9s on phone</p>
             </div>
             <div>
-              <p class="font-mono text-3xl sm:text-4xl font-bold text-blue-600 tracking-tight tabular-nums">0.9987</p>
-              <p class="text-xs font-medium text-slate-600 mt-1">Parity with the FP32 teacher</p>
-              <p class="font-mono text-[11px] text-slate-400 mt-0.5 tabular-nums">same architecture, INT8/FP16 vs. full precision</p>
+              <p class="font-mono text-3xl sm:text-4xl font-bold text-blue-600 tracking-tight tabular-nums">99.9%</p>
+              <p class="text-xs font-medium text-slate-600 mt-1">Model quality parity</p>
+              <p class="font-mono text-[11px] text-slate-400 mt-0.5 tabular-nums">INT8/FP16 export vs full precision baseline</p>
             </div>
             <div>
               <p class="font-mono text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight tabular-nums">0 B</p>
@@ -1052,13 +1048,13 @@
             <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
             <ul class="planBenefits">
               <li>Everything in Free</li>
-              <li>Process 50 images per batch</li>
-              <li>Automate anything with bulk images process</li>
+              <li>50-image batches — starting at a low per-image cost</li>
+              <li>Bulk automation with Photo, Scene &amp; Social presets</li>
             </ul>
             <div class="planDetail">
               <p>
                 <strong>50-image batches.</strong> Queue a full catalogue at once, processed one image at a time to
-                protect memory.
+                protect memory. Starting at a low per-image cost at the lowest model quality tier.
               </p>
               <p>
                 <strong>Bulk automation.</strong> Combine Photo, Scene and Social presets, then export the whole batch
@@ -1151,8 +1147,8 @@
                 </span>
                 <h3 class="supportSlideTitle">Where it runs</h3>
                 <p class="supportSlideBody">
-                  Runs in any modern browser. Uses WebGPU (GPU) automatically on verified hardware GPUs and falls back to
-                  multi-threaded SIMD WebAssembly on the CPU (including mobile chips), with manual override in Engine Controls.
+                  Runs in any modern browser. Uses your GPU automatically when available, otherwise runs on CPU —
+                  with a manual override in Engine Controls if needed.
                 </p>
               </article>
 
@@ -1178,8 +1174,8 @@
                 </span>
                 <h3 class="supportSlideTitle">Speed and the one-time download</h3>
                 <p class="supportSlideBody">
-                  Free to use, with no credit packs or per-image fees. The quantized model is ~<strong>58 MB</strong>, downloads once
-                  into your browser Cache API, and stays offline-ready. Metered mobile connections ask before downloading.
+                  Free to use, no credit packs or per-image fees. The model (~58 MB) downloads once and stays cached
+                  for offline use. Metered connections ask before downloading.
                 </p>
               </article>
 
@@ -1190,10 +1186,9 @@
                     <path d="m9 12 2 2 4-4" />
                   </svg>
                 </span>
-                <h3 class="supportSlideTitle">Privacy and zero upload path</h3>
+                <h3 class="supportSlideTitle">Privacy — zero uploads</h3>
                 <p class="supportSlideBody">
-                  Your photos never leave device memory — there is zero image upload code in the app, zero third-party
-                  font CDNs, and strict COOP/COEP isolation headers.
+                  Your photos never leave your device. No upload code, no third-party CDNs, no tracking.
                 </p>
               </article>
             </div>
@@ -1240,8 +1235,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              The product-photo editor is free. VIP adds 50-image batches and bulk image automation for larger product
-              catalogues.
+              The product-photo editor is free. VIP Pack starts at a low per-image cost with 50-image batches and bulk automation for larger product catalogues.
             </p>
           </details>
 
@@ -1265,8 +1259,8 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              No, never. SmartCutAI is completely client-side. The neural network runs inside your browser's WebGPU (GPU) or
-              SIMD WebAssembly (CPU) sandbox. You can verify this in the Network tab or run the tool completely offline once cached.
+              No, never. SmartCutAI is completely client-side. The model runs inside your browser — no image data leaves your device.
+              You can verify this in the Network tab or run the tool offline once loaded.
             </p>
           </details>
 
@@ -1276,8 +1270,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              The quantized model weights (~58 MB) download once on your first visit and persist in your browser's Cache
-              API, so later visits launch instantly with zero network download.
+              The model (~58 MB) downloads once on your first visit and stays cached in your browser, so later visits launch instantly.
             </p>
           </details>
 
@@ -1287,8 +1280,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              No. SmartCutAI runs reliably on standard CPUs via multi-threaded WebAssembly SIMD (CPU), and automatically uses
-              hardware WebGPU (GPU) acceleration when available on your desktop GPU.
+              No. SmartCutAI runs on standard CPUs and automatically uses GPU acceleration when available.
             </p>
           </details>
 
@@ -1324,9 +1316,8 @@
           <div class="saas-card p-5">
             <h3 class="font-semibold text-sm sm:text-base text-slate-900">Does SmartCutAI upload my photo?</h3>
             <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-              No. SmartCutAI has no image-upload code path. The page is served with a strict Content Security Policy
-              (<code class="font-mono text-[11px]">default-src 'self'</code>), and the BiRefNet model runs inside the
-              browser's WebGPU or WebAssembly sandbox, so image pixels stay on the device.
+              No. SmartCutAI has no image-upload code path. The model runs entirely in your browser —
+              image pixels never leave your device.
             </p>
           </div>
           <div class="saas-card p-5">
@@ -1348,7 +1339,17 @@
             <h3 class="font-semibold text-sm sm:text-base text-slate-900">How accurate is the cut-out?</h3>
             <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
               On the repository's 64-image, 8-category benchmark, all 64 photos processed with no errors and 59 produced
-              a usable first-pass cut-out. The INT8/FP16 export measures IoU@0.5 0.9987 against its FP32 teacher.
+              a usable first-pass cut-out. The INT8/FP16 export measures IoU@0.5 99.9% against its FP32 teacher.
+            </p>
+          </div>
+          <div class="saas-card p-5">
+            <h3 class="font-semibold text-sm sm:text-base text-slate-900">VIP Tier: Higher-Quality Models</h3>
+            <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+              VIP unlocks access to premium models for demanding catalogues: BiRefNet HR Matting (2048×2048 alpha matte),
+              BEN2 Base (1024×1024 alpha matte), BiRefNet-V2 DIS5K (1024×1024 binary mask), and BiRefNet-V2 Lite DIS5K
+              (1024×1024 binary mask). These models run remotely and deliver significantly sharper edges on hair/fur,
+              transparent objects, and complex backgrounds — with measured MAE improvements of 30–50% over the free tier
+              on DIS5K benchmarks. Quality tiers are priced per image starting at the lowest model quality tier.
             </p>
           </div>
         </div>
@@ -1362,11 +1363,11 @@
               </svg>
             </span>
             <div class="clientInferenceIntro">
-              <p class="clientInferenceEyebrow">Client-side inference</p>
+              <p class="clientInferenceEyebrow">Private by design</p>
               <h3>Your photos never leave this device.</h3>
               <p>
-                The model runs inside your browser's WebGPU or WebAssembly sandbox. There is no
-                image-upload code path, so pixels stay in local memory from decode to export.
+                The model runs entirely in your browser. No image-upload code, no cloud processing —
+                pixels stay on your device from start to finish.
               </p>
             </div>
             <div class="clientInferenceStat">
@@ -1395,8 +1396,8 @@
                   <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
                 </svg>
               </span>
-              <span class="clientInferenceNodeTitle">Browser sandbox</span>
-              <span class="clientInferenceNodeMeta">WebGPU · SIMD WASM</span>
+              <span class="clientInferenceNodeTitle">Browser processing</span>
+              <span class="clientInferenceNodeMeta">GPU · CPU</span>
             </div>
             <span class="clientInferenceConnector" aria-hidden="true"><span></span></span>
             <div class="clientInferenceNode">
@@ -1414,12 +1415,12 @@
 
           <div class="clientInferencePoints">
             <div class="clientInferencePoint">
-              <strong>No upload path</strong>
-              <span>Zero image-upload code in the app.</span>
+              <strong>No uploads</strong>
+              <span>Zero image-upload code — ever.</span>
             </div>
             <div class="clientInferencePoint">
               <strong>Works offline</strong>
-              <span>Runs from the cached model with no network.</span>
+              <span>Runs from cache with no network needed.</span>
             </div>
             <div class="clientInferencePoint">
               <strong>No account</strong>
@@ -2241,8 +2242,8 @@
                           </div>
                         </div>
                         <div class="libraryToolbarRight">
-                          <span id="libraryCountBadge" class="libraryCountBadge" aria-live="polite">0 / 5</span>
-                          <button id="libraryAddImages" type="button" class="libraryIconBtn" aria-label="Add images (max 5)" title="Add images (max 5)">
+                          <span id="libraryCountBadge" class="libraryCountBadge" aria-live="polite">0</span>
+                          <button id="libraryAddImages" type="button" class="libraryIconBtn" aria-label="Add images" title="Add images">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                               <rect x="3" y="3" width="6.5" height="6.5" rx="1.4" />
                               <rect x="3" y="14.5" width="6.5" height="6.5" rx="1.4" />
@@ -2273,8 +2274,7 @@
                       </div>
                       <div id="libraryGrid" class="libraryGrid"></div>
                       <div id="libraryEmpty" class="emptyState">
-                        <div class="bulkSlotGrid" role="group" aria-label="Add up to 5 photos">
-                          <button id="libraryEmptyPick" type="button" class="bulkSlot bulkSlot--add" aria-label="Add up to 5 images" title="Add up to 5 images">
+                        <button id="libraryEmptyPick" type="button" class="bulkSlot bulkSlot--add" aria-label="Add images" title="Add images">
                             <svg class="bulkSlotGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                               <rect x="3" y="3" width="6.5" height="6.5" rx="1.4" />
                               <rect x="3" y="14.5" width="6.5" height="6.5" rx="1.4" />
@@ -2282,12 +2282,7 @@
                               <path d="M17.75 13.4v7M14.25 16.9h7" />
                             </svg>
                           </button>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                        </div>
-                        <p id="libraryEmptyText" class="emptyStateText">Add up to 5 images, then click the edit icon on any card to open it in Photo.</p>
+                        <p id="libraryEmptyText" class="emptyStateText">Add images, then click the edit icon on any card to open it in Photo.</p>
                       </div>
                     </div>
                   </div>

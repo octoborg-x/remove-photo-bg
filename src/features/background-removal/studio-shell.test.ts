@@ -384,7 +384,7 @@ describe('studio UI refinements', () => {
     expect(CSS).toMatch(/\.downloadMenu\s*\{[^}]*position:\s*fixed/s);
   });
 
-  it('removes bulk from the landing Free plan and accepts up to 5 raw images in Library without inference', () => {
+  it('removes bulk from the landing Free plan and accepts multiple raw images in Library without inference', () => {
     const freePlan = HTML.slice(HTML.indexOf('id="planFreeTitle"'), HTML.indexOf('id="planVipTitle"'));
     expect(freePlan.toLowerCase()).not.toContain('batch');
     expect(freePlan.toLowerCase()).not.toContain('bulk');
@@ -396,7 +396,8 @@ describe('studio UI refinements', () => {
     expect(libPanel).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
     expect((libPanel.match(/class="bulkSlot[ "]/g) ?? []).length).toBe(1);
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);
-    expect(MAIN).toMatch(/SESSION_LIMIT/);
+    expect(MAIN).not.toMatch(/SESSION_LIMIT/);
+    expect(MAIN).toMatch(/for \(const file of files\)/);
     // Adding images to Library reads dimensions into the store without invoking rm-bg inference.
     const addFn = MAIN.slice(
       MAIN.indexOf('async function addLibraryFiles('),

@@ -668,6 +668,11 @@ try {
         menu: !!document.getElementById('libraryMenuWrap') && !document.getElementById('libraryMenuWrap').hidden,
         toolbar: !!document.querySelector('#panelLibrary .libraryToolbar') &&
           getComputedStyle(document.querySelector('#panelLibrary .libraryToolbar')).display !== 'none',
+        countText: document.getElementById('libraryCountBadge')?.textContent ?? '',
+        countLabel: document.getElementById('libraryCountBadge')?.getAttribute('aria-label') ?? '',
+        automationText: document.getElementById('librarySendAutomation')?.textContent?.trim() ?? '',
+        automationSpan: !!document.querySelector('#librarySendAutomation span'),
+        automationDisabled: document.getElementById('librarySendAutomation')?.disabled === true,
       };
     });
     record(
@@ -683,7 +688,69 @@ try {
         libraryState.toolbar === true,
       `open ${libraryState.open} locked ${libraryState.locked} cards ${libraryState.cards} emptyHidden ${libraryState.emptyHidden} badge ${libraryState.badge} menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
     );
+    record(
+      'the Library count has no 5-image cap and the VIP automation control is icon-only',
+      !libraryState.countText.includes('/') &&
+        libraryState.countText === String(libraryState.cards) &&
+        libraryState.countLabel.includes('images in library') &&
+        libraryState.automationDisabled &&
+        libraryState.automationText === '' &&
+        !libraryState.automationSpan,
+      `count "${libraryState.countText}" cards ${libraryState.cards} automation "${libraryState.automationText}" span ${libraryState.automationSpan} disabled ${libraryState.automationDisabled}`,
+    );
+    await page.evaluate(() => window.waitForJobSettled?.());
+    await page.evaluate(() => {
+      const input = document.getElementById('libraryFileInput');
+      if (input) input.value = '';
+    });
+    const libraryInput = await page.$('#libraryFileInput');
+    await libraryInput.uploadFile(resolve(FIXTURES, 'input.png'), resolve(ROOT, 'test-images/glass-wine.jpg'));
+    const expectedCards = libraryState.cards + 2;
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('#libraryGrid .libraryCard').length === n,
+      { timeout: 30000 },
+      expectedCards,
+    );
+    const multiLibrary = await page.evaluate(() => ({
+      cards: document.querySelectorAll('#libraryGrid .libraryCard').length,
+      count: document.getElementById('libraryCountBadge')?.textContent ?? '',
+    }));
+    record(
+      'the Library accepts multiple images without a 5-image cap',
+      multiLibrary.cards === expectedCards &&
+        multiLibrary.count === String(expectedCards) &&
+        !multiLibrary.count.includes('/'),
+      `cards ${multiLibrary.cards} count "${multiLibrary.count}"`,
+    );
     await page.evaluate(() => document.getElementById('tabStep').click());
+
+    const stickyHeads = await page.evaluate(() => {
+      return ['sidebarSceneAcc', 'sidebarShadowAcc', 'sidebarEffectsAcc']
+        .map((id) => document.querySelector(`#${id} > .studioToolAccHead`))
+        .filter(Boolean)
+        .map((head) => {
+          const cs = getComputedStyle(head);
+          return { position: cs.position, zIndex: cs.zIndex };
+        });
+    });
+    record(
+      'the Scene, Shadow and Effects sidebar headers stay above their content',
+      stickyHeads.length === 3 &&
+        stickyHeads.every((head) => head.position === 'sticky' && Number(head.zIndex) >= 20),
+      JSON.stringify(stickyHeads),
+    );
+    const inputScroll = await page.evaluate(() => ({
+      imgDraggable: document.getElementById('inputPreviewImg')?.draggable,
+      previewTouch: getComputedStyle(document.getElementById('inputPreview')).touchAction,
+      dropTouch: getComputedStyle(document.getElementById('dropZone')).touchAction,
+    }));
+    record(
+      'the photo input does not hijack vertical drag/scroll',
+      inputScroll.imgDraggable === false &&
+        inputScroll.previewTouch === 'pan-y' &&
+        inputScroll.dropTouch === 'pan-y',
+      JSON.stringify(inputScroll),
+    );
 
     // The download button opens a positioned menu, and Escape closes it.
     const menuState = await page.evaluate(() => {
@@ -2771,6 +2838,44 @@ try {
     await openStudio(page);
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    // While the run is in flight, the Library disables every edit action and only
+    // the processing card's delete button; progress ticks must not rebuild the grid.
+    // Wait for `run-start` first: it resets the tab to Photo, so clicking earlier
+    // would be undone before the busy state is observed.
+    await page.waitForFunction(
+      () => document.getElementById('studio')?.dataset.busy === 'true',
+      { timeout: 60000 },
+    );
+    await page.evaluate(() => document.getElementById('tabLibrary').click());
+    await page.waitForFunction(
+      () => document.getElementById('panelLibrary')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const busyLibrary = await page.evaluate(async () => {
+      const firstCard = document.querySelector('#libraryGrid .libraryCard');
+      const cards = [...document.querySelectorAll('#libraryGrid .libraryCard')];
+      const sameCard = await new Promise((resolve) =>
+        setTimeout(() => resolve(document.querySelector('#libraryGrid .libraryCard') === firstCard), 300),
+      );
+      return {
+        cards: cards.length,
+        processing: cards.map((card) => card.dataset.processing === 'true'),
+        edits: cards.map((card) => card.querySelector('.cardEditBtn')?.disabled === true),
+        removes: cards.map((card) => card.querySelector('.libraryRemove')?.disabled === true),
+        sameCard,
+      };
+    });
+    record(
+      'while a run is in flight the Library disables every edit and only the processing delete',
+      busyLibrary.cards >= 1 &&
+        busyLibrary.processing.filter(Boolean).length === 1 &&
+        busyLibrary.edits.every(Boolean) &&
+        busyLibrary.removes.filter(Boolean).length === 1 &&
+        busyLibrary.removes[busyLibrary.processing.indexOf(true)] === true &&
+        busyLibrary.sameCard,
+      `cards ${busyLibrary.cards} processing ${busyLibrary.processing} edits ${busyLibrary.edits} removes ${busyLibrary.removes} same ${busyLibrary.sameCard}`,
+    );
+    await page.evaluate(() => document.getElementById('tabStep').click());
     await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, { timeout: 600000 });
     // Wait for the refined final result to replace the interim preview.
     await page.evaluate(() => window.waitForJobSettled());

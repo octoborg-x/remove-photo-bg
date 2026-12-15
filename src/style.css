@@ -2511,6 +2511,7 @@
     position: relative;
     flex: 1;
     min-height: 0;
+    touch-action: pan-y;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2545,6 +2546,8 @@
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
+    -webkit-user-drag: none;
+    user-select: none;
   }
   .inputPreviewBadge {
     position: absolute;
@@ -2630,6 +2633,7 @@
   }
   .dropZone {
     flex: none;
+    touch-action: pan-y;
   }
   /* Once a photo is chosen the preview replaces the drop zone entirely, so the
      input tab shows just the image (click it to pick another). `!important`
@@ -6214,7 +6218,8 @@ body.photo-sidebar-resizing * {
   transition: background 0.12s ease;
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Above the Scene stage/effects content, which uses z-index 3–5. */
+  z-index: 20;
 }
 .studioToolAccHead::-webkit-details-marker {
   display: none;
@@ -6874,6 +6879,11 @@ body.photo-sidebar-resizing * {
   }
   .libraryRemove:hover {
     background: rgb(15 23 42 / 0.85);
+  }
+  .libraryRemove:disabled,
+  .cardEditBtn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
   .libraryCountBadge {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);

@@ -1799,7 +1799,7 @@
                         aria-label="Selected photo — click to choose a different image"
                         title="Click to choose a different image"
                       >
-                        <img id="inputPreviewImg" class="inputPreviewImg" alt="Selected photo" />
+                        <img id="inputPreviewImg" class="inputPreviewImg" alt="Selected photo" draggable="false" />
                         <span class="inputPreviewBadge">Selected photo</span>
                         <span class="inputPreviewHint">Click to change image</span>
                         <button
@@ -2228,7 +2228,7 @@
                     </div>
                   </div>
 
-                  <!-- Library Tab: up to 5 session photos -->
+                  <!-- Library Tab: session photos -->
                   <div id="panelLibrary" class="editorPanel" role="tabpanel" aria-labelledby="tabLibrary" hidden>
                     <div class="libraryPanel">
                       <input id="libraryFileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden />
@@ -2254,11 +2254,11 @@
                               <path d="M17.75 13.4v7M14.25 16.9h7" />
                             </svg>
                           </button>
-                          <button id="librarySendAutomation" type="button" class="librarySendBtn" aria-label="Send selected to Automation" title="Send selected to Automation" disabled>
+                          <button id="librarySendAutomation" type="button" class="librarySendBtn" aria-label="Send selected to Automation (VIP)" title="Send selected to Automation (VIP)" disabled>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
+                              <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
+                              <circle cx="12" cy="12" r="3.2" />
                             </svg>
-                            <span>To Automation</span>
                           </button>
                           <button id="libraryExportSelected" type="button" class="libraryIconBtn" aria-label="Export selected as ZIP" disabled title="Export selected as ZIP">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

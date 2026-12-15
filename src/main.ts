@@ -79,10 +79,10 @@ import {
   reduceSession,
   summarizeLibrary,
   formatBytes,
-  SESSION_LIMIT,
   type SessionEntry,
   type SessionState,
 } from './features/background-removal/session-library';
+import { automationAvailable } from './features/automation/automation-limits';
 import {
   validateFileTypeAndSize,
   validateDimensions,
@@ -641,24 +641,22 @@ function isRmBgProcessing(): boolean {
 
 function updateLibraryAddControls(): void {
   const rmBusy = isRmBgProcessing();
-  const full = session.entries.length >= SESSION_LIMIT;
   const label = rmBusy
     ? 'Background removal in progress — wait before adding images'
-    : full
-      ? `Library limit reached (max ${SESSION_LIMIT} images)`
-      : `Add images (max ${SESSION_LIMIT})`;
+    : 'Add images';
   if (libraryAddImagesBtn) {
-    libraryAddImagesBtn.disabled = rmBusy || full;
+    libraryAddImagesBtn.disabled = rmBusy;
     libraryAddImagesBtn.setAttribute('aria-label', label);
     libraryAddImagesBtn.title = label;
   }
   if (libraryEmptyPickBtn) {
-    libraryEmptyPickBtn.disabled = rmBusy || full;
+    libraryEmptyPickBtn.disabled = rmBusy;
     libraryEmptyPickBtn.setAttribute('aria-label', label);
     libraryEmptyPickBtn.title = label;
   }
   if (libraryCountBadgeEl) {
-    libraryCountBadgeEl.textContent = `${session.entries.length} / ${SESSION_LIMIT}`;
+    libraryCountBadgeEl.textContent = String(session.entries.length);
+    libraryCountBadgeEl.setAttribute('aria-label', `${session.entries.length} images in library`);
   }
 }
 
@@ -3120,16 +3118,22 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
   }
   const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
   if (librarySendAutomationBtn) {
-    librarySendAutomationBtn.disabled = checkedCount === 0;
-    const countLabel = checkedCount > 0 ? `To Automation (${Math.min(checkedCount, AUTOMATION_QUEUE_LIMIT)})` : 'To Automation';
-    librarySendAutomationBtn.setAttribute('aria-label', countLabel);
-    librarySendAutomationBtn.title = `Send selected images (up to ${AUTOMATION_QUEUE_LIMIT}) to Automation`;
-    const span = librarySendAutomationBtn.querySelector('span');
-    if (span) span.textContent = countLabel;
+    // Automation is a VIP workflow; the free pack keeps the control disabled.
+    const enabled = automationAvailable('vip') && checkedCount > 0;
+    librarySendAutomationBtn.disabled = !enabled;
+    const label = enabled ? `Send ${checkedCount} selected to Automation` : 'Send selected to Automation (VIP)';
+    librarySendAutomationBtn.setAttribute('aria-label', label);
+    librarySendAutomationBtn.title = label;
   }
   if (libraryClearBtn) {
-    libraryClearBtn.disabled = checkedCount === 0;
-    const label = checkedCount > 0 ? `Delete ${checkedCount} selected` : 'Delete selected';
+    const processingSelected =
+      isRmBgProcessing() && currentPhotoLibraryId !== null && libraryChecked.has(currentPhotoLibraryId);
+    libraryClearBtn.disabled = checkedCount === 0 || processingSelected;
+    const label = processingSelected
+      ? 'Wait for the processing image to finish'
+      : checkedCount > 0
+        ? `Delete ${checkedCount} selected`
+        : 'Delete selected';
     libraryClearBtn.setAttribute('aria-label', label);
     libraryClearBtn.title = label;
   }
@@ -3144,18 +3148,8 @@ async function addLibraryFiles(files: File[]): Promise<void> {
     showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
     return;
   }
-  const remaining = Math.max(0, SESSION_LIMIT - session.entries.length);
-  if (remaining === 0) {
-    showToast(`Library holds up to ${SESSION_LIMIT} images. Remove one to add another.`, { kind: 'warn' });
-    return;
-  }
-  if (files.length > remaining) {
-    showToast(`Library holds up to ${SESSION_LIMIT} images; adding the first ${remaining}.`, {
-      kind: 'warn',
-    });
-  }
   let addedCount = 0;
-  for (const file of files.slice(0, remaining)) {
+  for (const file of files) {
     const typeCheck = validateFileTypeAndSize(file);
     if (!typeCheck.ok) {
       error(typeCheck.reason, 'upload');
@@ -3207,17 +3201,13 @@ async function addLibraryFiles(files: File[]): Promise<void> {
     addedCount += 1;
   }
   if (addedCount > 0) {
-    log(`Library: added ${addedCount} image(s) (${session.entries.length}/${SESSION_LIMIT}). Click the edit icon to open one in Photo.`);
+    log(`Library: added ${addedCount} image(s). Click the edit icon to open one in Photo.`);
   }
 }
 
 function pickLibraryFiles(): void {
   if (isRmBgProcessing()) {
     showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
-    return;
-  }
-  if (session.entries.length >= SESSION_LIMIT) {
-    showToast(`Library holds up to ${SESSION_LIMIT} images. Remove one to add another.`, { kind: 'warn' });
     return;
   }
   if (libraryFileInput) {
@@ -3233,8 +3223,26 @@ function pickLibraryFiles(): void {
   input.click();
 }
 
+let libraryRenderSignature = '';
+
 function renderLibrary(): void {
   if (!libraryGridEl) return;
+  const busy = isRmBgProcessing();
+  const processingId = busy ? currentPhotoLibraryId : null;
+  // Progress ticks call renderStudioView on every percent; rebuilding the grid
+  // there makes the card buttons flash. Only rebuild when the library itself
+  // changes or the run starts/stops.
+  const signature = [
+    session.entries
+      .map((e) => `${e.id}:${e.name}:${e.width}x${e.height}:${e.resultUrl ?? ''}`)
+      .join('|'),
+    session.activeId ?? '',
+    [...libraryChecked].sort((a, b) => a - b).join(','),
+    libraryFilterQuery,
+    busy ? `busy:${processingId ?? ''}` : 'idle',
+  ].join('#');
+  if (signature === libraryRenderSignature) return;
+  libraryRenderSignature = signature;
   const visible = visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
@@ -3244,16 +3252,18 @@ function renderLibrary(): void {
       libraryEmptyTextEl.hidden = false;
       libraryEmptyTextEl.textContent = noMatches
         ? 'No images match that name.'
-        : `Add up to ${SESSION_LIMIT} images, then click the edit icon on any card to open it in Photo.`;
+        : 'Add images, then click the edit icon on any card to open it in Photo.';
     }
   }
   for (const entry of visible) {
     const checked = libraryChecked.has(entry.id);
     const hasCutout = Boolean(entry.resultUrl);
+    const processing = busy && entry.id === processingId;
     const card = document.createElement('div');
     card.className = 'libraryCard';
     card.dataset.active = String(entry.id === session.activeId);
     card.dataset.checked = String(checked);
+    card.dataset.processing = String(processing);
     card.tabIndex = 0;
     card.setAttribute('aria-label', `${entry.name} (${formatDims(entry.width, entry.height)})`);
 
@@ -3282,8 +3292,11 @@ function renderLibrary(): void {
     editBtn.type = 'button';
     editBtn.className = 'cardEditBtn';
     editBtn.dataset.editAction = '';
+    editBtn.disabled = busy;
     editBtn.setAttribute('aria-label', `Open ${entry.name} in Photo`);
-    editBtn.title = 'Open in Photo (background removal)';
+    editBtn.title = busy
+      ? 'Editing is disabled while background removal is running'
+      : 'Open in Photo (background removal)';
     editBtn.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -3318,7 +3331,9 @@ function renderLibrary(): void {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'libraryRemove';
+    remove.disabled = processing;
     remove.setAttribute('aria-label', `Remove ${entry.name}`);
+    remove.title = processing ? 'Wait for this image to finish processing' : `Remove ${entry.name}`;
     remove.textContent = '×';
     remove.addEventListener('click', (e) => {
       e.stopPropagation();

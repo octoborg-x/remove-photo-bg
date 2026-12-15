@@ -97,7 +97,7 @@ describe('Automation preview workspace, preselections, and 50-image batch queue'
 });
 
 describe('Library edit-to-Photo action and non-blocking rm-bg processing guards', () => {
-  it('provides Library 5-image intake with multi-plus add, edit pencil button, and To Automation transfer', () => {
+  it('provides multi-image Library intake with multi-plus add, edit pencil button, and To Automation transfer', () => {
     expect(HTML).toContain('id="librarySendAutomation"');
     expect(HTML).toContain('id="libraryAddImages"');
     expect(HTML).toContain('id="libraryEmptyPick"');
@@ -109,7 +109,8 @@ describe('Library edit-to-Photo action and non-blocking rm-bg processing guards'
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);
     expect(CSS).toContain('.cardEditBtn');
     expect(CSS).toContain('.librarySendBtn');
-    expect(CSS).toContain('.libraryCountBadge');
+    expect(HTML).not.toContain('id="libraryCountBadge"');
+    expect(CSS).not.toContain('.libraryCountBadge');
   });
 
   it('disables only add-image controls while rm-bg runs and leaves all Studio tabs unlocked', () => {

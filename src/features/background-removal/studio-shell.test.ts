@@ -392,7 +392,7 @@ describe('studio UI refinements', () => {
     const libPanel = HTML.slice(HTML.indexOf('id="panelLibrary"'), HTML.indexOf('id="panelAutomation"'));
     expect(libPanel).toContain('id="libraryAddImages"');
     expect(libPanel).toContain('id="libraryEmptyPick"');
-    expect(libPanel).toContain('id="libraryCountBadge"');
+    expect(libPanel).not.toContain('id="libraryCountBadge"');
     expect(libPanel).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
     expect((libPanel.match(/class="bulkSlot[ "]/g) ?? []).length).toBe(1);
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);

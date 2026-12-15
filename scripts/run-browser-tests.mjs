@@ -668,8 +668,7 @@ try {
         menu: !!document.getElementById('libraryMenuWrap') && !document.getElementById('libraryMenuWrap').hidden,
         toolbar: !!document.querySelector('#panelLibrary .libraryToolbar') &&
           getComputedStyle(document.querySelector('#panelLibrary .libraryToolbar')).display !== 'none',
-        countText: document.getElementById('libraryCountBadge')?.textContent ?? '',
-        countLabel: document.getElementById('libraryCountBadge')?.getAttribute('aria-label') ?? '',
+        countBadge: !!document.getElementById('libraryCountBadge'),
         automationText: document.getElementById('librarySendAutomation')?.textContent?.trim() ?? '',
         automationSpan: !!document.querySelector('#librarySendAutomation span'),
         automationDisabled: document.getElementById('librarySendAutomation')?.disabled === true,
@@ -689,14 +688,12 @@ try {
       `open ${libraryState.open} locked ${libraryState.locked} cards ${libraryState.cards} emptyHidden ${libraryState.emptyHidden} badge ${libraryState.badge} menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
     );
     record(
-      'the Library count has no 5-image cap and the VIP automation control is icon-only',
-      !libraryState.countText.includes('/') &&
-        libraryState.countText === String(libraryState.cards) &&
-        libraryState.countLabel.includes('images in library') &&
+      'the Library has no image-count badge and the VIP automation control is icon-only',
+      !libraryState.countBadge &&
         libraryState.automationDisabled &&
         libraryState.automationText === '' &&
         !libraryState.automationSpan,
-      `count "${libraryState.countText}" cards ${libraryState.cards} automation "${libraryState.automationText}" span ${libraryState.automationSpan} disabled ${libraryState.automationDisabled}`,
+      `badge ${libraryState.countBadge} automation "${libraryState.automationText}" span ${libraryState.automationSpan} disabled ${libraryState.automationDisabled}`,
     );
     await page.evaluate(() => window.waitForJobSettled?.());
     await page.evaluate(() => {
@@ -713,30 +710,53 @@ try {
     );
     const multiLibrary = await page.evaluate(() => ({
       cards: document.querySelectorAll('#libraryGrid .libraryCard').length,
-      count: document.getElementById('libraryCountBadge')?.textContent ?? '',
+      countBadge: !!document.getElementById('libraryCountBadge'),
     }));
     record(
       'the Library accepts multiple images without a 5-image cap',
-      multiLibrary.cards === expectedCards &&
-        multiLibrary.count === String(expectedCards) &&
-        !multiLibrary.count.includes('/'),
-      `cards ${multiLibrary.cards} count "${multiLibrary.count}"`,
+      multiLibrary.cards === expectedCards && !multiLibrary.countBadge,
+      `cards ${multiLibrary.cards} badge ${multiLibrary.countBadge}`,
     );
     await page.evaluate(() => document.getElementById('tabStep').click());
 
-    const stickyHeads = await page.evaluate(() => {
-      return ['sidebarSceneAcc', 'sidebarShadowAcc', 'sidebarEffectsAcc']
-        .map((id) => document.querySelector(`#${id} > .studioToolAccHead`))
-        .filter(Boolean)
-        .map((head) => {
-          const cs = getComputedStyle(head);
-          return { position: cs.position, zIndex: cs.zIndex };
+    const stickyHeads = await page.evaluate(async () => {
+      const ids = ['sidebarSceneAcc', 'sidebarShadowAcc', 'sidebarEffectsAcc'];
+      const body = document.querySelector('.photoSidebarBody');
+      const out = [];
+      for (const id of ids) {
+        // Check one open tool at a time: with several open, the next section's
+        // sticky header can legitimately cover the previous one.
+        for (const other of ids) {
+          const acc = document.getElementById(other);
+          if (acc) acc.open = other === id;
+        }
+        const head = document.querySelector(`#${id} > .studioToolAccHead`);
+        if (!head) continue;
+        if (body) body.scrollTop = Math.max(0, head.offsetTop - 8);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const cs = getComputedStyle(head);
+        const r = head.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        out.push({
+          id,
+          position: cs.position,
+          zIndex: cs.zIndex,
+          background: cs.backgroundColor,
+          hit: hit === head || head.contains(hit),
         });
+      }
+      return out;
     });
     record(
       'the Scene, Shadow and Effects sidebar headers stay above their content',
       stickyHeads.length === 3 &&
-        stickyHeads.every((head) => head.position === 'sticky' && Number(head.zIndex) >= 20),
+        stickyHeads.every(
+          (head) =>
+            head.position === 'sticky' &&
+            head.zIndex === '30' &&
+            head.background !== 'rgba(0, 0, 0, 0)' &&
+            head.hit,
+        ),
       JSON.stringify(stickyHeads),
     );
     const inputScroll = await page.evaluate(() => ({

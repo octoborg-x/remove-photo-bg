@@ -283,7 +283,6 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
 const libraryFileInput = document.getElementById('libraryFileInput') as HTMLInputElement | null;
 const libraryAddImagesBtn = document.getElementById('libraryAddImages') as HTMLButtonElement | null;
 const libraryEmptyPickBtn = document.getElementById('libraryEmptyPick') as HTMLButtonElement | null;
-const libraryCountBadgeEl = document.getElementById('libraryCountBadge');
 const libraryGridEl = document.getElementById('libraryGrid');
 const libraryEmptyEl = document.getElementById('libraryEmpty');
 const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
@@ -653,10 +652,6 @@ function updateLibraryAddControls(): void {
     libraryEmptyPickBtn.disabled = rmBusy;
     libraryEmptyPickBtn.setAttribute('aria-label', label);
     libraryEmptyPickBtn.title = label;
-  }
-  if (libraryCountBadgeEl) {
-    libraryCountBadgeEl.textContent = String(session.entries.length);
-    libraryCountBadgeEl.setAttribute('aria-label', `${session.entries.length} images in library`);
   }
 }
 
@@ -2065,23 +2060,6 @@ function canvasAlphaBytes(canvas: HTMLCanvasElement): Uint8ClampedArray {
   return out;
 }
 
-/** The original RGB at the preview resolution, used for the live brush canvas. */
-function scaledImageData(source: ImageData, width: number, height: number): ImageData {
-  if (source.width === width && source.height === height) return source;
-  const src = document.createElement('canvas');
-  src.width = source.width;
-  src.height = source.height;
-  src.getContext('2d')!.putImageData(source, 0, 0);
-  const dst = document.createElement('canvas');
-  dst.width = width;
-  dst.height = height;
-  const ctx = dst.getContext('2d', { willReadFrequently: true })!;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, 0, 0, width, height);
-  return ctx.getImageData(0, 0, width, height);
-}
-
 /** Space the floating toolbar may occupy: the visible editor panel. */
 const RETOUCH_PANEL_EDGE = 10;
 
@@ -2437,8 +2415,15 @@ function buildRetouchOverlay(s: RetouchSession): void {
 function enterRetouchMode(): void {
   if (retouchModeOpen) return;
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
-  const retouchSource = lastResultImageData ?? currentImageData;
-  if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource || !lastResultCanvas) return;
+  if (!lastResultAlpha || !lastPreviewCanvas || !lastResultCanvas) return;
+  // The retouch session must use the same cropped cut-out as the result view.
+  // `lastResultImageData` is the uncropped source; using it would shift the
+  // product against the cropped mask and expose the original background.
+  const fullCtx = lastResultCanvas.getContext('2d');
+  const previewCtx = lastPreviewCanvas.getContext('2d');
+  if (!fullCtx || !previewCtx) return;
+  const fullImage = fullCtx.getImageData(0, 0, lastResultCanvas.width, lastResultCanvas.height);
+  const previewImage = previewCtx.getImageData(0, 0, lastPreviewCanvas.width, lastPreviewCanvas.height);
   // Make sure the compare figure exists before we attach the overlay to it.
   renderResultPreview();
   // The retouch overlay paints the ≤450 px preview canvas, so its working
@@ -2448,11 +2433,11 @@ function enterRetouchMode(): void {
   const previewWidth = lastPreviewCanvas.width;
   const previewHeight = lastPreviewCanvas.height;
   const session: RetouchSession = {
-    fullImage: retouchSource,
-    fullWidth: retouchSource.width,
-    fullHeight: retouchSource.height,
-    fullBaseAlpha: bytesToAlpha(lastResultAlpha),
-    previewImage: scaledImageData(retouchSource, previewWidth, previewHeight),
+    fullImage,
+    fullWidth: fullImage.width,
+    fullHeight: fullImage.height,
+    fullBaseAlpha: bytesToAlpha(alphaBytesFromCanvas(lastResultCanvas)),
+    previewImage,
     previewWidth,
     previewHeight,
     previewBaseAlpha: canvasAlphaFloat(lastPreviewCanvas),

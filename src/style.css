@@ -6218,8 +6218,12 @@ body.photo-sidebar-resizing * {
   transition: background 0.12s ease;
   position: sticky;
   top: 0;
-  /* Above the Scene stage/effects content, which uses z-index 3–5. */
-  z-index: 20;
+  /* Sticky headers sit above every scrolling tool panel. The embedded
+     `.sceneMenu` keeps its base z-index, which would otherwise apply because it
+     is a flex item; reset it below so the header wins. */
+  z-index: 30;
+  background: var(--studio-surface, var(--color-white));
+  box-shadow: 0 1px 0 var(--studio-hairline, var(--color-slate-200));
 }
 .studioToolAccHead::-webkit-details-marker {
   display: none;
@@ -6294,6 +6298,7 @@ body.photo-sidebar-resizing * {
 /* Tool menus embedded inside Photo Tools sidebar stay static and flush */
 .photoSidebar .sceneMenu {
   position: static;
+  z-index: auto;
   width: auto;
   max-height: none;
   overflow: visible;
@@ -6884,17 +6889,6 @@ body.photo-sidebar-resizing * {
   .cardEditBtn:disabled {
     opacity: 0.35;
     cursor: not-allowed;
-  }
-  .libraryCountBadge {
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: 0.65rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    padding: 0.25rem 0.5rem;
-    border: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
-    background: var(--studio-surface-raised, var(--color-slate-100));
-    color: var(--color-slate-700);
-    white-space: nowrap;
   }
 
   /* Thumbnail wrapper + edit pencil action on Library cards (opens image in Photo). */

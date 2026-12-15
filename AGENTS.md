@@ -227,20 +227,36 @@ on the regenerated pixels and rebases it. The browser coverage lives in Scenario
 of `scripts/run-browser-tests.mjs`; `text-overlay.test.ts` covers the pure
 clamping, measurement and draw maths.
 
+Text is also a real layer row (`data-layer="text"`, `#photoLayerTextToggle`) in
+the Photo layer list, above the product. The row appears only while text exists;
+its eye toggles `photoTextVisible` and recomposes the preview/export from
+`textBaseCanvas` without deleting the editable overlays. Opening the text tool
+reveals a hidden layer, and Cancel restores the previous visibility. The layer
+list renders only enabled layers: Product and Background always, Text when it
+exists, and Scene/Shadow/Photography Effect only while their tool is enabled.
+Disabled rows are removed (`hidden`, backed by `.photoLayerRow[hidden]`), and
+`#sidebarLayersState` counts visible/enabled rows.
+
 ## Photo workspace sidebar, layers and rulers
 
 The Photo result is wrapped by `#photoWorkspace` (grid: product + sidebar) and
 `#photoStageShell` (left ruler / stage / bottom ruler). `#photoSidebar` is the
 right-hand tool panel on desktop and an in-flow bottom panel on phones
 (`≤639px`); `#photoSidebarToggle` in the result bar and `#photoSidebarCollapse`
-open and close it. It holds the two-layer list and the crop/resize panel.
+open and close it. It holds the layer list, the crop/resize panel and the text
+panel.
 
-The layer list is exactly two rows — transparent background first, inferenced
-product second. Each row has only an eye toggle (`#photoLayerBgToggle`,
-`#photoLayerProductToggle`), so layers can be shown/hidden individually. The
-checkerboard belongs to the `.photoLayerList` container, never to a row, so the
-rows stay flat and only the container carries the transparency style. Visibility
-is applied through `data-bg-visible` / `data-product-visible` on `.resultCompare`.
+The layer list shows only enabled layers: transparent Background and Product
+always, Text while text exists, and Scene/Shadow/Photography Effect only while
+their tool is enabled. Each row has an eye toggle, and the eye is the separate
+show/hide control: hiding an enabled layer keeps its row, while disabling a tool
+removes its row. The Text eye (`#photoLayerTextToggle`) hides the text pixels but
+keeps the editable overlays, so it can be shown again without re-entering the
+tool. The checkerboard belongs to the `.photoLayerList` container, never to a
+row, so the rows stay flat and only the container carries the transparency
+style. Product/background visibility is applied through `data-bg-visible` /
+`data-product-visible` on `.resultCompare`; `.photoLayerRow[hidden]` removes
+disabled rows despite the row's flex display.
 
 `photo-rulers.ts` is pure and unit-tested (`rulerTicks`, `rulerLabel`); it chooses
 a nice pixel step so labels never collide. `renderPhotoRulers` in `main.ts` paints

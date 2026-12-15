@@ -2057,14 +2057,31 @@
                                   </svg>
                                 </span>
                                 <span class="studioToolTitle">Layers</span>
-                                <span id="sidebarLayersState" class="studioToolState">2 / 5</span>
+                                <span id="sidebarLayersState" class="studioToolState">2 / 2</span>
                                 <svg class="studioToolChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                   <path d="m6 9 6 6 6-6" />
                                 </svg>
                               </summary>
                               <div class="studioToolAccBody">
                                 <div class="photoLayerList" role="group" aria-label="Layer visibility">
-                                  <div class="photoLayerRow" data-layer="effects" data-visible="false">
+                                  <div class="photoLayerRow" data-layer="text" data-visible="true" hidden>
+                                    <button
+                                      id="photoLayerTextToggle"
+                                      type="button"
+                                      class="photoLayerEye"
+                                      aria-pressed="true"
+                                      aria-label="Hide text layer"
+                                      title="Toggle text layer"
+                                    >
+                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                                        <circle cx="12" cy="12" r="3" />
+                                      </svg>
+                                    </button>
+                                    <span class="photoLayerSwatch photoLayerSwatchText" aria-hidden="true">T</span>
+                                    <span class="photoLayerName">Text</span>
+                                  </div>
+                                  <div class="photoLayerRow" data-layer="effects" data-visible="false" hidden>
                                     <button
                                       id="layerEffectsToggle"
                                       type="button"
@@ -2100,7 +2117,7 @@
                                     </span>
                                     <span class="photoLayerName">Product</span>
                                   </div>
-                                  <div class="photoLayerRow" data-layer="shadow" data-visible="false">
+                                  <div class="photoLayerRow" data-layer="shadow" data-visible="false" hidden>
                                     <button
                                       id="layerShadowToggle"
                                       type="button"
@@ -2117,7 +2134,7 @@
                                     <span class="photoLayerSwatch photoLayerSwatchShadow" aria-hidden="true"></span>
                                     <span class="photoLayerName">Shadow</span>
                                   </div>
-                                  <div class="photoLayerRow" data-layer="scene" data-visible="false">
+                                  <div class="photoLayerRow" data-layer="scene" data-visible="false" hidden>
                                     <button
                                       id="layerSceneToggle"
                                       type="button"

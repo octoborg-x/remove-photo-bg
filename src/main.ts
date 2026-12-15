@@ -483,6 +483,7 @@ const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as H
 const photoSidebarCloseBtn = document.getElementById('photoSidebarClose') as HTMLButtonElement | null;
 const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
 const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
+const photoLayerTextToggleBtn = document.getElementById('photoLayerTextToggle') as HTMLButtonElement | null;
 const layerShadowToggleBtn = document.getElementById('layerShadowToggle') as HTMLButtonElement | null;
 const layerSceneToggleBtn = document.getElementById('layerSceneToggle') as HTMLButtonElement | null;
 const photoLayerBgToggleBtn = document.getElementById('photoLayerBgToggle') as HTMLButtonElement | null;
@@ -594,6 +595,8 @@ let textBaseCanvas: HTMLCanvasElement | null = null;
 let textBasePreview: HTMLCanvasElement | null = null;
 let textModeOpen = false;
 let textApplied = false;
+let photoTextVisible = true;
+let textVisibleSnapshot = true;
 let textSessionSnapshot: TextOverlay[] = [];
 let textTool: TextTool | null = null;
 
@@ -1897,8 +1900,9 @@ function composeTextOnto(
 
 function refreshTextComposition(): void {
   if (!textBaseCanvas || !textBasePreview) return;
-  lastResultCanvas = composeTextOnto(textBaseCanvas, textOverlays);
-  lastPreviewCanvas = composeTextOnto(textBasePreview, textOverlays);
+  const activeOverlays = photoTextVisible ? textOverlays : [];
+  lastResultCanvas = composeTextOnto(textBaseCanvas, activeOverlays);
+  lastPreviewCanvas = composeTextOnto(textBasePreview, activeOverlays);
   productOffset = { x: 0, y: 0 };
   resultRevision += 1;
   outputSection.hidden = false;
@@ -1912,6 +1916,7 @@ function refreshTextComposition(): void {
 function commitTextOverlays(overlays: readonly TextOverlay[]): void {
   if (!textBaseCanvas || !textBasePreview) return;
   textOverlays = overlays.map((overlay) => clampTextOverlay({ ...overlay }));
+  if (textOverlays.length > 0) photoTextVisible = true;
   refreshTextComposition();
   if (!lastResultCanvas) return;
   storeLibraryResult(lastResultCanvas);
@@ -1931,6 +1936,8 @@ function clearTextSession(): void {
   textBasePreview = null;
   textSessionSnapshot = [];
   textModeOpen = false;
+  photoTextVisible = true;
+  textVisibleSnapshot = true;
   textTool?.close();
 }
 
@@ -1939,6 +1946,8 @@ function openTextTool(): void {
   setResultCompare(false);
   setPhotoSidebarOpen(true);
   imageEditor.close();
+  textVisibleSnapshot = photoTextVisible;
+  photoTextVisible = true;
   resetProductOffset();
   renderResultPreview();
   beginTextSession();
@@ -1964,6 +1973,7 @@ textTool = createTextTool({
     lastResultCanvas ? { width: lastResultCanvas.width, height: lastResultCanvas.height } : null,
   onChange: (overlays) => {
     textOverlays = overlays;
+    syncUnifiedLayersUi();
   },
   onApply: (overlays) => {
     textApplied = true;
@@ -1976,9 +1986,12 @@ textTool = createTextTool({
     // Apply already refreshed the composition; Cancel (and the external close
     // used by crop/resize) must restore the committed layer, not leave the
     // preview on the pre-text base.
-    if (!textApplied && textBaseCanvas && textBasePreview) {
-      textOverlays = cloneTextOverlays(textSessionSnapshot);
-      refreshTextComposition();
+    if (!textApplied) {
+      photoTextVisible = textVisibleSnapshot;
+      if (textBaseCanvas && textBasePreview) {
+        textOverlays = cloneTextOverlays(textSessionSnapshot);
+        refreshTextComposition();
+      }
     }
     textApplied = false;
     textModeOpen = false;
@@ -1999,13 +2012,23 @@ function syncUnifiedLayersUi(): void {
   const layers: Array<{
     name: string;
     visible: boolean;
+    enabled: boolean;
     button: HTMLButtonElement | null;
     showLabel: string;
     hideLabel: string;
   }> = [
     {
+      name: 'text',
+      visible: photoTextVisible,
+      enabled: textOverlays.length > 0,
+      button: photoLayerTextToggleBtn,
+      showLabel: 'Show text layer',
+      hideLabel: 'Hide text layer',
+    },
+    {
       name: 'effects',
       visible: summary.effectsEnabled,
+      enabled: summary.effectsEnabled,
       button: layerEffectsToggleBtn,
       showLabel: 'Enable photography effect layer',
       hideLabel: 'Disable photography effect layer',
@@ -2013,6 +2036,7 @@ function syncUnifiedLayersUi(): void {
     {
       name: 'product',
       visible: photoProductVisible,
+      enabled: true,
       button: photoLayerProductToggleBtn,
       showLabel: 'Show product',
       hideLabel: 'Hide product',
@@ -2020,6 +2044,7 @@ function syncUnifiedLayersUi(): void {
     {
       name: 'shadow',
       visible: summary.shadowEnabled,
+      enabled: summary.shadowEnabled,
       button: layerShadowToggleBtn,
       showLabel: 'Enable shadow layer',
       hideLabel: 'Disable shadow layer',
@@ -2027,6 +2052,7 @@ function syncUnifiedLayersUi(): void {
     {
       name: 'scene',
       visible: summary.sceneEnabled,
+      enabled: summary.sceneEnabled,
       button: layerSceneToggleBtn,
       showLabel: 'Enable scene layer',
       hideLabel: 'Disable scene layer',
@@ -2034,16 +2060,23 @@ function syncUnifiedLayersUi(): void {
     {
       name: 'background',
       visible: photoBgVisible,
+      enabled: true,
       button: photoLayerBgToggleBtn,
       showLabel: 'Show background',
       hideLabel: 'Hide background',
     },
   ];
   let activeCount = 0;
+  let enabledCount = 0;
   for (const layer of layers) {
-    if (layer.visible) activeCount += 1;
     const row = photoSidebarEl?.querySelector<HTMLElement>(`.photoLayerRow[data-layer="${layer.name}"]`);
-    if (row) row.dataset.visible = String(layer.visible);
+    if (row) {
+      row.hidden = !layer.enabled;
+      row.dataset.visible = String(layer.visible);
+    }
+    if (!layer.enabled) continue;
+    enabledCount += 1;
+    if (layer.visible) activeCount += 1;
     if (layer.button) {
       layer.button.setAttribute('aria-pressed', String(layer.visible));
       const label = layer.visible ? layer.hideLabel : layer.showLabel;
@@ -2051,7 +2084,7 @@ function syncUnifiedLayersUi(): void {
       layer.button.title = label;
     }
   }
-  if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${layers.length}`;
+  if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${enabledCount}`;
   if (sidebarSceneStateEl) {
     sidebarSceneStateEl.textContent = summary.sceneEnabled ? summary.sceneLabel : 'Off';
     sidebarSceneStateEl.dataset.active = String(summary.sceneEnabled);
@@ -2086,7 +2119,21 @@ function applyPhotoLayers(): void {
   syncUnifiedLayersUi();
 }
 
-function setPhotoLayer(layer: 'background' | 'product', visible: boolean): void {
+function setPhotoLayer(layer: 'background' | 'product' | 'text', visible: boolean): void {
+  if (layer === 'text') {
+    if (textModeOpen) return;
+    photoTextVisible = visible;
+    if (textBaseCanvas && textBasePreview) {
+      refreshTextComposition();
+      if (lastResultCanvas) {
+        storeLibraryResult(lastResultCanvas);
+        queuePersistEditedProject(lastResultCanvas);
+      }
+    } else {
+      applyPhotoLayers();
+    }
+    return;
+  }
   if (layer === 'background') photoBgVisible = visible;
   else photoProductVisible = visible;
   applyPhotoLayers();
@@ -2104,6 +2151,7 @@ layerSceneToggleBtn?.addEventListener('click', () => {
 });
 photoLayerBgToggleBtn?.addEventListener('click', () => setPhotoLayer('background', !photoBgVisible));
 photoLayerProductToggleBtn?.addEventListener('click', () => setPhotoLayer('product', !photoProductVisible));
+photoLayerTextToggleBtn?.addEventListener('click', () => setPhotoLayer('text', !photoTextVisible));
 
 function setPhotoSidebarOpen(open: boolean): void {
   if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = String(open);
@@ -2693,8 +2741,10 @@ async function saveRetouch(): Promise<void> {
     if (textOverlays.length > 0) {
       textBaseCanvas = cloneCanvas(canvas);
       textBasePreview = cloneCanvas(preview);
-      drawTextOverlays(canvas.getContext('2d')!, textOverlays, canvas.width, canvas.height);
-      drawTextOverlays(preview.getContext('2d')!, textOverlays, preview.width, preview.height);
+      if (photoTextVisible) {
+        drawTextOverlays(canvas.getContext('2d')!, textOverlays, canvas.width, canvas.height);
+        drawTextOverlays(preview.getContext('2d')!, textOverlays, preview.width, preview.height);
+      }
     } else {
       textBaseCanvas = null;
       textBasePreview = null;

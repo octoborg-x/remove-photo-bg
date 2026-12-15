@@ -6372,6 +6372,9 @@ body.photo-sidebar-resizing * {
   background: light-dark(rgb(255 255 255 / 0.92), rgb(15 19 27 / 0.94));
   transition: opacity 0.15s ease, border-color 0.15s ease;
 }
+.photoLayerRow[hidden] {
+  display: none;
+}
 .photoLayerRow[data-visible='false'] {
   opacity: 0.55;
 }
@@ -6429,6 +6432,13 @@ body.photo-sidebar-resizing * {
 }
 .photoLayerSwatchScene {
   background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 52%, #94a3b8 53%, #475569 100%);
+}
+.photoLayerSwatchText {
+  background: linear-gradient(135deg, #0f172a 0%, #334155 100%);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
 }
 .photoLayerSwatchProduct img {
   width: 100%;

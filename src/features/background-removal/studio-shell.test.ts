@@ -88,9 +88,20 @@ describe('studio shell wiring (main.ts + index.html)', () => {
       'layerShadowToggle',
       'layerSceneToggle',
       'photoLayerBgToggle',
+      'photoLayerTextToggle',
     ]) {
       expect(stepPanel).toContain(`id="${layerId}"`);
     }
+    // Disabled layers are omitted from the list; the text row appears only
+    // once text exists, and the eye is the separate show/hide control.
+    expect(stepPanel).toMatch(/data-layer="text"[^>]*hidden/);
+    expect(stepPanel).toMatch(/data-layer="effects"[^>]*hidden/);
+    expect(stepPanel).toMatch(/data-layer="shadow"[^>]*hidden/);
+    expect(stepPanel).toMatch(/data-layer="scene"[^>]*hidden/);
+    expect(stepPanel).toContain('id="sidebarLayersState" class="studioToolState">2 / 2</span>');
+    expect(MAIN).toContain("photoLayerTextToggleBtn");
+    expect(MAIN).toMatch(/enabled:\s*textOverlays\.length > 0/);
+    expect(MAIN).toMatch(/photoTextVisible/);
     expect(stepPanel).toMatch(/id="layerEffectsToggle"[\s\S]*?aria-pressed="false"/);
     expect(stepPanel).toMatch(/id="layerShadowToggle"[\s\S]*?aria-pressed="false"/);
     expect(stepPanel).toMatch(/id="layerSceneToggle"[\s\S]*?aria-pressed="false"/);

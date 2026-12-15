@@ -2234,6 +2234,28 @@ try {
     }));
     record('the text action appears with the settled cut-out', textEntry.button, `text ${textEntry.button}`);
 
+    const initialLayers = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.photoLayerRow')].map((row) => ({
+        layer: row.dataset.layer,
+        hidden: row.hidden,
+      }));
+      return {
+        rows,
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'only enabled layers appear in the Photo layer list',
+      initialLayers.rows.find((row) => row.layer === 'product')?.hidden === false &&
+        initialLayers.rows.find((row) => row.layer === 'background')?.hidden === false &&
+        initialLayers.rows.find((row) => row.layer === 'text')?.hidden === true &&
+        initialLayers.rows.find((row) => row.layer === 'effects')?.hidden === true &&
+        initialLayers.rows.find((row) => row.layer === 'shadow')?.hidden === true &&
+        initialLayers.rows.find((row) => row.layer === 'scene')?.hidden === true &&
+        initialLayers.state === '2 / 2',
+      JSON.stringify(initialLayers),
+    );
+
     await page.click('#textButton');
     await page.waitForFunction(
       () =>
@@ -2341,6 +2363,68 @@ try {
         appliedText.downloadVisible &&
         /Text overlay applied: 1 layer/.test(appliedText.log),
       `${appliedText.download} overlayGone ${appliedText.overlayGone} downloadVisible ${appliedText.downloadVisible}`,
+    );
+
+    const textLayer = await page.evaluate(() => {
+      const row = document.querySelector('.photoLayerRow[data-layer="text"]');
+      return {
+        hidden: row?.hidden,
+        visible: row?.dataset.visible,
+        pressed: document.getElementById('photoLayerTextToggle')?.getAttribute('aria-pressed'),
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'applied text appears as its own layer with a separate show/hide eye',
+      textLayer.hidden === false &&
+        textLayer.visible === 'true' &&
+        textLayer.pressed === 'true' &&
+        textLayer.state === '3 / 3',
+      JSON.stringify(textLayer),
+    );
+
+    const hiddenHref = await page.evaluate(async () => {
+      const before = document.getElementById('downloadImage')?.getAttribute('href') ?? '';
+      document.getElementById('photoLayerTextToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = document.querySelector('.photoLayerRow[data-layer="text"]');
+      return {
+        before,
+        after: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+        hidden: row?.hidden,
+        visible: row?.dataset.visible,
+        pressed: document.getElementById('photoLayerTextToggle')?.getAttribute('aria-pressed'),
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'hiding the text layer keeps the row and only changes its visibility',
+      hiddenHref.hidden === false &&
+        hiddenHref.visible === 'false' &&
+        hiddenHref.pressed === 'false' &&
+        hiddenHref.state === '2 / 3' &&
+        hiddenHref.before !== hiddenHref.after,
+      `hidden ${hiddenHref.hidden} visible ${hiddenHref.visible} pressed ${hiddenHref.pressed} state ${hiddenHref.state}`,
+    );
+
+    const shownHref = await page.evaluate(async () => {
+      document.getElementById('photoLayerTextToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = document.querySelector('.photoLayerRow[data-layer="text"]');
+      return {
+        href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+        visible: row?.dataset.visible,
+        pressed: document.getElementById('photoLayerTextToggle')?.getAttribute('aria-pressed'),
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'showing the text layer restores the text pixels',
+      shownHref.visible === 'true' &&
+        shownHref.pressed === 'true' &&
+        shownHref.state === '3 / 3' &&
+        shownHref.href === appliedText.href,
+      `visible ${shownHref.visible} pressed ${shownHref.pressed} state ${shownHref.state} restored ${shownHref.href === appliedText.href}`,
     );
 
     await page.click('#textButton');

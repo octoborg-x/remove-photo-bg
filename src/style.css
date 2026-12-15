@@ -6313,8 +6313,13 @@ body.photo-sidebar-resizing * {
   overflow: visible;
 }
 .photoSidebar .sceneScroll {
-  max-height: 15.5rem;
-  padding-right: 0.15rem;
+  /* The Photo sidebar body is the single scroll container. A nested scroll
+     area here trapped wheel/touch over the gallery, so the device-upload and
+     premium cards below it could not be reached. */
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+  padding-right: 0;
 }
 .photoSidebar .sceneGallery {
   grid-template-columns: repeat(2, minmax(0, 1fr));

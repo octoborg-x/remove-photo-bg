@@ -548,6 +548,12 @@ describe('result toolbar, compare, and quality report', () => {
     expect(SCENE_PANEL).toMatch(/refreshProduct\(force = false\)/);
   });
 
+  it('lets the Scene gallery scroll the Photo sidebar body', () => {
+    expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*max-height:\s*none/s);
+    expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*overflow:\s*visible/s);
+    expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*overscroll-behavior:\s*auto/s);
+  });
+
   it('fades every appearing button and respects reduced motion', () => {
     expect(CSS).toMatch(/button\s*\{\s*animation:\s*buttonFadeIn/s);
     expect(CSS).toMatch(/prefers-reduced-motion[\s\S]*?button,[\s\S]*?animation:\s*none/s);

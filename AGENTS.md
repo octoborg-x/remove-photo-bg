@@ -93,7 +93,12 @@ tab owns a workspace: the composite stage on the left and the scene library
 beside it. On phones both sidebars are in-flow bottom panels under the product
 frame (the workspace is a flex column, the frame keeps at least 10.5rem), so the
 photo stays visible while a panel is open; only the panel items scroll. The
-gallery is a horizontal strip of exactly two rows. The
+gallery is a horizontal strip of exactly two rows. In the Photo sidebar's Scene
+accordion the gallery, device upload and premium cards share the sidebar body
+scroll; `.photoSidebar .sceneScroll` must stay `max-height: none`,
+`overflow: visible`, `overscroll-behavior: auto`, because a nested scroll box
+there trapped wheel/touch and made the device upload and premium cards
+unreachable. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom.
 Shadow controls are opacity, blur, angle, distance and base: `shadowPlan` rotates

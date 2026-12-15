@@ -2466,6 +2466,53 @@ try {
       `${closedText.download} restored ${closedText.href === appliedText.href}`,
     );
 
+    // The Scene accordion lives in the same sidebar. Its gallery used to be a
+    // nested scroll box, which trapped the wheel/touch and made the device
+    // upload and premium cards unreachable. It must scroll the sidebar body.
+    const sceneStart = await page.evaluate(async () => {
+      const acc = document.getElementById('sidebarSceneAcc');
+      if (acc) acc.open = true;
+      const toggle = document.getElementById('sceneLayerToggle');
+      if (toggle && !toggle.checked) {
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      for (let i = 0; i < 200 && !document.querySelector('#scenePremium .scenePackCard'); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const body = document.querySelector('.photoSidebarBody');
+      const scroll = document.querySelector('.photoSidebar .sceneScroll');
+      const bodyRect = body.getBoundingClientRect();
+      const gallery = document.querySelector('#sceneGallery');
+      const galleryRect = gallery.getBoundingClientRect();
+      body.scrollTop += Math.round(galleryRect.top - bodyRect.top - 80);
+      const adjusted = gallery.getBoundingClientRect();
+      return {
+        premium: !!document.querySelector('#scenePremium .scenePackCard'),
+        overflow: getComputedStyle(scroll).overflowY,
+        maxHeight: getComputedStyle(scroll).maxHeight,
+        bodyScroll: body.scrollTop,
+        gallery: { x: adjusted.x + 24, y: adjusted.y + 24 },
+      };
+    });
+    await page.mouse.move(sceneStart.gallery.x, sceneStart.gallery.y);
+    await page.mouse.wheel({ deltaY: 300 });
+    await sleep(300);
+    const sceneScrolled = await page.evaluate(() => ({
+      body: document.querySelector('.photoSidebarBody')?.scrollTop ?? 0,
+      scene: document.querySelector('.photoSidebar .sceneScroll')?.scrollTop ?? 0,
+    }));
+    record(
+      'the scene gallery scrolls the sidebar body so the device upload and premium cards are reachable',
+      sceneStart.premium &&
+        sceneStart.overflow === 'visible' &&
+        sceneStart.maxHeight === 'none' &&
+        sceneStart.bodyScroll > 0 &&
+        sceneScrolled.body > sceneStart.bodyScroll &&
+        sceneScrolled.scene === 0,
+      `premium ${sceneStart.premium} overflow ${sceneStart.overflow} max ${sceneStart.maxHeight} body ${sceneStart.bodyScroll}→${sceneScrolled.body}`,
+    );
+
     await page.close();
   }
 

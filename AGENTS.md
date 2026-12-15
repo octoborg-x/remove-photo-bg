@@ -202,6 +202,31 @@ Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`, recomputes
 the edited PNG back to the library entry; `currentImageData` is never mutated, so
 re-processing stays non-destructive.
 
+## Text overlay (Photo result)
+
+`#textButton` opens `src/features/background-removal/text-tool.ts`: the fields live
+in `#photoTextPanel` inside the Photo sidebar (like crop/resize) and the text
+itself is dragged directly on the product. The layer is real DOM text over
+`.compareStage` while the tool is open, so the preview is WYSIWYG; `Apply`
+rasterises the same data with `drawTextOverlays` from the pure
+`text-overlay.ts`. No model, no API, and no downloaded font — `font-src 'self'`
+allows only the system stacks in `TEXT_FONTS`. `TextOverlay` is plain data
+(position/size as fractions of the cut-out, rotation, opacity, colour, outline,
+shadow, font/weight/italic/align/tracking/line-height), and `drawTextOverlays` is
+the single rasteriser used by the preview, export and library write.
+
+The tool snapshots the pre-text pixels on open (`textBaseCanvas`/
+`textBasePreview`) and shows those behind the DOM glyphs, so re-opening a
+committed layer never draws it twice. `Apply` composes onto the base, replaces
+`lastResultCanvas`/`lastPreviewCanvas`, bumps `resultRevision`, writes the PNG to
+the library entry and persists it; `Cancel` and the X close discard the
+uncommitted edit and restore the snapshot. Crop, resize,
+a fresh inference and `clearOutput` drop the editable layer (`clearTextSession`)
+because the pixels are already baked; a retouch save re-draws the committed layer
+on the regenerated pixels and rebases it. The browser coverage lives in Scenario 1
+of `scripts/run-browser-tests.mjs`; `text-overlay.test.ts` covers the pure
+clamping, measurement and draw maths.
+
 ## Photo workspace sidebar, layers and rulers
 
 The Photo result is wrapped by `#photoWorkspace` (grid: product + sidebar) and

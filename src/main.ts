@@ -29,6 +29,12 @@ import {
   type BrushTool,
 } from './features/background-removal/brush-edit';
 import { rulerLabel, rulerTicks } from './features/background-removal/photo-rulers';
+import { createTextTool, type TextTool } from './features/background-removal/text-tool';
+import {
+  clampTextOverlay,
+  drawTextOverlays,
+  type TextOverlay,
+} from './features/background-removal/text-overlay';
 import { autoContourCleanup } from './features/background-removal/contour-cleanup';
 import { recoverForegroundMask, despeckleRecoveredMask } from './features/background-removal/mask-recovery';
 import { isIslandCleanup, islandFraction } from './features/background-removal/island-cleanup';
@@ -466,6 +472,7 @@ let enginePopoverOpen = false;
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
 const cropButton = document.getElementById('cropButton') as HTMLButtonElement | null;
 const resizeButton = document.getElementById('resizeButton') as HTMLButtonElement | null;
+const textButton = document.getElementById('textButton') as HTMLButtonElement | null;
 // Photo result workspace: the product stage plus the right-hand (bottom on
 // phones) tool sidebar. The sidebar holds the layer list and the crop/resize
 // fields; its visibility is independent of the engine sidebar on the left.
@@ -489,6 +496,7 @@ const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImag
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
+const photoTextPanelEl = document.getElementById('photoTextPanel') as HTMLElement | null;
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -577,6 +585,18 @@ let resultCompareOn = false;
 // The button whose download menu is open (declared before the first render).
 let downloadMenuTrigger: HTMLButtonElement | null = null;
 
+// Text overlay layer. `textBaseCanvas` holds the result before text, so the
+// tool can be re-opened and edited without compounding the pixels; the
+// flattened `lastResultCanvas` stays the source of truth for export, Scene,
+// Library and retouch.
+let textOverlays: TextOverlay[] = [];
+let textBaseCanvas: HTMLCanvasElement | null = null;
+let textBasePreview: HTMLCanvasElement | null = null;
+let textModeOpen = false;
+let textApplied = false;
+let textSessionSnapshot: TextOverlay[] = [];
+let textTool: TextTool | null = null;
+
 // (Removed Bulk queue: Library holds up to 5 images without auto-inference)
 
 // ——— Session library ———
@@ -656,7 +676,9 @@ function updateLibraryAddControls(): void {
 }
 
 function syncUnifiedStage(): void {
-  const inlineToolOpen = photoToolPanelEl ? !photoToolPanelEl.hidden : false;
+  const inlineToolOpen =
+    (photoToolPanelEl ? !photoToolPanelEl.hidden : false) ||
+    (photoTextPanelEl ? !photoTextPanelEl.hidden : false);
   const showComposite =
     studioView.tab === 'step' &&
     studioView.hasResult &&
@@ -1286,6 +1308,7 @@ function clearOutput(): void {
   // A new photo or a re-process discards any in-progress retouch session. The
   // edit was never committed, so dropping it is exactly a Cancel.
   if (retouchSession || retouchModeOpen) discardRetouchSession();
+  clearTextSession();
   lastRawMask = null;
   resultCompareFigure?.remove();
   outputBox.classList.remove('hasResultCompare');
@@ -1500,7 +1523,8 @@ function refreshExportActions(): void {
 }
 
 function updateDownloadUi(): void {
-  const hasPhoto = studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen;
+  const hasPhoto =
+    studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen && !textModeOpen;
   if (downloadMenuBtn) downloadMenuBtn.hidden = !hasPhoto;
   if (bgColorButton) bgColorButton.hidden = !hasPhoto;
   const canEditPhoto = hasPhoto && !studioView.refining;
@@ -1511,6 +1535,10 @@ function updateDownloadUi(): void {
   if (resizeButton) {
     resizeButton.hidden = !canEditPhoto;
     resizeButton.disabled = !studioView.hasResult;
+  }
+  if (textButton) {
+    textButton.hidden = !canEditPhoto;
+    textButton.disabled = !studioView.hasResult;
   }
   if (!hasPhoto) closeDownloadMenu();
   if (hasPhoto) refreshExportActions();
@@ -1746,6 +1774,9 @@ function commitEditedResult(
   // Keep the library entry in step with the edited cut-out so re-opening it
   // restores what the user sees, not the pre-crop pixels.
   storeLibraryResult(canvas);
+  // Crop/resize change the geometry, so the text layer's coordinates no longer
+  // map to the new canvas. The pixels already contain the committed text.
+  clearTextSession();
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
@@ -1787,6 +1818,7 @@ function applyResizeEdit(size: Size): void {
 
 function openCropDialog(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  textTool?.close();
   // The crop box must map to the whole cut-out, so hide the before/after split.
   setResultCompare(false);
   setPhotoSidebarOpen(true);
@@ -1800,6 +1832,7 @@ function openCropDialog(): void {
 
 function openResizeDialog(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  textTool?.close();
   setResultCompare(false);
   setPhotoSidebarOpen(true);
   imageEditor.openResize({
@@ -1824,6 +1857,139 @@ const imageEditor = createImageEditorDialog({
 
 cropButton?.addEventListener('click', openCropDialog);
 resizeButton?.addEventListener('click', openResizeDialog);
+
+// ——— Text overlay (Photo result) ———
+// Text is a vector layer over the result: the tool edits plain `TextOverlay`
+// data on the stage, and `commitTextOverlays` rasterises it from the untouched
+// base canvas. That keeps text editable across sessions, while export, Scene,
+// Library and persistence keep reading the same flattened `lastResultCanvas`.
+
+function cloneCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = document.createElement('canvas');
+  copy.width = source.width;
+  copy.height = source.height;
+  copy.getContext('2d')!.drawImage(source, 0, 0);
+  return copy;
+}
+
+function cloneTextOverlays(list: readonly TextOverlay[]): TextOverlay[] {
+  return list.map((overlay) => ({ ...overlay }));
+}
+
+function beginTextSession(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas) return;
+  if (!textBaseCanvas || !textBasePreview) {
+    textBaseCanvas = cloneCanvas(lastResultCanvas);
+    textBasePreview = cloneCanvas(lastPreviewCanvas);
+    textOverlays = [];
+  }
+}
+
+function composeTextOnto(
+  base: HTMLCanvasElement,
+  overlays: readonly TextOverlay[],
+): HTMLCanvasElement {
+  if (overlays.length === 0) return base;
+  const out = cloneCanvas(base);
+  drawTextOverlays(out.getContext('2d')!, overlays, out.width, out.height);
+  return out;
+}
+
+function refreshTextComposition(): void {
+  if (!textBaseCanvas || !textBasePreview) return;
+  lastResultCanvas = composeTextOnto(textBaseCanvas, textOverlays);
+  lastPreviewCanvas = composeTextOnto(textBasePreview, textOverlays);
+  productOffset = { x: 0, y: 0 };
+  resultRevision += 1;
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  updateRetouchUi();
+  updateDownloadUi();
+  scenePanel.refreshProduct(true);
+}
+
+function commitTextOverlays(overlays: readonly TextOverlay[]): void {
+  if (!textBaseCanvas || !textBasePreview) return;
+  textOverlays = overlays.map((overlay) => clampTextOverlay({ ...overlay }));
+  refreshTextComposition();
+  if (!lastResultCanvas) return;
+  storeLibraryResult(lastResultCanvas);
+  queuePersistEditedProject(lastResultCanvas);
+  log(
+    textOverlays.length
+      ? `Text overlay applied: ${textOverlays.length} layer${textOverlays.length === 1 ? '' : 's'}.`
+      : 'Text overlay removed.',
+  );
+}
+
+/** Drops the editable text layer. The current pixels are left untouched, so a
+ *  crop/resize/re-process that already baked text keeps it in the image. */
+function clearTextSession(): void {
+  textOverlays = [];
+  textBaseCanvas = null;
+  textBasePreview = null;
+  textSessionSnapshot = [];
+  textModeOpen = false;
+  textTool?.close();
+}
+
+function openTextTool(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  setResultCompare(false);
+  setPhotoSidebarOpen(true);
+  imageEditor.close();
+  resetProductOffset();
+  renderResultPreview();
+  beginTextSession();
+  textSessionSnapshot = cloneTextOverlays(textOverlays);
+  // While the tool is open the DOM glyphs are the preview, so show the base
+  // pixels behind them; re-opening a committed layer must not draw it twice.
+  if (textBasePreview) {
+    lastPreviewCanvas = textBasePreview;
+    renderResultPreview();
+  }
+  textModeOpen = true;
+  textApplied = false;
+  textTool?.open(textOverlays);
+  syncUnifiedStage();
+  updateDownloadUi();
+  updateRetouchUi();
+}
+
+textTool = createTextTool({
+  root: photoTextPanelEl ?? document.getElementById('photoTextPanel')!,
+  getStage: () => resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  getSize: () =>
+    lastResultCanvas ? { width: lastResultCanvas.width, height: lastResultCanvas.height } : null,
+  onChange: (overlays) => {
+    textOverlays = overlays;
+  },
+  onApply: (overlays) => {
+    textApplied = true;
+    commitTextOverlays(overlays);
+  },
+  onCancel: () => {
+    textOverlays = cloneTextOverlays(textSessionSnapshot);
+  },
+  onClose: () => {
+    // Apply already refreshed the composition; Cancel (and the external close
+    // used by crop/resize) must restore the committed layer, not leave the
+    // preview on the pre-text base.
+    if (!textApplied && textBaseCanvas && textBasePreview) {
+      textOverlays = cloneTextOverlays(textSessionSnapshot);
+      refreshTextComposition();
+    }
+    textApplied = false;
+    textModeOpen = false;
+    syncUnifiedStage();
+    updateDownloadUi();
+    updateRetouchUi();
+    renderPhotoRulers();
+  },
+});
+
+textButton?.addEventListener('click', openTextTool);
 
 // ——— Photo layers + tool sidebar + rulers ———
 // (`photoBgVisible` and `photoProductVisible` are declared near the top of the module.)
@@ -2210,7 +2376,7 @@ function updateRetouchUi(): void {
   // editing it would leave the session on a stale base, so wait for the settle.
   const canEdit =
     studioView.tab === 'step' && studioView.hasResult && !studioView.refining && !!lastResultAlpha;
-  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen;
+  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen || textModeOpen;
   if (retouchPanelEl) retouchPanelEl.hidden = !retouchModeOpen;
   // The before/after slider cannot be used while the brush canvas covers the
   // stage, so its toggle is hidden for the duration of the session.
@@ -2522,6 +2688,17 @@ async function saveRetouch(): Promise<void> {
     lastPreviewCanvas = preview;
     lastResultAlpha = bytes;
     resultRevision += 1;
+    // Retouch regenerates the pixels from the original image data, so the text
+    // layer is re-drawn on top and rebased on the retouched result.
+    if (textOverlays.length > 0) {
+      textBaseCanvas = cloneCanvas(canvas);
+      textBasePreview = cloneCanvas(preview);
+      drawTextOverlays(canvas.getContext('2d')!, textOverlays, canvas.width, canvas.height);
+      drawTextOverlays(preview.getContext('2d')!, textOverlays, preview.width, preview.height);
+    } else {
+      textBaseCanvas = null;
+      textBasePreview = null;
+    }
     scenePanel.refreshProduct(true);
     outputSection.hidden = false;
     renderResultPreview();
@@ -4693,6 +4870,9 @@ function finishResult(
   phase: 'preview' | 'final' = 'final',
   mask: Uint8ClampedArray | null = null,
 ): void {
+  // A fresh inference replaces the pixels, so the editable text layer is gone
+  // (the user can add text again to the new cut-out).
+  clearTextSession();
   // Crop the result canvas to the tight bounding box of the alpha channel
   // so the product layer dimensions match the product contour, not the original image.
   const { canvas: croppedCanvas, bbox } = cropCanvasToAlphaBBox(canvas);

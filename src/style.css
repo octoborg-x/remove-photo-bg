@@ -8438,3 +8438,224 @@ body.photo-sidebar-resizing * {
       min-height: 12rem;
     }
   }
+
+/* ——— Text overlay tool (Photo result) ———
+   The fields live in the Photo sidebar like crop/resize; the text itself is
+   dragged directly on the product stage. The glyphs are real DOM text while the
+   tool is open, so the preview is WYSIWYG; main.ts rasterises the same data on
+   Apply. */
+.textToolLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+.textToolLayer[hidden] {
+  display: none;
+}
+.textToolBox {
+  position: absolute;
+  transform: translate(-50%, -50%) rotate(var(--text-rot, 0deg));
+  transform-origin: center;
+  cursor: move;
+  touch-action: none;
+  white-space: pre;
+  outline: 1px dashed rgb(37 99 235 / 0.75);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.textToolBox[data-selected='true'],
+.textToolBox:focus-visible {
+  outline: 1.5px solid var(--color-blue-600);
+  outline-offset: 6px;
+}
+.textToolGlyph {
+  display: block;
+  width: max-content;
+  pointer-events: none;
+  white-space: pre;
+  text-align: inherit;
+  line-height: 1;
+}
+.textToolHandle {
+  position: absolute;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-white);
+  background: var(--color-blue-600);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.35);
+  pointer-events: auto;
+  touch-action: none;
+}
+.textToolHandleSize {
+  right: -0.5rem;
+  bottom: -0.5rem;
+  cursor: nwse-resize;
+}
+.textToolHandleRotate {
+  left: 50%;
+  top: -1.6rem;
+  transform: translateX(-50%);
+  cursor: grab;
+  background: var(--color-white);
+  border-color: var(--color-blue-600);
+}
+.textToolBox[data-selected='false'] .textToolHandle {
+  display: none;
+}
+
+.textToolLayerRow {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.textToolSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 0.75rem;
+}
+.textToolIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.textToolIconBtn:hover {
+  background: var(--color-slate-100);
+  color: var(--color-slate-900);
+}
+.textToolIconBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.textToolIconBtn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.textToolGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.textToolRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.textToolField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.textToolFieldWide {
+  grid-column: 1 / -1;
+}
+.textToolField select,
+.textToolField input[type='color'],
+.textToolField textarea {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 0.8rem;
+}
+.textToolField input[type='color'] {
+  height: 2.1rem;
+  padding: 0.15rem;
+  cursor: pointer;
+}
+.textToolField textarea {
+  resize: vertical;
+  min-height: 2.6rem;
+  line-height: 1.35;
+  font-family: inherit;
+}
+.textToolField select:focus-visible,
+.textToolField input:focus-visible,
+.textToolField textarea:focus-visible {
+  outline: 2px solid var(--color-blue-600);
+  outline-offset: 1px;
+}
+.textToolSlider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--color-slate-600);
+}
+.textToolSlider > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.textToolSlider b {
+  font-weight: 600;
+  color: var(--color-slate-800);
+}
+.textToolSlider input[type='range'] {
+  width: 100%;
+  accent-color: var(--color-blue-600);
+}
+.textToolSegmented {
+  display: inline-flex;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+.textToolSegmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 1.9rem;
+  border: 0;
+  background: var(--color-white);
+  color: var(--color-slate-500);
+  cursor: pointer;
+}
+.textToolSegmented button + button {
+  border-left: 1px solid var(--color-slate-200);
+}
+.textToolSegmented button[aria-pressed='true'] {
+  background: var(--color-blue-600);
+  color: #ffffff;
+}
+.textToolSegmented svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.textToolCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--color-slate-700);
+}
+.textToolCheck input {
+  accent-color: var(--color-blue-600);
+}

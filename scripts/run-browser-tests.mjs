@@ -2226,6 +2226,162 @@ try {
       timeout: 10000,
     });
 
+    // ——— Text overlay on the Photo result ———
+    const textEntry = await page.evaluate(() => ({
+      button: document.getElementById('textButton')?.hidden === false,
+      download: document.getElementById('downloadImage')?.download ?? '',
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+    }));
+    record('the text action appears with the settled cut-out', textEntry.button, `text ${textEntry.button}`);
+
+    await page.click('#textButton');
+    await page.waitForFunction(
+      () =>
+        document.getElementById('photoTextPanel')?.hidden === false &&
+        document.getElementById('textToolLayer')?.hidden === false,
+      { timeout: 10000 },
+    );
+    await page.waitForFunction(
+      () => {
+        const box = document.querySelector('#textToolLayer .textToolBox');
+        return !!box && box.getBoundingClientRect().width > 0;
+      },
+      { timeout: 10000 },
+    );
+    const textOpen = await page.evaluate(() => {
+      const panel = document.getElementById('photoTextPanel');
+      const box = document.querySelector('#textToolLayer .textToolBox');
+      const glyph = box?.querySelector('.textToolGlyph');
+      return {
+        title: panel?.querySelector('.photoToolTitle')?.textContent ?? '',
+        input: document.getElementById('textToolInput')?.value ?? '',
+        boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
+        glyph: glyph?.textContent ?? '',
+        downloadHidden: document.getElementById('downloadMenuBtn')?.hidden === true,
+        stage: !!document.querySelector('.resultCompare .compareStage'),
+      };
+    });
+    record(
+      'the text tool opens with an editable layer over the product stage',
+      textOpen.title === 'Add text' &&
+        textOpen.input === 'Your text' &&
+        textOpen.boxes === 1 &&
+        textOpen.glyph === 'Your text' &&
+        textOpen.downloadHidden &&
+        textOpen.stage,
+      `boxes ${textOpen.boxes} glyph ${JSON.stringify(textOpen.glyph)} downloadHidden ${textOpen.downloadHidden}`,
+    );
+
+    const typedText = await page.evaluate(() => {
+      const input = document.getElementById('textToolInput');
+      input.value = 'Hello\nWorld';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const glyph = document.querySelector('#textToolLayer .textToolGlyph');
+      return { glyph: glyph?.textContent ?? '', fontSize: getComputedStyle(glyph).fontSize };
+    });
+    record(
+      'typing updates the live glyphs, including a second line',
+      typedText.glyph === 'Hello\nWorld' && parseFloat(typedText.fontSize) > 0,
+      JSON.stringify(typedText.glyph),
+    );
+
+    const beforeDrag = await page.evaluate(() => {
+      const box = document.querySelector('#textToolLayer .textToolBox').getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, left: box.left };
+    });
+    await page.mouse.move(beforeDrag.x, beforeDrag.y);
+    await page.mouse.down();
+    await page.mouse.move(beforeDrag.x + 40, beforeDrag.y + 20, { steps: 6 });
+    await page.mouse.up();
+    const afterDrag = await page.evaluate(() => {
+      const box = document.querySelector('#textToolLayer .textToolBox').getBoundingClientRect();
+      return { left: box.left };
+    });
+    record(
+      'dragging the text box moves the layer',
+      Math.abs(afterDrag.left - beforeDrag.left) > 10,
+      `left ${Math.round(beforeDrag.left)}→${Math.round(afterDrag.left)}`,
+    );
+
+    const sized = await page.evaluate(() => {
+      const glyph = () => document.querySelector('#textToolLayer .textToolGlyph');
+      const before = parseFloat(getComputedStyle(glyph()).fontSize);
+      const slider = document.getElementById('textToolSize');
+      slider.value = '24';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      const after = parseFloat(getComputedStyle(glyph()).fontSize);
+      return { before, after };
+    });
+    record(
+      'the size slider grows the live glyphs',
+      sized.after > sized.before,
+      `${sized.before}px → ${sized.after}px`,
+    );
+
+    await page.click('#textToolApply');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+    const appliedText = await page.evaluate(() => ({
+      after: document.querySelector('.resultCompare .compareAfter')?.getAttribute('src') ?? '',
+      download: document.getElementById('downloadImage')?.download ?? '',
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      log: document.getElementById('consoleOutput')?.textContent ?? '',
+      overlayGone: document.getElementById('textToolLayer')?.hidden === true,
+      downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
+    }));
+    record(
+      'applying text re-encodes the cut-out and restores the download action',
+      appliedText.after.startsWith('data:image/png') &&
+        appliedText.download === textEntry.download &&
+        appliedText.href.startsWith('data:image/') &&
+        appliedText.href !== textEntry.href &&
+        appliedText.overlayGone &&
+        appliedText.downloadVisible &&
+        /Text overlay applied: 1 layer/.test(appliedText.log),
+      `${appliedText.download} overlayGone ${appliedText.overlayGone} downloadVisible ${appliedText.downloadVisible}`,
+    );
+
+    await page.click('#textButton');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === false,
+      { timeout: 10000 },
+    );
+    const reopenedText = await page.evaluate(() => ({
+      input: document.getElementById('textToolInput')?.value ?? '',
+      boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
+    }));
+    record(
+      're-opening the text tool restores the committed layer',
+      reopenedText.input === 'Hello\nWorld' && reopenedText.boxes === 1,
+      JSON.stringify(reopenedText.input),
+    );
+    // The X close must discard the uncommitted edit and restore the applied
+    // composition (the preview is showing the pre-text base while open).
+    await page.evaluate(() => {
+      const input = document.getElementById('textToolInput');
+      input.value = 'Changed';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#textToolClose');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+    const closedText = await page.evaluate(() => ({
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      download: document.getElementById('downloadImage')?.download ?? '',
+      visible: document.getElementById('downloadMenuBtn')?.hidden === false,
+    }));
+    record(
+      'closing the text tool discards uncommitted edits',
+      closedText.href === appliedText.href &&
+        closedText.download === appliedText.download &&
+        closedText.visible,
+      `${closedText.download} restored ${closedText.href === appliedText.href}`,
+    );
+
     await page.close();
   }
 

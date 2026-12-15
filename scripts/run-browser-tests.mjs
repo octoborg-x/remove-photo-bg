@@ -2411,17 +2411,16 @@ try {
       // metered-looking connection). Opt this page out so the prompt path runs.
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
     });
-    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
-    await openStudio(page);
-    // Make the visit cold: drop the model the earlier scenarios cached, before
-    // the app boots. CDP clears Cache Storage without loading the page, so the
-    // model cannot be re-cached mid-flight the way a post-load clear would allow.
+    // Make the visit cold before the app boots. Clearing `all` also drops the
+    // service worker, so a download from an earlier scenario cannot repopulate
+    // the cache between the clear and the reload.
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
-      storageTypes: 'cache_storage',
+      storageTypes: 'all',
     });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await cdp.send('Network.clearBrowserCache');
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
     const warnShown = await page
       .waitForFunction(
@@ -2457,12 +2456,20 @@ try {
       `ready:${startedAfterPhoto} prompt:${promptStillShown}`,
     );
 
-    // Confirm: the download starts and the prompt goes away.
-    await page.click('#netWarnConfirm');
-    const startedAfterConfirm = await page
-      .waitForFunction('window.smokeModelReady === true', { timeout: 600000 })
-      .then(() => true)
-      .catch(() => false);
+    // Confirm: the download starts and the prompt goes away. If the prompt
+    // never appeared, skip the click so one failed expectation does not abort
+    // every later scenario.
+    const confirmVisible = await page.evaluate(() => {
+      const b = document.getElementById('netWarnConfirm');
+      return !!b && !b.hidden && b.getBoundingClientRect().width > 0;
+    });
+    if (confirmVisible) await page.click('#netWarnConfirm');
+    const startedAfterConfirm =
+      confirmVisible &&
+      (await page
+        .waitForFunction('window.smokeModelReady === true', { timeout: 600000 })
+        .then(() => true)
+        .catch(() => false));
     const warnGone = await page.evaluate(
       () => (document.getElementById('netWarn')?.hidden ?? true) === true,
     );
@@ -2523,14 +2530,13 @@ try {
       });
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
     });
-    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
-    await openStudio(page);
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
-      storageTypes: 'cache_storage',
+      storageTypes: 'all',
     });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await cdp.send('Network.clearBrowserCache');
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
     const promptShown = await page
@@ -2619,16 +2625,17 @@ try {
       }
     };
     const scanTimer = setInterval(() => void scanAttach(), 100);
-    await scanAttach();
-
-    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
-    await openStudio(page);
+    // Clear before the service worker registers, so scanAttach only ever sees
+    // the fresh target and no earlier download can repopulate the cache.
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
-      storageTypes: 'cache_storage',
+      storageTypes: 'all',
     });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await cdp.send('Network.clearBrowserCache');
+    await scanAttach();
+
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
     // The download must reach the wire (the held request) before we flip links.
@@ -2726,10 +2733,16 @@ try {
         noticeHidden: notice ? notice.hidden : true,
       };
     });
+    // The product is cropped to its alpha contour (no transparent frame), so the
+    // export is smaller than the 960x1280 source.
     record(
-      'refined export keeps the original dimensions (960x1280)',
-      refined.w === 960 && refined.h === 1280,
-      refined.download,
+      'refined export keeps the product contour without a transparent frame',
+      refined.w > 0 &&
+        refined.h > 0 &&
+        refined.w <= 960 &&
+        refined.h <= 1280 &&
+        (refined.w < 960 || refined.h < 1280),
+      `${refined.download} ${refined.w}x${refined.h}`,
     );
     record(
       'refinement reports its stage timings (upscale/filter/cleanup)',
@@ -2776,9 +2789,12 @@ try {
       return { w: im.naturalWidth, h: im.naturalHeight, stages: window.smokeRefineStages ?? null };
     });
     record(
-      '?refine=off bypasses refinement (no stage timings) and still exports at full size',
-      off.stages === null && off.w === 960 && off.h === 1280,
-      `stages=${off.stages} ${off.w}x${off.h}`,
+      '?refine=off bypasses refinement (no stage timings) and keeps the same contour',
+      off.stages === null &&
+        Math.abs(off.w - refined.w) <= 2 &&
+        Math.abs(off.h - refined.h) <= 2 &&
+        (off.w < 960 || off.h < 1280),
+      `stages=${off.stages} ${off.w}x${off.h} (refined ${refined.w}x${refined.h})`,
     );
     await base.close();
   }

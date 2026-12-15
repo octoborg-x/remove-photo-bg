@@ -6000,16 +6000,17 @@ button {
   }
 }
 
-/* ——— Photo result workspace: product stage + right sidebar ——— */
+/* ——— Photo result workspace: product stage above a full-width tool panel ——— */
 .photoWorkspace {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(var(--photo-side-size, 18.5rem), 34vw);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-side-height, 42%), 60%);
   gap: 0.6rem;
 }
 .photoWorkspace[data-sidebar-open='false'] {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 .photoPreviewCol {
   min-width: 0;
@@ -6092,11 +6093,6 @@ button {
   border-radius: 0.75rem;
   background: var(--studio-rail, var(--color-white));
   overflow: hidden;
-  /* Resizable from the left edge */
-  resize: horizontal;
-  overflow: auto;
-  min-width: 14rem;
-  max-width: 40vw;
 }
 .photoSidebar[data-collapsed='true'] {
   display: none;
@@ -6139,36 +6135,35 @@ button {
   width: 0.8rem;
   height: 0.8rem;
 }
-/* Resize handle on the right edge of the sidebar (between sidebar and stage). */
+/* Resize handle on the panel's TOP edge (same pattern as the Console). */
 .photoSidebarResize {
-  position: absolute;
-  top: 0;
-  right: -0.55rem;
-  bottom: 0;
-  width: 0.55rem;
+  order: -1;
+  flex: none;
+  height: 0.6rem;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: col-resize;
+  cursor: row-resize;
   background: transparent;
   touch-action: none;
   z-index: 2;
 }
 .photoSidebarResizeGrip {
-  width: 0.22rem;
-  height: 2.5rem;
+  width: 2.5rem;
+  height: 0.22rem;
   border-radius: 999px;
   background: var(--color-slate-300);
-  transition: background 0.15s ease, height 0.15s ease;
+  transition: background 0.15s ease, width 0.15s ease;
 }
 .photoSidebarResize:hover .photoSidebarResizeGrip,
 .photoSidebarResize:focus-visible .photoSidebarResizeGrip {
   background: var(--color-blue-500);
-  height: 3.6rem;
+  width: 3.6rem;
 }
 body.photo-sidebar-resizing,
 body.photo-sidebar-resizing * {
-  cursor: col-resize !important;
+  cursor: row-resize !important;
   user-select: none !important;
 }
 .photoSidebarBody {

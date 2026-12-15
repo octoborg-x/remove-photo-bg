@@ -17,6 +17,7 @@ import {
   cropLetterboxMask,
   upscaleMask,
   applyMaskAdjust,
+  sharpenAlphaTransition,
   DEFAULT_MASK_ADJUST,
   isMaskAdjust,
   type MaskAdjust,
@@ -230,7 +231,6 @@ import {
   type ExportJob,
   type Entitlement,
 } from './domain/models';
-import { type Model as SchemaModel } from './schemas';
 import { MemoryStorageAdapter } from './adapters/storage';
 
 const consoleOutputEl = document.getElementById('consoleOutput')!;
@@ -1729,16 +1729,15 @@ function commitEditedResult(
   imageData: ImageData | null,
   message: string,
 ): void {
-  // Crop the result canvas to the tight bounding box of the alpha channel
-  // so the product layer dimensions match the product contour.
-  const { canvas: croppedCanvas, bbox } = cropCanvasToAlphaBBox(canvas);
-  const { canvas: croppedPreview, bbox: previewBBox } = cropCanvasToAlphaBBox(preview);
-  
-  lastResultCanvas = croppedCanvas;
+  // An explicit crop/resize is the user's chosen frame: keep its exact size
+  // instead of trimming to the alpha bbox (which made a 240×180 crop 239×180
+  // and misaligned the compare "before" image data).
+
+  lastResultCanvas = canvas;
   productOffset = { x: 0, y: 0 };
-  lastPreviewCanvas = croppedPreview;
+  lastPreviewCanvas = preview;
   lastResultImageData = imageData;
-  lastResultAlpha = alphaBytesFromCanvas(croppedCanvas);
+  lastResultAlpha = alphaBytesFromCanvas(canvas);
   resultCompareBeforeUrl = imageData
     ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
     : null;
@@ -1748,7 +1747,7 @@ function commitEditedResult(
   scenePanel.refreshProduct(true);
   // Keep the library entry in step with the edited cut-out so re-opening it
   // restores what the user sees, not the pre-crop pixels.
-  storeLibraryResult(croppedCanvas);
+  storeLibraryResult(canvas);
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
@@ -1756,7 +1755,7 @@ function commitEditedResult(
   renderStudioView();
   updateRetouchUi();
   updateReprocessButton();
-  queuePersistEditedProject(croppedCanvas);
+  queuePersistEditedProject(canvas);
   log(message);
 }
 
@@ -2428,10 +2427,12 @@ function enterRetouchMode(): void {
   if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource || !lastResultCanvas) return;
   // Make sure the compare figure exists before we attach the overlay to it.
   renderResultPreview();
-  // Use the result canvas dimensions (which are cropped to the product contour)
-  // so the retouch canvas matches the product image dimensions.
-  const previewWidth = lastResultCanvas.width;
-  const previewHeight = lastResultCanvas.height;
+  // The retouch overlay paints the ≤450 px preview canvas, so its working
+  // resolution must match `lastPreviewCanvas` — not the full-resolution result.
+  // A mismatch makes `replayBrushStrokes` reject the base alpha and the stroke
+  // never reaches the canvas.
+  const previewWidth = lastPreviewCanvas.width;
+  const previewHeight = lastPreviewCanvas.height;
   const session: RetouchSession = {
     fullImage: retouchSource,
     fullWidth: retouchSource.width,
@@ -3784,7 +3785,12 @@ async function restorePersistedProject(): Promise<void> {
       const { mask: recovered } = recoverForegroundMask(image, fullMask, {
         minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
       });
-      resultMask = applyMaskAdjust(recovered, image.width, image.height, maskAdjust);
+      resultMask = applyMaskAdjust(
+          sharpenAlphaTransition(recovered),
+          image.width,
+          image.height,
+          maskAdjust,
+        );
     }
     const composed = await composeResult(image, resultMask);
     resultCanvas = composed.canvas;
@@ -4158,29 +4164,11 @@ async function initWorker(): Promise<void> {
   const capabilities = inferenceManager.getCapabilities();
   log(`Inference capabilities: WebGPU=${capabilities.webgpu}, WASM SIMD=${capabilities.wasmSimd}, WASM Threads=${capabilities.wasmThreads}`);
   
-  // Initialize the providers with the selected model
-  if (selectedModel) {
-    // Convert selectedModel to SchemaModel format for the provider manager
-    const schemaModel: SchemaModel = {
-      id: selectedModel.id,
-      aliases: [],
-      file: selectedModel.id + '.onnx',
-      size: selectedModel.size,
-      sha256: selectedModel.sha256,
-      label: selectedModel.id,
-      description: `Model ${selectedModel.id}`,
-      inputSize: selectedModel.inputSize,
-      outputIsProbability: selectedModel.outputIsProbability,
-      default: selectedModel.id === defaultModelId(models),
-      url: selectedModel.url,
-      status: 'active',
-    };
-    
-    await inferenceManager.initializeProviders(schemaModel);
-    const provider = inferenceManager.getCurrentProvider();
-    log(`Inference provider initialized: ${provider?.name} (${provider?.id})`);
-  }
-  
+  // The model itself is loaded lazily through the metered-gated path
+  // (`autoLoadModel` → the inference worker's `set-model`). Initializing the
+  // provider manager with the model URL here would fetch the model before
+  // `needsDownloadConfirmation()` runs, bypassing the mobile-data prompt.
+
   // Legacy worker for backward compatibility during migration
   // Classic worker (plain JS in /public) so onnxruntime-web's wasm loaders are
   // fetched as static files instead of being transformed by Vite. The runtime
@@ -4448,7 +4436,12 @@ function compositeAndRefine(
   maskRecoveryTriggered = recovered;
   // Apply the user's mask threshold/feather at full destination resolution (the
   // values are percentages/pixels of the *output* mask).
-  const stage1Mask = applyMaskAdjust(recoveredMask, image.width, image.height, maskAdjust);
+  const stage1Mask = applyMaskAdjust(
+      sharpenAlphaTransition(recoveredMask),
+      image.width,
+      image.height,
+      maskAdjust,
+    );
   const guide = lumaFromRgba(image.data);
   const refineEnabled = refineConfig.enabled;
   // Refinement must operate on the same mask Stage 1 painted, so a flood-fill
@@ -4627,7 +4620,12 @@ async function refineAndFinalize(
     // threshold/feather, then composite. The flood-fill recovery guard was
     // already applied to the input mask (see compositeAndRefine), so the refined
     // alpha is derived from the recovered mask and is not re-run here.
-    let refinedMask = applyMaskAdjust(alphaToBytes(outcome.alpha), image.width, image.height, maskAdjust);
+    let refinedMask = applyMaskAdjust(
+        sharpenAlphaTransition(alphaToBytes(outcome.alpha)),
+        image.width,
+        image.height,
+        maskAdjust,
+      );
     // Refinement re-grows small islands from the soft alpha, so the recovery's
     // despeckle has to run again on its output — and only for a recovery, so a
     // model mask is never altered.
@@ -5346,47 +5344,47 @@ sidebarToggleBtn?.addEventListener('click', () => {
   setSidebarCollapsed(!collapsed);
 });
 
-// ——— Photo sidebar drag-resize ———
-// The photo sidebar sits on the right; its handle is on its LEFT edge, so
-// dragging LEFT widens it and dragging RIGHT narrows it.
-const PHOTO_SIDEBAR_MIN_PX = 224; // 14rem
-const PHOTO_SIDEBAR_MAX_FRACTION = 0.4; // 40vw
-let photoSidebarWidthPx: number | null = null;
+// ——— Photo tools panel drag-resize ———
+// The panel is full-width under the product; its handle is on its TOP edge, so
+// dragging UP grows it and dragging DOWN shrinks it (same as the Console).
+const PHOTO_SIDEBAR_MIN_PX = 160; // 10rem
+const PHOTO_SIDEBAR_MAX_FRACTION = 0.6;
+let photoSidebarHeightPx: number | null = null;
 
-function applyPhotoSidebarWidth(px: number | null): void {
+function applyPhotoSidebarHeight(px: number | null): void {
   if (!photoWorkspaceEl || !photoSidebarEl) return;
-  const wsW = photoWorkspaceEl.getBoundingClientRect().width;
-  if (!wsW) return;
+  const wsH = photoWorkspaceEl.getBoundingClientRect().height;
+  if (!wsH) return;
   if (px == null) {
-    photoSidebarWidthPx = null;
-    photoWorkspaceEl.style.removeProperty('--photo-side-size');
+    photoSidebarHeightPx = null;
+    photoWorkspaceEl.style.removeProperty('--photo-side-height');
     return;
   }
-  const max = Math.min(wsW * PHOTO_SIDEBAR_MAX_FRACTION, wsW - 160); // leave space for stage
-  const width = Math.max(PHOTO_SIDEBAR_MIN_PX, Math.min(px, max));
-  photoSidebarWidthPx = width;
-  photoWorkspaceEl.style.setProperty('--photo-side-size', `${Math.round(width)}px`);
+  const max = Math.max(PHOTO_SIDEBAR_MIN_PX, wsH * PHOTO_SIDEBAR_MAX_FRACTION);
+  const min = Math.min(PHOTO_SIDEBAR_MIN_PX, max);
+  const height = Math.max(min, Math.min(px, max));
+  photoSidebarHeightPx = height;
+  photoWorkspaceEl.style.setProperty('--photo-side-height', `${Math.round(height)}px`);
 }
 
 let photoSidebarResizing = false;
-let photoSidebarStartX = 0;
-let photoSidebarStartW = 0;
+let photoSidebarStartY = 0;
+let photoSidebarStartH = 0;
 
 photoSidebarResizeEl?.addEventListener('pointerdown', (e) => {
   const pointer = e as PointerEvent;
   if (!photoSidebarEl || photoSidebarEl.dataset.collapsed === 'true') return;
   photoSidebarResizing = true;
-  photoSidebarStartX = pointer.clientX;
-  photoSidebarStartW = photoSidebarEl.getBoundingClientRect().width;
+  photoSidebarStartY = pointer.clientY;
+  photoSidebarStartH = photoSidebarEl.getBoundingClientRect().height;
   (photoSidebarResizeEl as HTMLElement).setPointerCapture(pointer.pointerId);
   document.body.classList.add('photo-sidebar-resizing');
 });
 photoSidebarResizeEl?.addEventListener('pointermove', (e) => {
   if (!photoSidebarResizing) return;
   const pointer = e as PointerEvent;
-  // Handle is on the LEFT edge of the sidebar, so dragging LEFT (negative delta)
-  // widens the sidebar.
-  applyPhotoSidebarWidth(photoSidebarStartW - (pointer.clientX - photoSidebarStartX));
+  // The handle sits on the TOP edge: dragging up (negative delta) grows it.
+  applyPhotoSidebarHeight(photoSidebarStartH - (pointer.clientY - photoSidebarStartY));
 });
 function endPhotoSidebarResize(): void {
   if (!photoSidebarResizing) return;
@@ -5397,14 +5395,13 @@ photoSidebarResizeEl?.addEventListener('pointerup', endPhotoSidebarResize);
 photoSidebarResizeEl?.addEventListener('pointercancel', endPhotoSidebarResize);
 photoSidebarResizeEl?.addEventListener('keydown', (e) => {
   const key = (e as KeyboardEvent).key;
-  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+  if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
   e.preventDefault();
-  const current = photoSidebarEl?.getBoundingClientRect().width ?? 0;
-  // ArrowLeft widens, ArrowRight narrows
-  applyPhotoSidebarWidth(current + (key === 'ArrowLeft' ? 24 : -24));
+  const current = photoSidebarEl?.getBoundingClientRect().height ?? 0;
+  applyPhotoSidebarHeight(current + (key === 'ArrowUp' ? 24 : -24));
 });
 window.addEventListener('resize', () => {
-  if (photoSidebarWidthPx != null) applyPhotoSidebarWidth(photoSidebarWidthPx);
+  if (photoSidebarHeightPx != null) applyPhotoSidebarHeight(photoSidebarHeightPx);
 });
 sidebarCollapseBtn?.addEventListener('click', () => {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';

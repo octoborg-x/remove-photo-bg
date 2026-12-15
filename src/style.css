@@ -655,7 +655,8 @@
     background-size: 16px 16px;
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
     cursor: grab;
-    touch-action: none;
+    /* Vertical drags scroll the page; horizontal drags move the divider. */
+    touch-action: pan-y;
   }
   .compare:not(.resultCompare)[data-dragging='true'] .compareStage {
     cursor: grabbing;

@@ -1608,7 +1608,9 @@ function renderResultPreview(): void {
   const display = lastPreviewCanvas ?? lastResultCanvas;
   if (!display) return;
 
-  const afterSrc = canvasToDataUrl(display, 'png', background);
+  // The product layer stays transparent; the chosen background is painted on
+  // the stage behind it, so dragging the product never drags a background.
+  const afterSrc = canvasToDataUrl(display, 'png', DEFAULT_BACKGROUND);
   // Build the slider once per result. Rebuilding it on every background change
   // would re-register its window listeners on each alpha-slider tick.
   let figure = resultCompareFigure;
@@ -1641,6 +1643,9 @@ function renderResultPreview(): void {
   // Size the stage to the photo instead of the full panel, so the checkerboard
   // is only behind the image and the cut-out uses the available height.
   figure.style.aspectRatio = `${display.width} / ${display.height}`;
+  const colored = background.kind === 'color' && !isTransparent(background);
+  figure.dataset.bgKind = colored ? 'color' : 'transparent';
+  figure.style.setProperty('--result-bg', colored ? toRgba(background) : 'transparent');
   const after = figure.querySelector<HTMLImageElement>('.compareAfter');
   const before = figure.querySelector<HTMLImageElement>('.compareBefore');
   if (after) after.src = afterSrc;
@@ -1908,6 +1913,17 @@ function applyPhotoLayers(): void {
     resultCompareFigure.dataset.productVisible = String(photoProductVisible);
   }
   outputBox.dataset.bgVisible = String(photoBgVisible);
+  const bgSwatch = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerSwatchBg');
+  if (bgSwatch) {
+    const colored = background.kind === 'color' && !isTransparent(background);
+    if (colored) {
+      bgSwatch.style.background = toRgba(background);
+      bgSwatch.style.backgroundImage = 'none';
+    } else {
+      bgSwatch.style.removeProperty('background');
+      bgSwatch.style.removeProperty('background-image');
+    }
+  }
   syncUnifiedLayersUi();
 }
 

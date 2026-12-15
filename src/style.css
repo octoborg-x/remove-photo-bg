@@ -2765,6 +2765,24 @@
   }
   .resultCompare .compareAfter {
     clip-path: none;
+    /* The product layer is the transparent cut-out only. The checkerboard and
+       the chosen background colour belong to the stage behind it, so a product
+       drag never carries a background with it. */
+    background: none;
+  }
+  /* The chosen colour is a layer behind the product, over the checkerboard. A
+     see-through colour lets the checkerboard show through, exactly like the
+     composited preview did. `data-bg-visible='false'` below still wins and
+     replaces both with the flat matte. */
+  .resultCompare[data-bg-kind='color'] .compareStage {
+    background-image:
+      linear-gradient(var(--result-bg, transparent), var(--result-bg, transparent)),
+      linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+    background-size: 100% 100%, 16px 16px, 16px 16px, 16px 16px, 16px 16px;
+    background-position: 0 0, 0 0, 0 8px, 8px -8px, -8px 0;
   }
   .resultCompare .compareBefore {
     clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);

@@ -724,6 +724,11 @@ try {
         download: document.getElementById('downloadImage')?.getAttribute('download') ?? '',
         compareAfter: document.querySelector('#outputBox .resultCompare .compareAfter')?.getAttribute('src') ?? '',
         swatch: getComputedStyle(document.getElementById('bgColorSwatch')).getPropertyValue('--swatch').trim(),
+        afterBgImage: getComputedStyle(document.querySelector('#outputBox .resultCompare .compareAfter')).backgroundImage,
+        afterBgColor: getComputedStyle(document.querySelector('#outputBox .resultCompare .compareAfter')).backgroundColor,
+        bgKind: document.querySelector('#outputBox .resultCompare')?.dataset.bgKind ?? '',
+        stageBgImage: getComputedStyle(document.querySelector('#outputBox .resultCompare .compareStage')).backgroundImage,
+        bgSwatch: getComputedStyle(document.querySelector('#photoSidebar .photoLayerSwatchBg')).backgroundColor,
       };
       popover.querySelector('[data-picker="transparent"]').click();
       await nextFrame();
@@ -750,6 +755,15 @@ try {
       `${bgState.opened} ${bgState.afterColor.download} swatch=${bgState.afterColor.swatch}`,
     );
     record(
+      'the product layer is transparent; the chosen colour sits on the background layer',
+      bgState.afterColor.afterBgImage === 'none' &&
+        bgState.afterColor.afterBgColor === 'rgba(0, 0, 0, 0)' &&
+        bgState.afterColor.bgKind === 'color' &&
+        bgState.afterColor.stageBgImage.includes('rgb(37, 99, 235)') &&
+        bgState.afterColor.bgSwatch.includes('37, 99, 235'),
+      `product ${bgState.afterColor.afterBgImage} / stage ${bgState.afterColor.stageBgImage.slice(0, 48)}`,
+    );
+    record(
       'the picker Transparent option keeps a PNG export',
       bgState.afterTransparent.download.endsWith('.png') &&
         bgState.afterTransparent.label.includes('transparent') &&
@@ -762,6 +776,47 @@ try {
       bgState.closed && bgState.studioOpen === true,
       `closed ${bgState.closed} studioOpen ${bgState.studioOpen}`,
     );
+
+    // Dragging the product must move only the product. The checkerboard is the
+    // Background layer, so it stays put instead of travelling with the cut-out.
+    const dragBox = await page.evaluate(() => {
+      const stage = document.querySelector('#outputBox .resultCompare .compareStage');
+      stage.scrollIntoView({ block: 'center' });
+      const r = stage.getBoundingClientRect();
+      return {
+        x: r.x,
+        y: r.y,
+        w: r.width,
+        h: r.height,
+        productX: document.querySelector('#outputBox .resultCompare').style.getPropertyValue('--product-x'),
+        stageBg: getComputedStyle(stage).backgroundImage,
+      };
+    });
+    const dragX = dragBox.x + dragBox.w / 2;
+    const dragY = dragBox.y + dragBox.h / 2;
+    await page.mouse.move(dragX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragX + 50, dragY + 30, { steps: 8 });
+    await page.mouse.up();
+    await sleep(120);
+    const dragResult = await page.evaluate(() => {
+      const figure = document.querySelector('#outputBox .resultCompare');
+      const stage = figure.querySelector('.compareStage');
+      return {
+        productX: figure.style.getPropertyValue('--product-x'),
+        stageBg: getComputedStyle(stage).backgroundImage,
+      };
+    });
+    record(
+      'dragging the product moves only the product, not the checkerboard stage',
+      dragResult.productX !== dragBox.productX && dragResult.stageBg === dragBox.stageBg,
+      `product ${dragBox.productX} → ${dragResult.productX}`,
+    );
+    await page.evaluate(() => {
+      document
+        .querySelector('#outputBox .resultCompare .compareStage')
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
 
     // PNG/WebP are the alpha-capable formats, so choosing one after a solid
     // colour must hand back a transparent cut-out instead of an opaque file

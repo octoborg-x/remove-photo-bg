@@ -13,7 +13,7 @@
 
 ## 1. Product positioning
 
-Position SmartCutAI as a **free product-photo editor with a VIP upgrade for premium backgrounds and high-volume workflows**.
+Position SmartCutAI as a **free product-photo editor with a VIP upgrade for high-volume workflows** (unlimited batches, priced per image; every scene is free).
 
 Core message:
 > Create professional-looking product photos in your browser. Customize the background, prepare social-ready exports and keep your workflow simple.
@@ -66,11 +66,11 @@ Do not list transparent PNG export or white/colour backgrounds as separate Free 
 
 ### VIP — Everything in Free, plus:
 
-1. **Premium background collections**  
-   Unlock the VIP scene collections when their artwork, catalogue metadata, access control and entitlement checks are actually shipped.
+1. **Event and interior scenes**  
+   The former premium concepts (Ramadan, Eid, national celebration, seasonal, Moroccan riad, professional studio, lifestyle home, luxury editorial) now ship as free scenes. There is no locked collection and no upgrade path to build.
 
-2. **Process 50 images per batch**  
-   VIP batch cap: 50 images per batch. This is a target entitlement and must not be advertised as available until the limit is implemented and tested. Free remains at the current small allowance (target: 5 images per batch).
+2. **Unlimited VIP batches**  
+   VIP has no image-count cap: the queue accepts the whole catalogue and the runner processes one image at a time. Free remains at the current small allowance (target: 5 images per batch).
 
 3. **Bulk Social formats export**  
    Apply supported Social export presets to multiple processed images and download the results together. Do not claim this is ready until Bulk and Social are integrated and tested.
@@ -88,8 +88,8 @@ Do not list transparent PNG export or white/colour backgrounds as separate Free 
 | Free Scenes | Existing: 12 scenes |
 | Social tab / social-format export | Existing tab; verify the exact supported output presets |
 | Free Bulk | Existing; currently small batch allowance, verify exact cap |
-| VIP 50-image batch | Planned entitlement; implement before marketing as available |
-| Premium background artwork | Artwork being prepared; keep collections marked “Coming Soon” until catalogued and tested |
+| VIP unlimited batch | Planned entitlement; implement before marketing as available |
+| Event and interior scenes | Free: the former premium concepts shipped as free scenes |
 | Bulk Social export | Planned VIP workflow; not to be described as shipped until implemented |
 | Automation tab | Not created; “Coming Soon” only |
 
@@ -157,8 +157,8 @@ Retain a concise privacy proof point below the hero if verified: “Your photos 
 **Description:** More creative options and a faster workflow for product catalogues.  
 **Benefits:**
 - Everything in Free
-- Premium background collections
-- Process 50 images per batch
+- Event and interior scenes
+- Unlimited batches, priced per image
 - Bulk Social formats export
 - Automation with reusable Editor Presets — **Coming Soon**
 
@@ -193,8 +193,8 @@ Move model names, ONNX Runtime, WebGPU/WASM, tiled inference and benchmark metho
 - Preserve existing DOM IDs, data attributes, ARIA relationships, selectors, event hooks, tab selectors and working Studio behaviour.
 - Keep the existing Photo, Scene, Bulk, Library and Social tabs intact.
 - Do not create the Automation tab in this landing-copy task. It is a separate future feature and is specified in `AUTOMATION_TAB_BRIEF.md`.
-- Do not imply premium backgrounds are already selectable or purchasable.
-- Do not imply VIP 50-image batches or Bulk Social export are already live until implemented and verified.
+- Do not imply Bulk Social export is already live until implemented and verified.
+- Every scene is free and selectable; there is no premium tier to advertise.
 - Do not claim auto-publishing to Instagram, TikTok, Facebook, Pinterest or other services; export is not publishing.
 - Do not claim unlimited processing.
 - Keep existing free features free; do not move existing editing functionality behind VIP.
@@ -207,7 +207,7 @@ Move model names, ONNX Runtime, WebGPU/WASM, tiled inference and benchmark metho
 
 - Free benefits match the requested wording and consolidation exactly.
 - Social formats export is represented in the Free offer and matches implemented Social outputs.
-- VIP includes premium backgrounds, 50-image batches, Bulk Social export and the Automation teaser.
+- VIP includes unlimited batches, Bulk Social export and the Automation teaser.
 - Automation and unshipped VIP entitlements are visibly marked Coming Soon.
 - Premium scene previews have truthful status and no fake purchase flow.
 - The landing page describes outcomes before technical architecture.

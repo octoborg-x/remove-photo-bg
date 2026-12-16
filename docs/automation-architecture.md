@@ -36,7 +36,7 @@ can run unattended. Do not copy the orchestration into Automation.
 
 | Module | Reusable entry point | Notes |
 |---|---|---|
-| `catalog.ts` | `sceneById`, `PREMIUM_SCENES` | `sceneById` is free-only; `PREMIUM_SCENES` is locked preview metadata. |
+| `catalog.ts` | `sceneById`, `FREE_SCENES` | Every scene is free; there is no locked tier. |
 | `scene-editor.ts` | `SceneEditorState`, reducers | The Scene preset captures this state. |
 | `placement.ts` | `clampAdjustments`, `productRect`, `resolveOutputSize` | Pure geometry. |
 | `shadow.ts` | `shadowPlan`, `anchorShadow` | Pure. |

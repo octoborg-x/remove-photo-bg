@@ -251,10 +251,18 @@ describe('validatePreset', () => {
     expect(result.issues[0]).toMatch(/no longer in the catalogue/);
   });
 
-  it('reports a premium scene as unavailable', () => {
-    const result = validatePreset(scene({ sceneId: 'premium-luxury-editorial' }));
-    expect(result.available).toBe(false);
-    expect(result.issues[0]).toMatch(/premium collection/);
+  it('accepts the event and interior scenes that used to be premium', () => {
+    for (const sceneId of [
+      'free-events-ramadan-nights',
+      'free-events-national-celebration',
+      'free-interiors-luxury-editorial',
+    ]) {
+      expect(validatePreset(scene({ sceneId }))).toEqual({
+        available: true,
+        issues: [],
+        warnings: [],
+      });
+    }
   });
 
   it('warns about a session-only custom background', () => {

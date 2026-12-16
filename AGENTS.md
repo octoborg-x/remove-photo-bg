@@ -55,14 +55,29 @@ finished PNG as `resultBlob` (with an empty mask) so restore is exact; a tiled
 run stores its already-adjusted full-resolution mask and restore skips mask
 recovery for it.
 
+`ProjectEditState` rides beside the pixels: the editable `textOverlays` (plus
+`textBaseBlob`, the pixels under them), `textVisible`, the Scene preset settings
+(`ScenePresetSettings`, which carries shadow and photography effects),
+`sceneEnabled`, the background/product layer eyes and the product drag offset.
+`captureEditState()` runs on every workspace write, so a reopened project comes
+back with its non-destructive layers instead of baked pixels only. Layer changes
+that leave the pixels alone (scene, shadow, effects, layer eyes, product drag)
+call the debounced `scheduleEditStateSave()`; text and crop/resize save
+immediately. `applyEditState()` replays them after the restored result is on
+stage, recomposing the text layer from `textBaseBlob` so it stays editable.
+
 `src/storage/quota.ts` is best-effort only: `ensurePersistentStorage()` asks for
 `navigator.storage.persist()` and never blocks on failure. `main.ts` persists the
 source when a photo is added, then result/mask after each final (including crop,
 resize and retouch), through a serialized `projectWriteQueue`. Writes are gated
 by `navigator.webdriver` (Puppeteer stays deterministic); append `?persist=1` to
 opt in under automation. `restorePersistedProject()` runs after the model wiring
-and uses `finishResult()` with the stored canvas, so the restore path reuses the
-normal result/library UI but skips success analytics.
+and reopens the last workspace through `restoreWorkspaceProject()`: a stored
+`resultBlob` is shown directly, a stored mask is recomposited, and
+`applyEditState()` then restores the layers. Both paths reuse the normal
+result/library UI but skip success analytics. `hydrateLibraryFromWorkspace()`
+then lists the other stored projects in the Library tab (thumbnail as the card
+image); opening one restores that project without inference.
 
 The service worker (`public/sw.js`) precaches the app shell from the
 build-generated `/precache-manifest.json` into a build-keyed
@@ -94,10 +109,10 @@ beside it. On phones both sidebars are in-flow bottom panels under the product
 frame (the workspace is a flex column, the frame keeps at least 10.5rem), so the
 photo stays visible while a panel is open; only the panel items scroll. The
 gallery is a horizontal strip of exactly two rows. In the Photo sidebar's Scene
-accordion the gallery, device upload and premium cards share the sidebar body
-scroll; `.photoSidebar .sceneScroll` must stay `max-height: none`,
+accordion the gallery and the device upload share the sidebar body scroll;
+`.photoSidebar .sceneScroll` must stay `max-height: none`,
 `overflow: visible`, `overscroll-behavior: auto`, because a nested scroll box
-there trapped wheel/touch and made the device upload and premium cards
+there trapped wheel/touch and made the device upload and the scene cards
 unreachable. Inside the vertical scene menus `.sceneField` is `flex: none` (the
 horizontal export bar is the only place it flex-grows); on phones the Scene and
 Export accordions tighten their gaps and hide an empty status line. The
@@ -158,12 +173,15 @@ worker request carries `effects` as plain data. `#sceneEffectsBtn` opens
 changing stored values. Do not add a model, API, dependency, or claim
 physically accurate relighting / depth-aware blur.
 
-Premium concept artwork is now catalogued as `PREMIUM_SCENES` (eight files under
-`public/scenes/premium/`, thumbnails at `public/scenes/thumbnails/premium-*.webp`).
-They are **concept resolution and stay locked**: `PREMIUM_SCENES` carries
-`status: 'coming-soon'` preview metadata only, `sceneById` is still free-only, and
-nothing in the editor can select them. See `public/scenes/premium/README.md` for
-provenance and the production-render checklist.
+There is **no premium tier**: `PREMIUM_PACKS`, `PREMIUM_SCENES`, the locked
+cards and the premium badge are gone. The eight concept scenes that used to be
+locked (Ramadan, Eid, national celebration, seasonal botanical, Moroccan riad,
+professional studio, lifestyle home, luxury editorial) were re-rendered at
+1600 × 1200 from the owner-supplied concepts and ship in the Free Pack as
+`free-events-*` and `free-interiors-*`, so the catalog is 20 free scenes across
+six categories (`cosmetics`, `electronics`, `fashion`, `food`, `events`,
+`interiors`). Every scene is selectable; do not reintroduce a locked card
+without a real entitlement and export path.
 
 ## Automation tab (preset library)
 
@@ -274,17 +292,26 @@ editor's live `onPreview` callback — so the rulers follow a resize as it happe
 ## Session Library
 
 The tabs are **Photo, Scene, Bulk, Library** (`STUDIO_TABS` order and the markup
-order must match). The Library tab is session-only: `session-library.ts` holds a
-pure reducer over `SessionEntry` records (`add`, `set-result`, `add-version`,
-`activate`, `remove`; 12-entry budget), while `main.ts` owns the blobs and object
-URLs. Every loaded photo adds a placeholder, every inference result fills its
-cut-out (`storeLibraryResult`, serialised so a preview cannot land after its
-refined final), and a re-process adds a new version. Re-opening a completed entry
-restores the full-resolution PNG without inference; an unprocessed entry re-runs
-from its stored blob. The grid supports a name filter, per-card selection,
-select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
-the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
-The library is never persisted across reloads.
+order must match). `session-library.ts` holds a pure reducer over `SessionEntry`
+records (`add`, `set-result`, `add-version`, `activate`, `remove`), while
+`main.ts` owns the blobs and object URLs. Every loaded photo adds a placeholder,
+every inference result fills its cut-out (`storeLibraryResult`, serialised so a
+preview cannot land after its refined final), and a re-process adds a new
+version. Re-opening a completed entry restores the full-resolution PNG without
+inference; an unprocessed entry re-runs from its stored blob. The grid supports a
+name filter, per-card selection, select-all, ZIP export and delete-selected; the
+kebab menu in the tab row holds the "save new cut-outs" toggle
+(`remove-bg:library-save`) and the byte budget.
+
+The Library survives a reload through the durable workspace: boot restores the
+last project and `hydrateLibraryFromWorkspace()` lists every other stored project
+(newest first) with its WebP thumbnail as the card image. A card that has a
+`libraryProjectIds` entry reopens through `restoreWorkspaceProject(projectId,
+{ entryId })`, which reloads the original photo, the result pixels and the
+`ProjectEditState` layers (Scene, shadow, effects, editable text, layer eyes,
+product offset) without inference, so an edited cut-out comes back editable.
+Hydrated cards join `libraryResultBlobs` only once opened, and deleting a card
+deletes its stored project (`deleteProject`).
 
 ## Opening images from Library / Bulk
 

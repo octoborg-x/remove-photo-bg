@@ -95,7 +95,7 @@ behavior described below.
   (PNG with transparency — the default — plus JPG on a white background and
   WebP when the browser can encode it).
 - **Smart Scenes** (non-AI product backgrounds): place the cut-out on any of the
-  twelve Free Pack environments, adjust position/scale/shadow, and export a
+  twenty Free Pack environments, adjust position/scale/shadow, and export a
   composited PNG, JPG or WebP. See [Smart Scenes](#smart-scenes-product-backgrounds).
 - Headless smoke harness (`run-smoke.mjs`) that records every network request
   (privacy check) and downloads the resulting PNG.
@@ -250,7 +250,7 @@ inert on a transparent background, so it can never silently flatten a cut-out.
 ### Smart Scenes (product backgrounds)
 
 The **Scenes** tab turns a finished cut-out into a product shot. It composites
-the existing transparent result onto one of twelve static environments — beige
+the existing transparent result onto one of twenty static environments — beige
 stone, botanical, marble, desk, dark studio, concrete, urban, pedestal, wood,
 kitchen, fresh studio and a dark restaurant — grouped as Cosmetics, Electronics,
 Fashion and Food. No model runs here: switching scenes re-draws with Canvas 2D
@@ -262,10 +262,11 @@ colour. Exports use the chosen resolution preset (square, portrait, story,
 landscape, scene, print) in PNG (scene or transparent), JPG or WebP, encoded
 from the same render configuration as the preview.
 
-Premium collections (Luxury, Seasonal, Moroccan, Professional Studio, Lifestyle)
-are shown as locked cards with `PRO`/`SOON` labels for discoverability. Nothing
-about them is implemented: they are disabled, there is no checkout, and no
-premium artwork ships.
+There is no locked tier. The event and interior environments (Ramadan nights,
+Eid celebration, national celebration, seasonal botanical, Moroccan riad,
+professional studio, lifestyle home, luxury editorial) are ordinary Free Pack
+scenes, alongside the twelve studio environments. Nothing is gated, there is no
+checkout, and no premium artwork ships.
 
 Architecture, the scene schema and the asset pipeline are documented in
 [`docs/smart-scenes.md`](./docs/smart-scenes.md); the background files and their

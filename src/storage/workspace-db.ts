@@ -3,6 +3,9 @@
 // cut-out PNG on disk. Metadata (and a tiny thumbnail) live in `projects`; the
 // heavy blobs live in `artifacts` and are loaded one project at a time.
 
+import type { TextOverlay } from '../features/background-removal/text-overlay';
+import type { ScenePresetSettings } from '../features/automation/preset-types';
+
 const DB_NAME = 'remove-bg-workspace';
 const DB_VERSION = 1;
 const STORE_PROJECTS = 'projects';
@@ -26,6 +29,24 @@ export interface ProjectRecord {
   thumbnailBlob: Blob;
 }
 
+/**
+ * Non-destructive edit layers kept beside the pixels, so a project reopened
+ * from the Library still shows the Scene, shadow, photography effects, the
+ * editable text layer and the dragged product position.
+ */
+export interface ProjectEditState {
+  /** Editable text overlays; `textBaseBlob` holds the pixels under them. */
+  textOverlays: TextOverlay[];
+  textVisible: boolean;
+  textBaseBlob?: Blob;
+  scene: ScenePresetSettings;
+  sceneEnabled: boolean;
+  /** Layer eyes for the Photo background and the product. */
+  bgVisible: boolean;
+  productVisible: boolean;
+  productOffset: { x: number; y: number };
+}
+
 export interface ProjectArtifacts {
   id: string;
   sourceBlob: Blob;
@@ -44,6 +65,8 @@ export interface ProjectArtifacts {
    * retouch). Restoring that exact image is cheaper than recompositing.
    */
   resultBlob?: Blob;
+  /** Scene/effects/text layers, restored after the pixels are in place. */
+  editState?: ProjectEditState;
 }
 
 const hasIndexedDb = (): boolean =>
@@ -125,6 +148,7 @@ function artifactBytes(artifacts: ProjectArtifacts): number {
   return (
     (artifacts.sourceBlob?.size ?? 0) +
     (artifacts.resultBlob?.size ?? 0) +
+    (artifacts.editState?.textBaseBlob?.size ?? 0) +
     (artifacts.maskBuffer?.byteLength ?? 0)
   );
 }

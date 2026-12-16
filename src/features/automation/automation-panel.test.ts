@@ -1,11 +1,10 @@
 // Source-level and store-integration guards for the Automation preview workspace,
-// Library -> Automation 50-image batch queue, direct Library card actions, removal
+// Library -> Automation batch queue, direct Library card actions, removal
 // of inline presets from other tabs, and non-blocking rm-bg processing guards.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AUTOMATION_RELEASE_ENABLED } from './automation-limits';
-import { AUTOMATION_QUEUE_LIMIT } from './automation-queue';
 import { createPresetStore, memoryStorage } from './preset-store';
 import { DEFAULT_BACKGROUND } from '../background-removal/background-color';
 
@@ -18,10 +17,9 @@ const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 const STUDIO_AI_CSS = readFileSync(resolve(ROOT, 'src/studio-ai.css'), 'utf8');
 
-describe('Automation preview workspace, preselections, and 50-image batch queue', () => {
+describe('Automation preview workspace, preselections, and batch queue', () => {
   it('keeps batch execution gated behind AUTOMATION_RELEASE_ENABLED', () => {
     expect(AUTOMATION_RELEASE_ENABLED).toBe(false);
-    expect(AUTOMATION_QUEUE_LIMIT).toBe(50);
     expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[\s\S]*?disabled/);
   });
 

@@ -183,7 +183,6 @@ import {
   createAutomationPanel,
   type AutomationPreselectionBundle,
 } from './features/automation/automation-panel';
-import { AUTOMATION_QUEUE_LIMIT } from './features/automation/automation-queue';
 import { presetStore } from './features/automation/preset-store';
 import type { PhotoPresetSettings, Preset } from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
@@ -210,9 +209,11 @@ import {
   saveWorkspaceItem,
   loadProjectArtifacts,
   listProjects,
+  deleteProject,
   updateProjectMaskSettings,
   type ProjectRecord,
   type ProjectArtifacts,
+  type ProjectEditState,
 } from './storage/workspace-db';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
@@ -386,6 +387,7 @@ const scenePanel = createScenePanel({
     syncUnifiedLayersUi();
     syncUnifiedStage();
     socialPanel.refreshSource();
+    scheduleEditStateSave();
   },
   onExit: () => {
     syncUnifiedLayersUi();
@@ -416,7 +418,7 @@ const socialPanel = createSocialPanel({
 });
 
 // Automation workspace: live sample preview + Photo/Scene/Social preselections
-// sidebar + 50-image batch queue from Library and local disk/folders.
+// sidebar + batch queue from Library and local disk/folders.
 const automationPanel = createAutomationPanel({
   root: document.getElementById('automationPanel')!,
   store: presetStore,
@@ -3273,6 +3275,12 @@ function applySession(ev: Parameters<typeof reduceSession>[1]): void {
   if (ev.type === 'remove') {
     libraryBlobs.delete(ev.id);
     libraryResultBlobs.delete(ev.id);
+    const projectId = libraryProjectIds.get(ev.id);
+    libraryProjectIds.delete(ev.id);
+    if (projectId && workspacePersistenceEnabled()) {
+      void deleteProject(projectId).catch(() => {});
+      if (projectId === activeProjectId) setActiveProjectId(null);
+    }
   }
   // Eviction drops entries without naming them; reconcile the blob maps.
   const live = new Set(session.entries.map((e) => e.id));
@@ -3668,6 +3676,13 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
 async function reopenEntry(id: number): Promise<void> {
   const entry = session.entries.find((e) => e.id === id);
   if (!entry) return;
+  const projectId = libraryProjectIds.get(id);
+  if (projectId) {
+    if (await restoreWorkspaceProject(projectId, { entryId: id })) {
+      setStudioTab('step', true);
+      return;
+    }
+  }
   if (entry.resultUrl && libraryResultBlobs.has(id)) {
     await openLibraryResult(entry);
     return;
@@ -3852,6 +3867,7 @@ async function persistActiveProject(
   if (!thumbnail) return;
   const meta = projectMeta(thumbnail);
   if (!meta) return;
+  const editState = await captureEditState();
   const raw = lastRawMask;
   const artifacts: ProjectArtifacts = raw
     ? {
@@ -3862,6 +3878,7 @@ async function persistActiveProject(
         maskHeight: raw.height,
         maskFullRes: false,
         inputSize: raw.inputSize,
+        editState,
       }
     : {
         id: meta.id,
@@ -3871,6 +3888,7 @@ async function persistActiveProject(
         maskHeight: currentImageData.height,
         maskFullRes: true,
         inputSize: 0,
+        editState,
       };
   await saveWorkspaceItem(meta, artifacts);
   log('Workspace saved on this device; it reopens after a reload.');
@@ -3897,6 +3915,7 @@ async function persistEditedProject(resultCanvas: HTMLCanvasElement): Promise<vo
     maskFullRes: false,
     inputSize: 0,
     resultBlob,
+    editState: await captureEditState(),
   });
   log('Edited result saved on this device.');
 }
@@ -3929,6 +3948,69 @@ function queuePersistEditedProject(resultCanvas: HTMLCanvasElement): void {
     );
 }
 
+/**
+ * Serialises the non-destructive layers beside the pixels: Scene, shadow and
+ * photography effects, the editable text layer (with the pixels under it) and
+ * the layer visibility flags.
+ */
+async function captureEditState(): Promise<ProjectEditState | undefined> {
+  const textBaseBlob =
+    textBaseCanvas && textOverlays.length > 0
+      ? ((await canvasToPngBlob(textBaseCanvas)) ?? undefined)
+      : undefined;
+  return {
+    textOverlays: textOverlays.map((overlay) => ({ ...overlay })),
+    textVisible: photoTextVisible,
+    textBaseBlob,
+    scene: scenePanel.getPresetSettings(),
+    sceneEnabled: scenePanel.isSceneEnabled(),
+    bgVisible: photoBgVisible,
+    productVisible: photoProductVisible,
+    productOffset: { ...productOffset },
+  };
+}
+
+let editStateTimer: number | null = null;
+
+/** Debounced save for layer changes that leave the pixels alone (scene, shadow,
+ *  effects, layer eyes, product drag). Text and crop/resize save immediately. */
+function scheduleEditStateSave(): void {
+  if (restoringWorkspace || !workspacePersistenceEnabled() || !activeProjectId) return;
+  if (editStateTimer !== null) window.clearTimeout(editStateTimer);
+  editStateTimer = window.setTimeout(() => {
+    editStateTimer = null;
+    if (lastResultCanvas) queuePersistEditedProject(lastResultCanvas);
+  }, 400);
+}
+
+/** Rebuilds the stored layers over a restored result. */
+async function applyEditState(state: ProjectEditState | undefined): Promise<void> {
+  if (!state) return;
+  if (state.scene) scenePanel.applyPresetSettings(state.scene, state.sceneEnabled);
+  const overlays = state.textOverlays ?? [];
+  if (overlays.length > 0 && state.textBaseBlob) {
+    const url = URL.createObjectURL(state.textBaseBlob);
+    try {
+      const base = canvasFromImage(await loadImageElement(url));
+      textBaseCanvas = base;
+      textBasePreview = previewCanvas(base);
+      textOverlays = overlays.map((overlay) => clampTextOverlay({ ...overlay }));
+      photoTextVisible = state.textVisible;
+      if (lastResultCanvas && lastPreviewCanvas) refreshTextComposition();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  photoBgVisible = state.bgVisible ?? true;
+  photoProductVisible = state.productVisible ?? true;
+  const offset = state.productOffset ?? { x: 0, y: 0 };
+  productOffset = clampProductOffset(offset.x, offset.y);
+  applyProductOffset();
+  renderResultPreview();
+  syncUnifiedLayersUi();
+  syncUnifiedStage();
+}
+
 function scheduleMaskSettingsSave(): void {
   if (!activeProjectId || !workspacePersistenceEnabled()) return;
   if (maskSettingsTimer !== null) window.clearTimeout(maskSettingsTimer);
@@ -3941,13 +4023,40 @@ function scheduleMaskSettingsSave(): void {
   }, 300);
 }
 
-/** Rebuilds the last active project on boot from the stored source + mask. */
-async function restorePersistedProject(): Promise<void> {
-  if (!workspacePersistenceEnabled()) return;
-  const id = readActiveProjectId();
-  if (!id) return;
+interface RestoreProjectOptions {
+  /** Reuse an existing Library entry instead of adding a new one. */
+  entryId?: number;
+}
+
+/** Paints a restored cut-out into the Photo result stage without inference. */
+function showRestoredResult(canvas: HTMLCanvasElement): void {
+  invalidateActiveJob();
+  clearOutput();
+  lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
+  lastPreviewCanvas = previewCanvas(canvas);
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
+  lastResultAlpha = alphaBytesFromCanvas(canvas);
+  resultRevision += 1;
+  scenePanel.refreshProduct(true);
+  resultSettingsKey = engineSettingsKey();
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  studioResult();
+  updateReprocessButton();
+  storeLibraryResult(canvas);
+}
+
+/** Rebuilds one stored project: source photo, result pixels and edit layers. */
+async function restoreWorkspaceProject(
+  id: string,
+  options: RestoreProjectOptions = {},
+): Promise<boolean> {
+  if (!workspacePersistenceEnabled()) return false;
   const artifacts = await loadProjectArtifacts(id).catch(() => null);
-  if (!artifacts) return;
+  if (!artifacts) return false;
   const meta = (await listProjects().catch(() => [])).find((p) => p.id === id) ?? null;
 
   const sourceUrl = URL.createObjectURL(artifacts.sourceBlob);
@@ -3956,13 +4065,13 @@ async function restorePersistedProject(): Promise<void> {
     img = await loadImageElement(sourceUrl);
   } catch {
     URL.revokeObjectURL(sourceUrl);
-    return;
+    return false;
   }
   const sourceCanvas = canvasFromImage(img);
   const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     URL.revokeObjectURL(sourceUrl);
-    return;
+    return false;
   }
   const image = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
 
@@ -3984,30 +4093,32 @@ async function restorePersistedProject(): Promise<void> {
   }
   clearOutput();
 
-  const libUrl = URL.createObjectURL(artifacts.sourceBlob);
-  const entryId = session.nextId;
+  const entryId = options.entryId ?? session.nextId;
   currentPhotoLibraryId = entryId;
   libraryBlobs.set(entryId, artifacts.sourceBlob);
   libraryProjectIds.set(entryId, id);
-  applySession({
-    type: 'add',
-    name: currentImageName,
-    width: image.width,
-    height: image.height,
-    originalUrl: libUrl,
-    createdAt: meta?.createdAt ?? Date.now(),
-  });
+  if (options.entryId != null) {
+    applySession({ type: 'activate', id: entryId });
+  } else {
+    applySession({
+      type: 'add',
+      name: currentImageName,
+      width: image.width,
+      height: image.height,
+      originalUrl: URL.createObjectURL(artifacts.sourceBlob),
+      createdAt: meta?.createdAt ?? Date.now(),
+    });
+  }
 
   let resultCanvas: HTMLCanvasElement | null = null;
-  let preview: HTMLCanvasElement | null = null;
+  let resultPreview: HTMLCanvasElement | null = null;
   let resultMask: Uint8ClampedArray | null = null;
 
   if (artifacts.resultBlob) {
     const resultUrl = URL.createObjectURL(artifacts.resultBlob);
     try {
-      const resultImg = await loadImageElement(resultUrl);
-      resultCanvas = canvasFromImage(resultImg);
-      preview = previewCanvas(resultCanvas);
+      resultCanvas = canvasFromImage(await loadImageElement(resultUrl));
+      resultPreview = previewCanvas(resultCanvas);
     } finally {
       URL.revokeObjectURL(resultUrl);
     }
@@ -4029,27 +4140,77 @@ async function restorePersistedProject(): Promise<void> {
         minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
       });
       resultMask = applyMaskAdjust(
-          sharpenAlphaTransition(recovered),
-          image.width,
-          image.height,
-          maskAdjust,
-        );
+        sharpenAlphaTransition(recovered),
+        image.width,
+        image.height,
+        maskAdjust,
+      );
     }
     const composed = await composeResult(image, resultMask);
     resultCanvas = composed.canvas;
-    preview = composed.preview;
+    resultPreview = composed.preview;
   }
 
-  if (!resultCanvas || !preview) return;
+  if (!resultCanvas || !resultPreview) return false;
   beginLibraryRun();
   restoringWorkspace = true;
   try {
-    finishResult(resultCanvas, preview, `${image.width}x${image.height}`, 'final', resultMask);
+    // A reopened entry already has a card: its result replaces the placeholder
+    // thumbnail instead of adding a second version.
+    if (options.entryId != null) currentRunStoredEntryId = options.entryId;
+    if (artifacts.resultBlob) showRestoredResult(resultCanvas);
+    else finishResult(resultCanvas, resultPreview, `${image.width}x${image.height}`, 'final', resultMask);
+    if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(lastResultCanvas ?? resultCanvas);
+    await applyEditState(artifacts.editState);
   } finally {
     restoringWorkspace = false;
   }
-  if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(resultCanvas);
-  log('Restored the last workspace from this device.');
+  log(
+    options.entryId != null
+      ? 'Reopened the saved project with its edits and layers.'
+      : 'Restored the last workspace from this device.',
+  );
+  return true;
+}
+
+/** Rebuilds the last active project on boot from the stored source + mask. */
+async function restorePersistedProject(): Promise<void> {
+  if (!workspacePersistenceEnabled()) return;
+  const id = readActiveProjectId();
+  if (!id) return;
+  await restoreWorkspaceProject(id);
+}
+
+/** Lists the stored projects in the Library. Pixels load lazily when a card is
+ *  opened, so a reload still shows every photo this device processed. */
+async function hydrateLibraryFromWorkspace(): Promise<void> {
+  if (!workspacePersistenceEnabled()) return;
+  const projects = await listProjects().catch(() => []);
+  if (!projects.length) return;
+  const known = new Set(libraryProjectIds.values());
+  let added = 0;
+  // `add` prepends, so iterate oldest first to leave the newest card on top.
+  for (const project of [...projects].reverse()) {
+    if (known.has(project.id) || !project.thumbnailBlob) continue;
+    const url = URL.createObjectURL(project.thumbnailBlob);
+    const entryId = session.nextId;
+    libraryProjectIds.set(entryId, project.id);
+    applySession({
+      type: 'add',
+      name: project.name,
+      width: project.width,
+      height: project.height,
+      originalUrl: url,
+      createdAt: project.createdAt,
+    });
+    applySession({ type: 'set-result', id: entryId, resultUrl: url });
+    added += 1;
+  }
+  // Hydration activates each added card; put the photo on screen back on top.
+  if (currentPhotoLibraryId !== null) {
+    applySession({ type: 'activate', id: currentPhotoLibraryId });
+  }
+  if (added > 0) log(`Library: restored ${added} saved project(s) from this device.`);
 }
 
 function applyLibrarySaveUi(): void {
@@ -4135,7 +4296,6 @@ libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLib
 librarySendAutomationBtn?.addEventListener('click', () => {
   const chosen = session.entries
     .filter((entry) => libraryChecked.has(entry.id))
-    .slice(0, AUTOMATION_QUEUE_LIMIT)
     .map((entry) => ({
       id: entry.id,
       name: entry.name,
@@ -6656,9 +6816,18 @@ async function boot(): Promise<void> {
       ),
     )
     .catch(() => {});
-  void restorePersistedProject().catch((e) =>
-    log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`),
-  );
+  void (async () => {
+    try {
+      await restorePersistedProject();
+    } catch (e) {
+      log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`);
+    }
+    try {
+      await hydrateLibraryFromWorkspace();
+    } catch (e) {
+      log(`WARNING: could not list the saved projects (${e instanceof Error ? e.message : String(e)}).`);
+    }
+  })();
 
   // Keep checking for an unmetered link: if this visit is waiting on a metered
   // connection (or the download failed), the model still downloads in the

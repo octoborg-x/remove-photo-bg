@@ -19,7 +19,7 @@ figure on the page changes.
 | Social export presets | 15 presets across 8 platforms, exported as PNG files in one ZIP | `src/features/social/social-formats.ts`, `src/features/social/social-panel.ts` |
 | Free batch allowance | Up to 5 active images per batch | `src/features/background-removal/bulk-batch.ts` (`BULK_LIMIT`) |
 | Automation tab | Live preset library and batch limits; batch execution disabled in this build | `src/features/automation/`, `docs/automation-architecture.md` |
-| VIP 50-image batch and bulk social export | Planned entitlements; not implemented or purchasable | `LANDING_PAGE_BRIEF.md` status table; no shipping code |
+| VIP unlimited batch and bulk social export | Planned entitlements; not implemented or purchasable | `LANDING_PAGE_BRIEF.md` status table; no shipping code |
 
 ## Demo images
 

@@ -1,21 +1,18 @@
 // The Automation tab workspace: a live center sample preview paired with a
-// preselections + 50-image batch-queue sidebar. Users preselect Photo, Scene,
-// and Social options, preview them live on a sample (or active cut-out),
-// manage saved workflow sets inside Automation, and assemble up to 50 images
-// from the Library plus local files or a folder. Batch execution remains gated
-// behind `AUTOMATION_RELEASE_ENABLED`.
+// preselections + batch-queue sidebar. Users preselect Photo, Scene, and Social
+// options, preview them live on a sample (or active cut-out), manage saved
+// workflow sets inside Automation, and assemble any number of images from the
+// Library plus local files or a folder. Batch execution remains gated behind
+// `AUTOMATION_RELEASE_ENABLED`.
 
 import {
   AUTOMATION_MAX_CONCURRENCY,
   FREE_BATCH_LIMIT,
-  VIP_BATCH_LIMIT,
 } from './automation-limits';
 import {
-  AUTOMATION_QUEUE_LIMIT,
   appendFilesToQueue,
   appendLibraryToQueue,
   isSupportedImageFile,
-  remainingQueueCapacity,
   removeQueueItem,
   type AutomationLibrarySource,
   type AutomationQueueItem,
@@ -236,22 +233,19 @@ function template(): string {
       <aside class="automationSidebar" aria-label="Automation preselections and batch queue">
         <div class="automationSidebarHead">
           <span class="automationSidebarTitle">Preselections &amp; Batch</span>
-          <span id="automationQueueBadge" class="automationQueueBadge">0 / ${AUTOMATION_QUEUE_LIMIT}</span>
+          <span id="automationQueueBadge" class="automationQueueBadge">0</span>
         </div>
 
         <div class="automationSidebarBody">
-          <!-- 50-Image Batch Queue: Library + Direct Folder/Files -->
+          <!-- Batch queue: Library + direct folder/files -->
           <details id="automationQueueSection" class="automationAcc" open>
             <summary class="automationAccHead">
-              <span>Batch images (up to ${AUTOMATION_QUEUE_LIMIT})</span>
-              <span id="automationQueueCount" class="automationAccMeta">0 / ${AUTOMATION_QUEUE_LIMIT}</span>
+              <span>Batch images</span>
+              <span id="automationQueueCount" class="automationAccMeta">0</span>
             </summary>
             <div class="automationAccBody">
-              <div class="automationQueueMeter" aria-hidden="true">
-                <span id="automationQueueMeterFill" class="automationQueueMeterFill" style="width: 0%"></span>
-              </div>
               <p id="automationQueueHint" class="automationSmallHint">
-                Select up to ${AUTOMATION_QUEUE_LIMIT} images from Library, then complete the rest from a folder or local files.
+                Add images from Library, a folder, or local files. The batch runs one image at a time.
               </p>
 
               <div class="automationDiskRow">
@@ -487,7 +481,7 @@ function template(): string {
             </div>
             <div class="automationLimitRow">
               <span class="automationLimitPlan">VIP</span>
-              <span class="automationLimitValue">${VIP_BATCH_LIMIT} images · planned</span>
+              <span class="automationLimitValue">Unlimited images · planned</span>
             </div>
             <p id="automationBatchNote" class="automationNote">
               Preselections apply across tabs immediately. Batch runner (${AUTOMATION_MAX_CONCURRENCY} job at a time) activates with VIP release.
@@ -524,10 +518,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const deleteSetBtn = must<HTMLButtonElement>('#automationDeleteSetBtn');
   const applyStudioBtn = must<HTMLButtonElement>('#automationApplyStudioBtn');
 
-  // Batch queue controls (50 images from Library + files/folder)
+  // Batch queue controls (Library + files/folder)
   const queueBadgeEl = must<HTMLElement>('#automationQueueBadge');
   const queueCountEl = must<HTMLElement>('#automationQueueCount');
-  const queueMeterFillEl = must<HTMLElement>('#automationQueueMeterFill');
   const queueHintEl = must<HTMLElement>('#automationQueueHint');
   const filesInput = must<HTMLInputElement>('#automationFilesInput');
   const folderInput = must<HTMLInputElement>('#automationFolderInput');
@@ -849,23 +842,19 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     ctx.restore();
   }
 
-  // ——— Batch Queue (50 images: Library + Folder/Files) ———
+  // ——— Batch Queue (Library + Folder/Files) ———
 
   function renderQueueUi(): void {
     const total = queue.length;
-    const left = remainingQueueCapacity(queue);
-    queueBadgeEl.textContent = `${total} / ${AUTOMATION_QUEUE_LIMIT}`;
-    queueCountEl.textContent = `${total} / ${AUTOMATION_QUEUE_LIMIT}`;
-    queueMeterFillEl.style.width = `${Math.min(100, Math.round((total / AUTOMATION_QUEUE_LIMIT) * 100))}%`;
+    queueBadgeEl.textContent = String(total);
+    queueCountEl.textContent = String(total);
     clearQueueBtn.disabled = total === 0;
-    addImagesBtn.disabled = left === 0;
-    addFolderBtn.disabled = left === 0;
+    addImagesBtn.disabled = false;
+    addFolderBtn.disabled = false;
     queueHintEl.textContent =
-      left === 0
-        ? `Batch queue full (${AUTOMATION_QUEUE_LIMIT} / ${AUTOMATION_QUEUE_LIMIT} images). Remove an image to add another.`
-        : total > 0
-          ? `${total} queued — add up to ${left} more from Library, a folder, or local files.`
-          : `Select up to ${AUTOMATION_QUEUE_LIMIT} images from Library, then complete up to ${AUTOMATION_QUEUE_LIMIT} from a folder or files.`;
+      total > 0
+        ? `${total} queued — add more from Library, a folder, or local files.`
+        : 'Select images from Library, or add a folder or local files.';
 
     queueListEl.innerHTML = '';
     if (queue.length === 0) {
@@ -959,8 +948,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function updateLibraryPickerButtons(): void {
     const libraryItems = options.getLibraryItems?.() ?? [];
-    addLibraryBtn.disabled =
-      selectedLibraryIds.size === 0 || remainingQueueCapacity(queue) === 0;
+    addLibraryBtn.disabled = selectedLibraryIds.size === 0;
     libSelectAllBtn.textContent =
       libraryItems.length > 0 && selectedLibraryIds.size === libraryItems.length
         ? 'None'
@@ -972,15 +960,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     skippedOverflow: number;
     skippedDuplicate: number;
   } {
-    const res = appendLibraryToQueue(queue, items, AUTOMATION_QUEUE_LIMIT);
+    const res = appendLibraryToQueue(queue, items);
     queue = res.nextQueue;
     renderQueueUi();
     renderLibraryPicker();
     const parts: string[] = [];
     if (res.addedCount > 0) parts.push(`Added ${res.addedCount} Library image(s) to Automation.`);
-    if (res.skippedOverflow > 0) {
-      parts.push(`${res.skippedOverflow} skipped (${AUTOMATION_QUEUE_LIMIT}-image cap reached).`);
-    }
     if (parts.length > 0) setFeedback(parts.join(' '));
     return {
       added: res.addedCount,
@@ -991,7 +976,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   async function addLocalFiles(rawFiles: File[], fromFolder: boolean): Promise<void> {
     const imageFiles = rawFiles.filter((f) => isSupportedImageFile(f.name, f.type));
-    const capacity = remainingQueueCapacity(queue);
     if (imageFiles.length === 0) {
       setFeedback(
         fromFolder
@@ -1000,12 +984,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       );
       return;
     }
-    if (capacity === 0) {
-      setFeedback(`Batch queue is already at the ${AUTOMATION_QUEUE_LIMIT}-image cap.`);
-      return;
-    }
-
-    const candidates = imageFiles.slice(0, capacity);
+    const candidates = imageFiles;
     const prepared: {
       id: string;
       name: string;
@@ -1034,14 +1013,14 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       }
     }
 
-    const res = appendFilesToQueue(queue, prepared, AUTOMATION_QUEUE_LIMIT);
+    const res = appendFilesToQueue(queue, prepared);
     queue = res.nextQueue;
     renderQueueUi();
     const skipped = imageFiles.length - res.addedCount;
     setFeedback(
       skipped > 0
-        ? `Added ${res.addedCount} image(s) from ${fromFolder ? 'folder' : 'device'}; ${skipped} skipped at the ${AUTOMATION_QUEUE_LIMIT}-image limit.`
-        : `Added ${res.addedCount} image(s) from ${fromFolder ? 'folder' : 'device'} (${queue.length} / ${AUTOMATION_QUEUE_LIMIT}).`,
+        ? `Added ${res.addedCount} image(s) from ${fromFolder ? 'folder' : 'device'}; ${skipped} could not be read.`
+        : `Added ${res.addedCount} image(s) from ${fromFolder ? 'folder' : 'device'} (${queue.length} queued).`,
     );
   }
 
@@ -1328,7 +1307,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (selectedLibraryIds.size === libraryItems.length) {
       selectedLibraryIds.clear();
     } else {
-      for (const item of libraryItems.slice(0, AUTOMATION_QUEUE_LIMIT)) {
+      for (const item of libraryItems) {
         selectedLibraryIds.add(item.id);
       }
     }

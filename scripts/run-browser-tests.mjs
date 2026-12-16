@@ -2468,7 +2468,7 @@ try {
 
     // The Scene accordion lives in the same sidebar. Its gallery used to be a
     // nested scroll box, which trapped the wheel/touch and made the device
-    // upload and premium cards unreachable. It must scroll the sidebar body.
+    // upload and scene cards unreachable. It must scroll the sidebar body.
     const sceneStart = await page.evaluate(async () => {
       const acc = document.getElementById('sidebarSceneAcc');
       if (acc) acc.open = true;
@@ -2477,7 +2477,7 @@ try {
         toggle.checked = true;
         toggle.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      for (let i = 0; i < 200 && !document.querySelector('#scenePremium .scenePackCard'); i += 1) {
+      for (let i = 0; i < 200 && document.querySelectorAll('#sceneGallery .sceneCard').length < 20; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       const body = document.querySelector('.photoSidebarBody');
@@ -2488,7 +2488,8 @@ try {
       body.scrollTop += Math.round(galleryRect.top - bodyRect.top - 80);
       const adjusted = gallery.getBoundingClientRect();
       return {
-        premium: !!document.querySelector('#scenePremium .scenePackCard'),
+        cards: document.querySelectorAll('#sceneGallery .sceneCard').length,
+        premiumSection: !!document.querySelector('#scenePremium'),
         overflow: getComputedStyle(scroll).overflowY,
         maxHeight: getComputedStyle(scroll).maxHeight,
         bodyScroll: body.scrollTop,
@@ -2503,14 +2504,15 @@ try {
       scene: document.querySelector('.photoSidebar .sceneScroll')?.scrollTop ?? 0,
     }));
     record(
-      'the scene gallery scrolls the sidebar body so the device upload and premium cards are reachable',
-      sceneStart.premium &&
+      'the scene gallery scrolls the sidebar body so the device upload and all 20 scene cards are reachable',
+      sceneStart.cards === 20 &&
+        !sceneStart.premiumSection &&
         sceneStart.overflow === 'visible' &&
         sceneStart.maxHeight === 'none' &&
         sceneStart.bodyScroll > 0 &&
         sceneScrolled.body > sceneStart.bodyScroll &&
         sceneScrolled.scene === 0,
-      `premium ${sceneStart.premium} overflow ${sceneStart.overflow} max ${sceneStart.maxHeight} body ${sceneStart.bodyScroll}→${sceneScrolled.body}`,
+      `cards ${sceneStart.cards} premiumSection ${sceneStart.premiumSection} overflow ${sceneStart.overflow} max ${sceneStart.maxHeight} body ${sceneStart.bodyScroll}→${sceneScrolled.body}`,
     );
 
     // Range sliders are horizontal controls: a vertical drag over one must not

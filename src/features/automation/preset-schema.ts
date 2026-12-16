@@ -15,12 +15,7 @@ import {
   socialPlatformById,
   type SocialFormat,
 } from '../social/social-formats';
-import {
-  PREMIUM_SCENES,
-  defaultScene,
-  sceneById,
-  type Scene,
-} from '../scenes/catalog';
+import { defaultScene, sceneById, type Scene } from '../scenes/catalog';
 import { clampEffects } from '../scenes/effects/effect-state';
 import { defaultEffects, type SceneEffectsState } from '../scenes/effects/effect-types';
 import {
@@ -278,17 +273,12 @@ export function presetSummary(preset: Preset): string {
     }
     case 'scene': {
       const scene = sceneById(preset.settings.sceneId);
-      const premium = scene
-        ? undefined
-        : PREMIUM_SCENES.find((entry) => entry.id === preset.settings.sceneId);
       const size = sizePresetById(preset.settings.sizePresetId);
       const name = preset.settings.customBackground
         ? `Custom: ${preset.settings.customBackground.name}`
         : scene
           ? sceneLabel(scene)
-          : premium
-            ? `${premium.name} (premium)`
-            : 'Missing scene';
+          : 'Missing scene';
       return `${name} · ${size.label}`;
     }
     case 'social': {
@@ -335,15 +325,8 @@ export function validatePreset(
       break;
     case 'scene': {
       const scene = sceneById(preset.settings.sceneId);
-      const premium = scene
-        ? undefined
-        : PREMIUM_SCENES.find((entry) => entry.id === preset.settings.sceneId);
       if (!scene && !preset.settings.customBackground) {
-        issues.push(
-          premium
-            ? `Scene "${premium.name}" is a premium collection that is not available yet.`
-            : `Scene "${preset.settings.sceneId}" is no longer in the catalogue.`,
-        );
+        issues.push(`Scene "${preset.settings.sceneId}" is no longer in the catalogue.`);
       }
       if (preset.settings.customBackground) {
         warnings.push(

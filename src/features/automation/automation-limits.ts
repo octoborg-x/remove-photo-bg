@@ -10,8 +10,11 @@ export type Plan = 'free' | 'vip';
 
 /** Free batches stay small; this is the existing product allowance. */
 export const FREE_BATCH_LIMIT = 5;
-/** VIP batch cap, enforced only once entitlement is real. */
-export const VIP_BATCH_LIMIT = 50;
+/**
+ * VIP batches have no fixed cap. The queue accepts the whole catalogue and the
+ * runner still processes one image at a time for memory safety.
+ */
+export const VIP_BATCH_LIMIT = Number.POSITIVE_INFINITY;
 
 /** Set true only when the full Automation slice and real entitlement ship. */
 export const AUTOMATION_RELEASE_ENABLED = false;
@@ -47,10 +50,7 @@ export function checkBatchSize(plan: Plan, count: number): BatchCapCheck {
     return {
       allowed: false,
       limit,
-      reason:
-        plan === 'vip'
-          ? `VIP batches are limited to ${VIP_BATCH_LIMIT} images.`
-          : `Free batches are limited to ${FREE_BATCH_LIMIT} images.`,
+      reason: `Free batches are limited to ${FREE_BATCH_LIMIT} images.`,
     };
   }
   return { allowed: true, limit, reason: null };

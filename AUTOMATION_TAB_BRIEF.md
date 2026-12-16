@@ -93,15 +93,16 @@ Target product rules:
 
 | Plan | Batch size | Automation |
 |---|---:|---|
-| Free | Up to 5 images per batch (confirm current implementation) | Not included |
-| VIP | Up to 50 images per batch | Included when released |
+| Free | Up to 5 images per batch | Not included |
+| VIP | No cap: the queue accepts the whole catalogue | Included when released |
 
-- Enforce the batch limit in the actual job submission path, not only in UI copy.
-- Check VIP entitlement before allowing a 50-image run or Automation.
+- Enforce the Free batch limit in the actual job submission path, not only in UI copy.
+- Check VIP entitlement before allowing an Automation run. There is no image-count
+  cap for VIP; the runner processes one image at a time for memory safety.
 - If account/billing/entitlement infrastructure is not present, keep the feature behind a development flag and do not fake VIP access.
 - Provide a clear upgrade/Coming Soon state when a Free user tries to access Automation.
 - Do not use a per-image credit counter for local processing unless a future cost model justifies it.
-- Do not start all 50 inference jobs simultaneously. Use a bounded queue/concurrency strategy to protect memory and keep the browser responsive. Start conservatively (e.g. one or two heavy image jobs at a time) and profile across WebGPU and WASM devices.
+- Do not start a large batch's inference jobs simultaneously. Use a bounded queue/concurrency strategy to protect memory and keep the browser responsive. Start conservatively (e.g. one or two heavy image jobs at a time) and profile across WebGPU and WASM devices.
 - Keep cancellation responsive and define whether cancelling stops the current image, queued images, or both.
 
 ## 7. Run UX and failure handling
@@ -142,19 +143,21 @@ Add a “Save export preset” action for the current supported social output se
 ### Preset library
 Use one consistent preset-management pattern across tabs. Include clear labels for Photo, Scene and Social presets. Allow a composite Automation Preset to reference the component presets without copying their data. Decide whether a composite is a live reference or a snapshot and communicate that behaviour to the user.
 
-## 9. Premium scene assets and pack catalogue
+## 9. Scene assets
 
-The landing brief lists the generated premium scene concepts and expected public asset paths. Use:
-- `public/scenes/premium/luxury-editorial.webp`
-- `public/scenes/premium/seasonal-botanical.webp`
-- `public/scenes/premium/moroccan-riad.webp`
-- `public/scenes/premium/professional-studio.webp`
-- `public/scenes/premium/lifestyle-home.webp`
-- `public/scenes/premium/ramadan-nights.webp`
-- `public/scenes/premium/eid-celebration.webp`
-- `public/scenes/premium/national-celebration.webp`
+There is no premium scene tier. The eight former concept scenes were rendered into
+the Free Pack at 1600 × 1200 (thumbnails 480 × 360):
+- `public/scenes/free/free-interiors-luxury-editorial.webp`
+- `public/scenes/free/free-events-seasonal-botanical.webp`
+- `public/scenes/free/free-interiors-moroccan-riad.webp`
+- `public/scenes/free/free-interiors-professional-studio.webp`
+- `public/scenes/free/free-interiors-lifestyle-home.webp`
+- `public/scenes/free/free-events-ramadan-nights.webp`
+- `public/scenes/free/free-events-eid-celebration.webp`
+- `public/scenes/free/free-events-national-celebration.webp`
 
-Check whether these assets are actually present before wiring catalogue entries. Do not invent file existence. If the final artwork is not present, leave the corresponding pack as Coming Soon. See `LANDING_PAGE_BRIEF.md` for asset-quality, thumbnail and provenance requirements.
+`catalog.test.ts` asserts every id resolves to a file on disk. See
+`docs/scenes-assets.md` for provenance.
 
 ## 10. Accessibility, privacy and performance
 
@@ -194,7 +197,7 @@ Do not attempt all milestones in one unreviewed change. Keep the feature unavail
 - Outputs match the corresponding manual tab exports for equivalent settings.
 - The same source image can produce multiple selected Social formats in one run.
 - Free users cannot exceed the Free batch limit or access VIP Automation.
-- VIP users can process at most 50 images per batch when entitlements are available.
+- VIP users have no image-count cap when entitlements are available; memory is protected by the bounded runner, not a batch limit.
 - Queue concurrency is bounded and tested on WebGPU and WASM paths.
 - One failed image does not discard successful outputs.
 - Cancellation stops queued work and cleans up temporary resources.

@@ -7,16 +7,13 @@
 // as toggleable layers in the Photo sidebar's Layers block.
 
 import {
-  PREMIUM_PACKS,
   SCENE_CATEGORY_LABELS,
   SCENE_CATEGORY_OPTIONS,
   filterScenes,
-  premiumBadgeLabel,
   sceneById,
   sceneCardState,
   type Scene,
   type SceneCategoryFilter,
-  type ScenePack,
   type ScenePlacement,
   type SceneShadow,
 } from './catalog';
@@ -181,12 +178,6 @@ function template(): string {
           <button id="sceneCustomClear" type="button" class="sceneCustomClear" hidden>Remove custom background</button>
           <p class="sceneCustomHint">PNG, JPG or WebP. Stays in this browser session.</p>
         </div>
-
-        <div class="scenePremiumHead">
-          <h4>Premium collections</h4>
-          <span class="scenePremiumBadge">Coming Soon</span>
-        </div>
-        <div id="scenePremium" class="scenePremium" role="group" aria-label="Locked premium collections"></div>
       </div>
       <p id="sceneStatus" class="sceneStatus" role="status" aria-live="polite"></p>
     </div>
@@ -381,7 +372,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const sceneLayerSwitchText = must<HTMLElement>('sceneLayerSwitchText');
   const categoriesEl = must<HTMLElement>('sceneCategories');
   const galleryEl = must<HTMLElement>('sceneGallery');
-  const premiumEl = must<HTMLElement>('scenePremium');
   const customFileInput = must<HTMLInputElement>('sceneCustomFile');
   const customBtn = must<HTMLButtonElement>('sceneCustomBtn');
   const customClearBtn = must<HTMLButtonElement>('sceneCustomClear');
@@ -798,39 +788,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     galleryEl.dataset.count = String(scenes.length);
   }
 
-  function renderPremium(): void {
-    premiumEl.innerHTML = '';
-    for (const pack of PREMIUM_PACKS) {
-      premiumEl.appendChild(premiumCard(pack));
-    }
-  }
-
-  function premiumCard(pack: ScenePack): HTMLButtonElement {
-    const card = createEl('button', 'scenePackCard');
-    card.type = 'button';
-    card.disabled = true;
-    card.dataset.packId = pack.id;
-    card.dataset.badge = premiumBadgeLabel(pack);
-    card.title = `${pack.name} — ${pack.description} (${premiumBadgeLabel(pack)}, not available yet)`;
-    card.setAttribute('aria-disabled', 'true');
-
-    const thumb = createEl('span', 'scenePackThumb');
-    thumb.style.setProperty('--pack-a', pack.accent[0]);
-    thumb.style.setProperty('--pack-b', pack.accent[1]);
-    const lock = createEl('span', 'scenePackLock');
-    lock.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-    const badge = createEl('span', `scenePackBadge scenePackBadge--${pack.badge.toLowerCase()}`, premiumBadgeLabel(pack));
-    thumb.append(lock, badge);
-
-    const body = createEl('span', 'scenePackBody');
-    body.appendChild(createEl('span', 'scenePackName', pack.name));
-    body.appendChild(createEl('span', 'scenePackDesc', pack.description));
-
-    card.append(thumb, body);
-    return card;
-  }
-
   function buildCatalog(): void {
     categoriesEl.innerHTML = '';
     for (const option of SCENE_CATEGORY_OPTIONS) {
@@ -842,7 +799,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       categoriesEl.appendChild(button);
     }
     renderGallery();
-    renderPremium();
     galleryBuilt = true;
   }
 

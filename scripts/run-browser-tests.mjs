@@ -2513,6 +2513,81 @@ try {
       `premium ${sceneStart.premium} overflow ${sceneStart.overflow} max ${sceneStart.maxHeight} body ${sceneStart.bodyScroll}→${sceneScrolled.body}`,
     );
 
+    // Range sliders are horizontal controls: a vertical drag over one must not
+    // move the thumb. The app restores the start value for vertical gestures.
+    await page.evaluate(() => {
+      const slider = document.getElementById('scenePosX');
+      slider.value = '0';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.scrollIntoView({ block: 'center' });
+    });
+    await sleep(200);
+    const sliderRect = await page.evaluate(() => {
+      const r = document.getElementById('scenePosX').getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    const sliderX = sliderRect.x + 3;
+    const sliderY = sliderRect.y + sliderRect.height / 2;
+    await page.mouse.move(sliderX, sliderY);
+    await page.mouse.down();
+    await page.mouse.move(sliderX, sliderY - 80, { steps: 6 });
+    await page.mouse.up();
+    const afterVertical = await page.evaluate(() => document.getElementById('scenePosX').value);
+    await page.mouse.move(sliderX, sliderY);
+    await page.mouse.down();
+    await page.mouse.move(sliderX + 80, sliderY, { steps: 6 });
+    await page.mouse.up();
+    const afterHorizontal = await page.evaluate(() => document.getElementById('scenePosX').value);
+    record(
+      'a vertical drag does not move a horizontal range slider, but a horizontal drag does',
+      afterVertical === '0' && afterHorizontal !== '0',
+      `vertical ${afterVertical} horizontal ${afterHorizontal}`,
+    );
+
+    // Opening an unprocessed Library photo must show the small green play icon
+    // in the tab-bar corner, not a large button over the photo.
+    await page.evaluate(() => document.getElementById('tabLibrary').click());
+    await page.waitForFunction(() => document.getElementById('panelLibrary')?.hidden === false, { timeout: 10000 });
+    const cardsBefore = await page.evaluate(() => document.querySelectorAll('#panelLibrary .libraryCard').length);
+    const libraryChooser = page.waitForFileChooser({ timeout: 10000 });
+    await page.click('#libraryAddImages');
+    const chooser2 = await libraryChooser;
+    await chooser2.accept([resolve(FIXTURES, 'input.png')]);
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('#panelLibrary .libraryCard').length > count,
+      { timeout: 30000 },
+      cardsBefore,
+    );
+    await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#panelLibrary .libraryCard')];
+      cards[cards.length - 1]?.querySelector('.cardEditBtn')?.click();
+    });
+    await page.waitForFunction(() => document.getElementById('inputProcessBtn')?.hidden === false, { timeout: 20000 });
+    const playInfo = await page.evaluate(() => {
+      const btn = document.getElementById('inputProcessBtn');
+      const cs = getComputedStyle(btn);
+      const r = btn.getBoundingClientRect();
+      const tabs = document.querySelector('.studioTabs')?.getBoundingClientRect();
+      return {
+        inTabs: !!btn.closest('.studioTabs'),
+        overPreview: !!btn.closest('#inputPreview'),
+        border: cs.borderWidth,
+        background: cs.backgroundColor,
+        color: cs.color,
+        rightGap: tabs ? Math.round(tabs.right - r.right) : -1,
+      };
+    });
+    record(
+      'a Library photo opened in Photo shows the small green play icon in the tab-bar corner',
+      playInfo.inTabs &&
+        !playInfo.overPreview &&
+        playInfo.border === '0px' &&
+        playInfo.background === 'rgba(0, 0, 0, 0)' &&
+        playInfo.rightGap >= 0 &&
+        playInfo.rightGap < 24,
+      `tabs ${playInfo.inTabs} preview ${playInfo.overPreview} border ${playInfo.border} right ${playInfo.rightGap} color ${playInfo.color}`,
+    );
+
     await page.close();
   }
 

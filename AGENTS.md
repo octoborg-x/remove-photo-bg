@@ -98,7 +98,9 @@ accordion the gallery, device upload and premium cards share the sidebar body
 scroll; `.photoSidebar .sceneScroll` must stay `max-height: none`,
 `overflow: visible`, `overscroll-behavior: auto`, because a nested scroll box
 there trapped wheel/touch and made the device upload and premium cards
-unreachable. The
+unreachable. Inside the vertical scene menus `.sceneField` is `flex: none` (the
+horizontal export bar is the only place it flex-grows); on phones the Scene and
+Export accordions tighten their gaps and hide an empty status line. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom.
 Shadow controls are opacity, blur, angle, distance and base: `shadowPlan` rotates
@@ -290,12 +292,20 @@ Library and Bulk cards carry a pencil at the bottom-left (`data-edit-action`,
 `createCardEditButton` in `main.ts`) that opens the shared `#openInMenu` with
 **Open in Photo** and **Open in Scene**. Scene is disabled for an entry without a
 cut-out. A photo opened from either queue loads with `loadImageFromFile(file,
-..., false)`: it does **not** start inference. The Photo input preview still
-shows a play button (`#inputProcessBtn`) for that case, wired to
-`startProcessing()` → `runSmoke()`; the result bar no longer has a `#processBtn`
-— re-process lives in the engine controls (`#reprocessBtn`). A local file picked
-by the user still auto-starts. `reopenEntry` and `openBulkItemInStep` both pass
-`autoProcess = false`.
+..., false)`: it does **not** start inference. The play control is the small
+green icon (`#inputProcessBtn`) at the right end of the studio tab strip — not a
+large button over the photo — wired to `startProcessing()` → `runSmoke()`; the
+result bar no longer has a `#processBtn` — re-process lives in the engine
+controls (`#reprocessBtn`). A local file picked by the user still auto-starts.
+`reopenEntry` and `openBulkItemInStep` both pass `autoProcess = false`.
+
+## Range sliders
+
+Every horizontal `input[type='range']` is `touch-action: pan-y`, and `main.ts`
+runs a document-level pointer guard (`RangeGesture` / `restoreRangeValue`) that
+restores the start value when a gesture is vertical. A page scroll or a vertical
+drag over a slider therefore cannot move its thumb; a horizontal drag still
+changes the value.
 
 ## Console & engine controls
 

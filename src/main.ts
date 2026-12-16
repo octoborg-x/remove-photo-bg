@@ -5893,11 +5893,76 @@ reprocessBtn?.addEventListener('click', () => {
 });
 
 inputProcessBtn?.addEventListener('click', (event) => {
-  // The preview itself opens the file picker; the play button must not.
   event.stopPropagation();
   startProcessing();
 });
 inputProcessBtn?.addEventListener('keydown', (event) => event.stopPropagation());
+
+// A horizontal slider should only take a horizontal gesture. Native range
+// inputs jump to the touch point on pointerdown, so a vertical page scroll or
+// drag over a slider would otherwise change its value. Track the gesture axis
+// and restore the start value for vertical gestures.
+type RangeGesture = {
+  input: HTMLInputElement;
+  startValue: string;
+  startX: number;
+  startY: number;
+  pointerId: number;
+  axis: 'none' | 'x' | 'y';
+};
+let rangeGesture: RangeGesture | null = null;
+
+function restoreRangeValue(input: HTMLInputElement, value: string): void {
+  if (input.value === value) return;
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    const input = target?.closest?.('input[type="range"]') as HTMLInputElement | null;
+    if (!input) return;
+    rangeGesture = {
+      input,
+      startValue: input.value,
+      startX: event.clientX,
+      startY: event.clientY,
+      pointerId: event.pointerId,
+      axis: 'none',
+    };
+  },
+  true,
+);
+
+document.addEventListener(
+  'pointermove',
+  (event) => {
+    const gesture = rangeGesture;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const dx = Math.abs(event.clientX - gesture.startX);
+    const dy = Math.abs(event.clientY - gesture.startY);
+    if (gesture.axis === 'none' && Math.max(dx, dy) >= 4) {
+      gesture.axis = dx >= dy ? 'x' : 'y';
+    }
+    if (gesture.axis === 'y') restoreRangeValue(gesture.input, gesture.startValue);
+  },
+  true,
+);
+
+function endRangeGesture(event: PointerEvent, cancelled: boolean): void {
+  const gesture = rangeGesture;
+  if (!gesture || gesture.pointerId !== event.pointerId) return;
+  if (gesture.axis === 'y' || (cancelled && gesture.axis === 'none')) {
+    restoreRangeValue(gesture.input, gesture.startValue);
+  }
+  rangeGesture = null;
+}
+
+document.addEventListener('pointerup', (event) => endRangeGesture(event, false), true);
+document.addEventListener('pointercancel', (event) => endRangeGesture(event, true), true);
 
 // Restore every engine control to its default: the GPU gate's provider, mask
 // threshold/feather off, tiling off, and the stock edge-refinement config.

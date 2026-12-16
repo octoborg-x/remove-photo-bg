@@ -536,6 +536,22 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(/function startProcessing\(/);
     expect(MAIN).toMatch(/inputProcessBtn\?\.addEventListener\('click'/);
     expect(MAIN).toMatch(/reprocessBtn\?\.addEventListener\('click'/);
+    // The play control lives in the tab bar's right corner, not over the photo.
+    const play = HTML.indexOf('id="inputProcessBtn"');
+    expect(play).toBeGreaterThan(HTML.indexOf('id="libraryMenuWrap"'));
+    expect(play).toBeLessThan(HTML.indexOf('id="studioWorkspace"'));
+    expect(play < HTML.indexOf('id="inputPreview"') || play > HTML.indexOf('id="dropZone"')).toBe(true);
+    expect(CSS).toMatch(/\.inputProcessBtn\s*\{[^}]*color:\s*var\(--color-green-600\)/s);
+    expect(CSS).toMatch(/\.inputProcessBtn\s*\{[^}]*border:\s*0/s);
+    expect(CSS).toMatch(/\.inputProcessBtn\s*\{[^}]*background:\s*transparent/s);
+    expect(CSS).not.toMatch(/\.inputProcessBtn\s*\{[^}]*position:\s*absolute/s);
+  });
+
+  it('keeps horizontal range sliders from taking vertical gestures', () => {
+    expect(CSS).toMatch(/input\[type='range'\]\s*\{[^}]*touch-action:\s*pan-y/s);
+    expect(MAIN).toMatch(/type RangeGesture =/);
+    expect(MAIN).toMatch(/restoreRangeValue/);
+    expect(MAIN).toMatch(/gesture\.axis === 'y'/);
   });
 
   it('offers a direct edit pencil button on Library cards to open in Photo', () => {
@@ -552,6 +568,7 @@ describe('result toolbar, compare, and quality report', () => {
     expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*max-height:\s*none/s);
     expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*overflow:\s*visible/s);
     expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*overscroll-behavior:\s*auto/s);
+    expect(CSS).toMatch(/\.photoSidebar \.sceneMenu \.sceneField\s*\{[^}]*flex:\s*none/s);
   });
 
   it('fades every appearing button and respects reduced motion', () => {

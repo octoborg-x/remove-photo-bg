@@ -7771,6 +7771,92 @@ body.photo-sidebar-resizing * {
     line-height: 1.5;
   }
 
+  /* VIP marker after the Automation tab title: the tab itself is free, the
+     premium model packs are what the badge advertises. */
+  .tabVipBadge,
+  .vipTag {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.32rem;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #ffffff;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    line-height: 1.5;
+  }
+  .tabVipBadge {
+    margin-left: 0.3rem;
+    vertical-align: 0.05rem;
+  }
+  .vipTag {
+    padding: 0.02rem 0.28rem;
+  }
+  .vipModelsPlan {
+    margin: 0.35rem 0 0;
+    font-size: 0.66rem;
+    line-height: 1.45;
+    color: var(--color-slate-500);
+  }
+
+  /* Model-location switch: browser-only today, server-side once the VIP pack
+     ships. Disabled, so it renders as a preview of the control. */
+  .computeModeToggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.6rem;
+    background: var(--color-slate-50);
+    color: var(--color-slate-600);
+    font-size: 0.7rem;
+    font-weight: 650;
+    cursor: not-allowed;
+    opacity: 0.8;
+  }
+  .computeModeSide {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }
+  .computeModeSide svg {
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+  .computeModeSide--on {
+    color: var(--color-blue-700);
+  }
+  .computeModeTrack {
+    position: relative;
+    width: 1.8rem;
+    height: 0.9rem;
+    margin-left: auto;
+    border-radius: 9999px;
+    background: var(--color-slate-200);
+  }
+  .computeModeKnob {
+    position: absolute;
+    left: 1px;
+    top: 1px;
+    width: calc(0.9rem - 2px);
+    height: calc(0.9rem - 2px);
+    border-radius: 9999px;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.25);
+  }
+  .computeModeToggle[aria-checked='true'] .computeModeTrack {
+    background: var(--color-blue-600);
+  }
+  .computeModeToggle[aria-checked='true'] .computeModeKnob {
+    left: auto;
+    right: 1px;
+  }
+
   .panelLockGoBtn {
     margin-top: 0.35rem;
     padding: 0.45rem 0.9rem;

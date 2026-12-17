@@ -5,11 +5,15 @@ Scene, Bulk or Social editors. This note maps the reusable entry points that the
 pipeline will call, and the gaps that need a small refactor before the first real
 run.
 
-Status: **Preset library available; batch runner not enabled.** The Automation
-tab is live and shows the pipeline, saved presets and batch limits. The start
-button is disabled and `AUTOMATION_RELEASE_ENABLED` in
-`src/features/automation/automation-limits.ts` is `false`; do not enable it to
-fake VIP access.
+Status (2026-12-16): **preset library and batch runner live for every plan.**
+`AUTOMATION_RELEASE_ENABLED` in `src/features/automation/automation-limits.ts` is
+`true`. `Start batch` walks the queue one image at a time, asks `main.ts` for a
+cut-out (`cutoutForItem` — a stored Library cut-out is reused as-is, a raw image
+runs the free model through `runSmoke`), composites the preselected Photo, Scene
+and Social output and downloads a ZIP. Free batches stay capped at
+`FREE_BATCH_LIMIT` (5); VIP is uncapped. The planned VIP model packs live in
+`src/domain/models/vip-models.ts` and are listed, disabled, in the engine
+sidebar.
 
 ## What already exists
 
@@ -93,12 +97,14 @@ session-only after a reload.
 
 ## Next milestones
 
-1. Extract `processPhoto()` from `main.ts` and a pure `renderSceneFrame()` from
-   the Scene panel; cover both with tests.
-2. Add "Save as preset" to the Photo, Scene and Social tabs, writing through
+1. ~~Extract the photo pipeline and the Scene frame renderer.~~ The runner reuses
+   `runSmoke` and the Scene panel's own `drawScene` path.
+2. ~~Add "Save as preset" to the Photo, Scene and Social tabs.~~ Shipped through
    `presetStore`.
-3. Build the bounded batch runner (`AUTOMATION_MAX_CONCURRENCY`), per-image
-   status, retry and cancellation.
-4. Add the preview/summary step and ZIP download grouped by Social preset.
-5. Implement real VIP entitlement and the batch runner, then flip
-   `AUTOMATION_RELEASE_ENABLED`.
+3. ~~Bounded batch runner with per-image status and cancellation.~~ Shipped:
+   `AUTOMATION_MAX_CONCURRENCY = 1`, `Stop batch` cancels after the current image.
+4. ~~Preview/summary step and ZIP download.~~ Shipped; outputs follow the
+   preselected Social formats (or the Scene size / Photo size when none).
+5. Package the VIP model packs (`src/domain/models/vip-models.ts`), then enable
+   `#vipModelSelect`; keep `#computeModeToggle` disabled until a server-side path
+   and its consent exist.

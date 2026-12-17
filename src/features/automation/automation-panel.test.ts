@@ -18,9 +18,11 @@ const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 const STUDIO_AI_CSS = readFileSync(resolve(ROOT, 'src/studio-ai.css'), 'utf8');
 
 describe('Automation preview workspace, preselections, and batch queue', () => {
-  it('keeps batch execution gated behind AUTOMATION_RELEASE_ENABLED', () => {
-    expect(AUTOMATION_RELEASE_ENABLED).toBe(false);
+  it('ships a live runner whose start button waits for a queued image', () => {
+    expect(AUTOMATION_RELEASE_ENABLED).toBe(true);
     expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[\s\S]*?disabled/);
+    expect(AUTOMATION_PANEL).toContain('async function startBatch');
+    expect(AUTOMATION_PANEL).toContain('cutoutForItem');
   });
 
   it('provides center sample preview, cross-tab preselections, and saved sets without window dialogs', () => {

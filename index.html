@@ -72,7 +72,7 @@
                 "name": "Is there a paid VIP plan?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The product-photo editor is free. VIP Pack is billed per image only: Lowest $0.02, Performance $0.05, Ultra $0.10, with unlimited batch queues and bulk automation for larger catalogues."
+                  "text": "The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with a $5 minimum per order, unlimited batch queues and bulk automation for larger catalogues."
                 }
               },
               {
@@ -1043,7 +1043,7 @@
                 <p class="planKicker">VIP</p>
                 <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
               </div>
-              <span class="planPrice">$0.02<small class="planPriceUnit"> / image</small></span>
+              <span class="planPrice">$5<small class="planPriceUnit"> minimum</small></span>
             </div>
             <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
             <ul class="planBenefits">
@@ -1053,8 +1053,9 @@
             </ul>
             <div class="planDetail">
               <p>
-                <strong>Price per image only.</strong> Queue the whole catalogue at once, processed one image at a
-                time to protect memory. <strong>Lowest</strong> $0.02 · <strong>Performance</strong> $0.05 · <strong>Ultra</strong> $0.10 per image.
+                <strong>$5 minimum per order, then priced per image.</strong> Queue the whole catalogue at once,
+                processed one image at a time to protect memory. <strong>Lowest</strong> $0.02 · <strong>Performance</strong>
+                $0.05 · <strong>Ultra</strong> $0.10 per image.
               </p>
               <p>
                 <strong>Bulk automation.</strong> Combine Photo, Scene and Social presets, then export the whole batch
@@ -1062,7 +1063,7 @@
               </p>
             </div>
             <p class="planFootnote planFootnote--vip">
-              Pay per image. No subscription, no monthly minimum.
+              Pay per image with a $5 order minimum. No subscription.
             </p>
             <a href="#automation" class="btn-surface planCta">Explore Automation</a>
           </article>
@@ -1081,7 +1082,7 @@
               Create reusable Photo and Social presets, then apply your preferred retouching and social export
               formats to a batch — all in one automated workflow.
             </p>
-            <p class="automationStatus">Open the Automation tab in the Studio to review your preset library and batch limits.</p>
+            <p class="automationStatus">Open the Automation tab in the Studio: queue images, apply presets and download the whole batch as a ZIP.</p>
             <div class="automationTeaserSteps" aria-label="4-step batch pipeline">
               <div class="automationTeaserStep"><span>01</span><strong>Photo Preset</strong></div>
               <div class="automationTeaserStep"><span>02</span><strong>Scene &amp; FX</strong></div>
@@ -1235,7 +1236,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              The product-photo editor is free. VIP Pack is billed per image only: Lowest $0.02, Performance $0.05, Ultra $0.10, with unlimited batch queues and bulk automation for larger catalogues.
+              The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with a $5 minimum per order, unlimited batch queues and bulk automation for larger catalogues.
             </p>
           </details>
 
@@ -1555,7 +1556,7 @@
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
                   <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
-                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation</button>
+                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation<span class="tabVipBadge" title="VIP model packs">VIP</span></button>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button
@@ -1650,6 +1651,62 @@
                         <div id="providerInfo" class="infoPanel" hidden>
                           <p><strong>Where inference runs.</strong> GPU (WebGPU) uses your graphics card; CPU (WASM SIMD) always works. The app picks the faster, safer option for this device.</p>
                           <p id="providerHint"></p>
+                        </div>
+                      </div>
+
+                      <!-- VIP model packs (planned, browser-only) -->
+                      <div class="sidebarField" id="vipModelsField">
+                        <div class="sidebarFieldHead">
+                          <label for="vipModelSelect" class="font-semibold text-slate-700">VIP models</label>
+                          <span class="vipTag">VIP</span>
+                          <button type="button" class="infoBubble" aria-label="About VIP models" aria-expanded="false" aria-controls="vipModelsInfo" data-info-target="vipModelsInfo">?</button>
+                        </div>
+                        <select id="vipModelSelect" class="sidebarSelect" disabled aria-describedby="vipModelsPlan"></select>
+                        <p id="vipModelsPlan" class="vipModelsPlan"></p>
+                        <div id="vipModelsInfo" class="infoPanel" hidden>
+                          <p><strong>Planned packs.</strong> Higher-resolution models ship with the VIP pack: 2048² matting for fine hair and glass, a portrait model and a fast general fallback.</p>
+                          <p><strong>Browser-only.</strong> Every VIP model is a WebAssembly build that runs on this device, so a batch keeps the same privacy guarantee as the free model — nothing is uploaded.</p>
+                          <p><strong>Why the figures.</strong> The download and peak-memory numbers are planning estimates for the converted weights and one 1024px-class image; they are measured again when each model is packaged.</p>
+                        </div>
+                      </div>
+
+                      <!-- Model location switch (planned) -->
+                      <div class="sidebarField" id="computeModeField">
+                        <div class="sidebarFieldHead">
+                          <span class="font-semibold text-slate-700" id="computeModeLabel">Model location</span>
+                          <button type="button" class="infoBubble" aria-label="About the model location switch" aria-expanded="false" aria-controls="computeModeInfo" data-info-target="computeModeInfo">?</button>
+                        </div>
+                        <button
+                          id="computeModeToggle"
+                          type="button"
+                          class="computeModeToggle"
+                          role="switch"
+                          aria-checked="false"
+                          aria-labelledby="computeModeLabel"
+                          disabled
+                          title="Server-side models are not available yet"
+                        >
+                          <span class="computeModeSide computeModeSide--on">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <rect x="3" y="4" width="18" height="12" rx="2" />
+                              <path d="M8 20h8M12 16v4" />
+                            </svg>
+                            Browser
+                          </span>
+                          <span class="computeModeTrack" aria-hidden="true"><span class="computeModeKnob"></span></span>
+                          <span class="computeModeSide">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <rect x="3" y="3" width="18" height="7" rx="2" />
+                              <rect x="3" y="14" width="18" height="7" rx="2" />
+                              <path d="M7 6.5h.01M7 17.5h.01" />
+                            </svg>
+                            Server
+                          </span>
+                        </button>
+                        <p class="vipModelsPlan">Every model runs in this browser today. A server-side option arrives with the VIP pack.</p>
+                        <div id="computeModeInfo" class="infoPanel" hidden>
+                          <p><strong>Model location.</strong> Browser runs the model on this device and never uploads the photo. Server-side would send the photo to a GPU host for heavier models.</p>
+                          <p><strong>Not available yet.</strong> The switch is disabled until the server path and its privacy consent exist; the browser-only setting is the only one that runs.</p>
                         </div>
                       </div>
 
@@ -2285,7 +2342,7 @@
                               <path d="M17.75 13.4v7M14.25 16.9h7" />
                             </svg>
                           </button>
-                          <button id="librarySendAutomation" type="button" class="librarySendBtn" aria-label="Send selected to Automation (VIP)" title="Send selected to Automation (VIP)" disabled>
+                          <button id="librarySendAutomation" type="button" class="librarySendBtn" aria-label="Send selected to Automation" title="Send selected to Automation" disabled>
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                               <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
                               <circle cx="12" cy="12" r="3.2" />

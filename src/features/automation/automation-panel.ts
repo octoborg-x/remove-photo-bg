@@ -2,12 +2,15 @@
 // preselections + batch-queue sidebar. Users preselect Photo, Scene, and Social
 // options, preview them live on a sample (or active cut-out), manage saved
 // workflow sets inside Automation, and assemble any number of images from the
-// Library plus local files or a folder. Batch execution remains gated behind
-// `AUTOMATION_RELEASE_ENABLED`.
+// Library plus local files or a folder. The runner is live for every plan: it
+// asks the host for one cut-out per queued image (the free model on this
+// device), composites the preselections and downloads the batch as a ZIP.
 
 import {
   AUTOMATION_MAX_CONCURRENCY,
   FREE_BATCH_LIMIT,
+  checkBatchSize,
+  type Plan,
 } from './automation-limits';
 import {
   appendFilesToQueue,
@@ -26,7 +29,13 @@ import type {
   SocialPresetSettings,
 } from './preset-types';
 import { DEFAULT_BACKGROUND, toRgba } from '../background-removal/background-color';
-import { EXPORT_FORMATS, type ExportFormat } from '../background-removal/export-image';
+import {
+  EXPORT_FORMATS,
+  canvasToDataUrl,
+  exportFormatInfo,
+  type ExportFormat,
+} from '../background-removal/export-image';
+import { createZipBlob, dataUrlToBytes, type ZipEntry } from '../background-removal/zip';
 import { DEFAULT_MASK_ADJUST } from '../background-removal/mask-postprocess';
 import { SceneAssetCache } from '../scenes/assets';
 import { FREE_SCENES, defaultScene, sceneById } from '../scenes/catalog';
@@ -80,6 +89,10 @@ export interface AutomationPanelOptions {
   onApplyPreset?: (preset: Preset) => void;
   /** Log status message to Studio console. */
   log?: (message: string) => void;
+  /** Produce the transparent cut-out for one queued image (runs the model). */
+  cutoutForItem?: (item: AutomationQueueItem) => Promise<HTMLCanvasElement | null>;
+  /** Current plan: a free batch is capped, a VIP batch is not. */
+  getPlan?: () => Plan;
 }
 
 export interface AutomationPanel {
@@ -222,6 +235,7 @@ function template(): string {
               class="automationStartBtn btn-obsidian"
               disabled
               aria-describedby="automationBatchNote"
+              title="Queue at least one image to start"
             >
               Start batch
             </button>
@@ -481,10 +495,10 @@ function template(): string {
             </div>
             <div class="automationLimitRow">
               <span class="automationLimitPlan">VIP</span>
-              <span class="automationLimitValue">Unlimited images · planned</span>
+              <span class="automationLimitValue">Unlimited images</span>
             </div>
             <p id="automationBatchNote" class="automationNote">
-              Preselections apply across tabs immediately. Batch runner (${AUTOMATION_MAX_CONCURRENCY} job at a time) activates with VIP release.
+              Preselections apply across tabs immediately. The runner processes ${AUTOMATION_MAX_CONCURRENCY} image at a time with the free model on this device.
             </p>
           </div>
         </div>
@@ -517,6 +531,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const saveSetBtn = must<HTMLButtonElement>('#automationSaveSetBtn');
   const deleteSetBtn = must<HTMLButtonElement>('#automationDeleteSetBtn');
   const applyStudioBtn = must<HTMLButtonElement>('#automationApplyStudioBtn');
+  const startBtn = must<HTMLButtonElement>('#automationStartBtn');
 
   // Batch queue controls (Library + files/folder)
   const queueBadgeEl = must<HTMLElement>('#automationQueueBadge');
@@ -586,6 +601,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   let renderToken = 0;
   let rafId = 0;
   let syncedOnce = false;
+  let batchRunning = false;
+  let batchCancelRequested = false;
 
   const setFeedback = (message: string): void => {
     feedbackEl.textContent = message;
@@ -842,19 +859,282 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     ctx.restore();
   }
 
+  // ——— Batch runner ———
+
+  // The archive is built in memory, so a huge queue must not grow without a
+  // ceiling: stop after the image that crosses it and deliver what exists.
+  const BATCH_ARCHIVE_LIMIT = 300 * 1024 * 1024;
+
+  interface BatchOutputSpec {
+    label: string;
+    /** 0 means "the product's own size" (Photo mode without a Social preset). */
+    width: number;
+    height: number;
+    format: ExportFormat;
+  }
+
+  function updateStartButton(): void {
+    if (batchRunning) {
+      startBtn.disabled = false;
+      startBtn.textContent = 'Stop batch';
+      startBtn.title = 'Stop after the current image';
+      startBtn.dataset.running = 'true';
+      return;
+    }
+    startBtn.textContent = 'Start batch';
+    startBtn.dataset.running = 'false';
+    startBtn.disabled = queue.length === 0;
+    startBtn.title =
+      queue.length === 0
+        ? 'Queue at least one image to start'
+        : `Run ${queue.length} queued image${queue.length === 1 ? '' : 's'}`;
+  }
+
+  function outputSpecs(): BatchOutputSpec[] {
+    const format: ExportFormat = bundle.sceneEnabled
+      ? (bundle.scene.format as ExportFormat)
+      : bundle.photo.format;
+    const platform = socialPlatformById(bundle.social.platformId) ?? defaultSocialPlatform();
+    const formats = platform.formats.filter((f) => bundle.social.formatIds.includes(f.id));
+    if (formats.length > 0) {
+      return formats.map((f) => ({
+        label: `${platform.id}-${f.id}`,
+        width: f.width,
+        height: f.height,
+        format,
+      }));
+    }
+    if (bundle.sceneEnabled) {
+      const size = sizePresetById(bundle.scene.sizePresetId);
+      return [
+        {
+          label: size.id,
+          width: size.width || 1600,
+          height: size.height || 1200,
+          format,
+        },
+      ];
+    }
+    return [{ label: 'cutout', width: 0, height: 0, format }];
+  }
+
+  async function drawComposite(
+    width: number,
+    height: number,
+    product: HTMLCanvasElement,
+  ): Promise<HTMLCanvasElement | null> {
+    const w = Math.max(1, Math.round(width || product.width));
+    const h = Math.max(1, Math.round(height || product.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    if (bundle.sceneEnabled) {
+      const scene = sceneById(bundle.scene.sceneId) ?? defaultScene();
+      const bgImg = await sceneAssets.get(scene.background);
+      const bgW = bgImg ? (bgImg instanceof HTMLImageElement ? bgImg.naturalWidth : bgImg.width) : 0;
+      const bgH = bgImg ? (bgImg instanceof HTMLImageElement ? bgImg.naturalHeight : bgImg.height) : 0;
+      const input = {
+        ...drawInputFrom(
+          w,
+          h,
+          product,
+          null,
+          scene.placement,
+          bundle.scene.adjustments,
+          scene.shadow,
+          bundle.scene.backdrop,
+          false,
+          bundle.scene.effects,
+        ),
+        background: bgImg,
+        backgroundWidth: bgW,
+        backgroundHeight: bgH,
+      };
+      drawScene(ctx, input, createCanvasSurface);
+      return canvas;
+    }
+
+    const bg = bundle.photo.background;
+    if (bg.kind === 'color') {
+      ctx.fillStyle = toRgba(bg);
+      ctx.fillRect(0, 0, w, h);
+    }
+    const pad = 0.08;
+    const fit = Math.min(
+      (w * (1 - pad * 2)) / product.width,
+      (h * (1 - pad * 2)) / product.height,
+    );
+    const drawW = product.width * fit;
+    const drawH = product.height * fit;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(product, (w - drawW) / 2, (h - drawH) / 2, drawW, drawH);
+    return canvas;
+  }
+
+  function safeName(value: string): string {
+    return (
+      value
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^a-z0-9._-]+/gi, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60) || 'photo'
+    );
+  }
+
+  function uniqueZipName(name: string, used: Set<string>): string {
+    if (!used.has(name)) {
+      used.add(name);
+      return name;
+    }
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let n = 2;
+    while (used.has(`${stem}-${n}${ext}`)) n += 1;
+    const next = `${stem}-${n}${ext}`;
+    used.add(next);
+    return next;
+  }
+
+  async function composeOutputs(
+    product: HTMLCanvasElement,
+    baseName: string,
+  ): Promise<ZipEntry[]> {
+    const used = new Set<string>();
+    const entries: ZipEntry[] = [];
+    for (const spec of outputSpecs()) {
+      const canvas = await drawComposite(spec.width, spec.height, product);
+      if (!canvas) continue;
+      const dataUrl = canvasToDataUrl(
+        canvas,
+        spec.format,
+        bundle.sceneEnabled ? DEFAULT_BACKGROUND : bundle.photo.background,
+      );
+      const extension = exportFormatInfo(spec.format).extension;
+      entries.push({
+        name: uniqueZipName(
+          `${safeName(baseName)}-${spec.label}-${canvas.width}x${canvas.height}.${extension}`,
+          used,
+        ),
+        data: dataUrlToBytes(dataUrl),
+      });
+    }
+    return entries;
+  }
+
+  async function startBatch(): Promise<void> {
+    if (batchRunning) {
+      batchCancelRequested = true;
+      setFeedback('Stopping after the current image…');
+      return;
+    }
+    if (!options.cutoutForItem) {
+      setFeedback('The batch runner is not connected to the model.');
+      return;
+    }
+    if (queue.length === 0) {
+      setFeedback('Queue at least one image to start.');
+      return;
+    }
+    const plan = options.getPlan?.() ?? 'free';
+    const cap = checkBatchSize(plan, queue.length);
+    if (!cap.allowed) {
+      const over = Number.isFinite(cap.limit) ? queue.length - cap.limit : 0;
+      setFeedback(
+        `${cap.reason ?? 'That batch is too large.'}${over > 0 ? ` Remove ${over} to start.` : ''}`,
+      );
+      return;
+    }
+
+    const items = [...queue];
+    const entries: ZipEntry[] = [];
+    let done = 0;
+    let archiveBytes = 0;
+    let archiveFull = false;
+    batchRunning = true;
+    batchCancelRequested = false;
+    updateStartButton();
+    renderQueueUi();
+    options.log?.(`Automation batch started: ${items.length} image(s).`);
+    try {
+      for (let i = 0; i < items.length; i += 1) {
+        if (batchCancelRequested) break;
+        const item = items[i];
+        setFeedback(`Processing ${i + 1} of ${items.length}: ${item.name}…`);
+        let product: HTMLCanvasElement | null = null;
+        try {
+          product = await options.cutoutForItem(item);
+        } catch {
+          product = null;
+        }
+        if (!product) {
+          options.log?.(`Automation batch: skipped ${item.name} (no cut-out).`);
+          continue;
+        }
+        try {
+          const outputs = await composeOutputs(product, item.name);
+          for (const output of outputs) archiveBytes += output.data.byteLength;
+          entries.push(...outputs);
+          done += 1;
+        } catch {
+          options.log?.(`Automation batch: could not encode ${item.name}.`);
+          continue;
+        }
+        setFeedback(`Processed ${i + 1} of ${items.length}: ${item.name}.`);
+        if (archiveBytes > BATCH_ARCHIVE_LIMIT) {
+          archiveFull = true;
+          options.log?.('Automation batch stopped at the 300 MB archive limit.');
+          break;
+        }
+      }
+    } finally {
+      batchRunning = false;
+      batchCancelRequested = false;
+      updateStartButton();
+      renderQueueUi();
+      renderLibraryPicker();
+    }
+
+    if (entries.length === 0) {
+      setFeedback('The batch finished with no output.');
+      options.log?.('Automation batch finished with no output.');
+      return;
+    }
+    const url = URL.createObjectURL(createZipBlob(entries));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `automation-batch-${entries.length}-files.zip`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    const skipped = items.length - done;
+    setFeedback(
+      `Batch finished: ${done} image${done === 1 ? '' : 's'}, ${entries.length} file${
+        entries.length === 1 ? '' : 's'
+      }${skipped > 0 ? `, ${skipped} skipped` : ''}.` +
+        (archiveFull ? ' The 300 MB archive limit stopped the run early.' : ''),
+    );
+    options.log?.(`Automation batch finished: ${done} image(s), ${entries.length} file(s).`);
+  }
+
   // ——— Batch Queue (Library + Folder/Files) ———
 
   function renderQueueUi(): void {
     const total = queue.length;
     queueBadgeEl.textContent = String(total);
     queueCountEl.textContent = String(total);
-    clearQueueBtn.disabled = total === 0;
-    addImagesBtn.disabled = false;
-    addFolderBtn.disabled = false;
-    queueHintEl.textContent =
-      total > 0
+    clearQueueBtn.disabled = total === 0 || batchRunning;
+    addImagesBtn.disabled = batchRunning;
+    addFolderBtn.disabled = batchRunning;
+    queueHintEl.textContent = batchRunning
+      ? 'Batch running — the queue is locked until it finishes.'
+      : total > 0
         ? `${total} queued — add more from Library, a folder, or local files.`
         : 'Select images from Library, or add a folder or local files.';
+    updateStartButton();
 
     queueListEl.innerHTML = '';
     if (queue.length === 0) {
@@ -879,6 +1159,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
         const removeBtn = createEl('button', 'automationQueueRemove', '×');
         removeBtn.type = 'button';
+        removeBtn.disabled = batchRunning;
         removeBtn.setAttribute('aria-label', `Remove ${item.name} from Automation queue`);
         removeBtn.addEventListener('click', () => {
           const { nextQueue, removed } = removeQueueItem(queue, item.id);
@@ -948,7 +1229,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function updateLibraryPickerButtons(): void {
     const libraryItems = options.getLibraryItems?.() ?? [];
-    addLibraryBtn.disabled = selectedLibraryIds.size === 0;
+    addLibraryBtn.disabled = selectedLibraryIds.size === 0 || batchRunning;
     libSelectAllBtn.textContent =
       libraryItems.length > 0 && selectedLibraryIds.size === libraryItems.length
         ? 'None'
@@ -1331,6 +1612,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     setFeedback('Cleared Automation batch queue.');
   });
 
+  startBtn.addEventListener('click', () => {
+    void startBatch();
+  });
   saveSetBtn.addEventListener('click', saveCurrentSet);
   loadSetBtn.addEventListener('click', () => {
     if (savedSelect.value) loadSavedSet(savedSelect.value);

@@ -185,20 +185,31 @@ without a real entitlement and export path.
 
 ## Automation tab (preset library)
 
-`src/features/automation/` holds the preset foundation for the batch workflow, not
-a second editor. `preset-types.ts` defines versioned Photo, Scene, Social export
-and composite Automation presets; `preset-schema.ts` validates and normalises
-every stored value; `preset-store.ts` is a localStorage-backed CRUD store under
-`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 / VIP 50
-batch caps, `checkBatchSize`, `AUTOMATION_MAX_CONCURRENCY = 1` and
-`AUTOMATION_RELEASE_ENABLED = false`. Presets store settings only — never source
-photos, masks, blobs or object URLs; a custom scene background is session-only.
+`src/features/automation/` holds the batch workflow, not a second editor.
+`preset-types.ts` defines versioned Photo, Scene, Social export and composite
+Automation presets; `preset-schema.ts` validates and normalises every stored
+value; `preset-store.ts` is a localStorage-backed CRUD store under
+`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 batch cap
+(`FREE_BATCH_LIMIT`), the uncapped VIP limit, `checkBatchSize`,
+`AUTOMATION_MAX_CONCURRENCY = 1` and `AUTOMATION_RELEASE_ENABLED = true`. Presets
+store settings only — never source photos, masks, blobs or object URLs; a custom
+scene background is session-only.
 
-The tab is `#tabAutomation`/`#panelAutomation` and is live: it shows the pipeline,
-the saved preset library and the batch limits. Batch execution is still disabled
-(`automationStartBtn`), and `AUTOMATION_RELEASE_ENABLED` stays `false` until the
-runner, real VIP entitlement and exports work end-to-end. Do not flip the release
-flag to fake VIP access. The architecture audit and next milestones are in
+The tab is `#tabAutomation`/`#panelAutomation`, it is live for **every plan**, and
+its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled as soon
+as the queue holds an image: the runner asks `main.ts` for one cut-out per item
+(`cutoutForItem`), composites the preselected Photo/Scene/Social output and
+downloads the batch as a ZIP. A Library item that already has a cut-out is
+composited as-is so its crop/retouch/text edits survive; a raw image runs the
+free model through the normal single-image path (`runSmoke`), and
+`automationBatchActive` keeps the user on the Automation tab during the run. Free
+batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
+while a run is in flight and the queue is locked. The engine sidebar lists the
+planned VIP model packs (`src/domain/models/vip-models.ts`) in a disabled
+`#vipModelSelect` with their estimated download and peak RAM, and the disabled
+`#computeModeToggle` previews the browser-only / server-side choice; every planned
+pack is a browser-only WASM build. Keep those controls disabled until a pack is
+actually packaged. The architecture audit and next milestones are in
 `docs/automation-architecture.md`.
 
 ## Crop & resize (Photo result)

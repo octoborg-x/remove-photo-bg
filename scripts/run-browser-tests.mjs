@@ -618,6 +618,11 @@ try {
       automationPresent: !!document.getElementById('tabAutomation') &&
         !!document.getElementById('panelAutomation'),
       automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
+      automationVipBadge: document.querySelector('#tabAutomation .tabVipBadge')?.textContent ?? '',
+      vipModels: document.querySelectorAll('#vipModelSelect option').length,
+      vipModelsDisabled: document.getElementById('vipModelSelect')?.disabled === true,
+      vipPlan: document.getElementById('vipModelsPlan')?.textContent ?? '',
+      computeModeDisabled: document.getElementById('computeModeToggle')?.disabled === true,
       automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
       automationInert: document.getElementById('panelAutomation')?.inert === true,
       automationStartPresent: !!document.querySelector('.automationStartBtn'),
@@ -645,6 +650,67 @@ try {
         tabsState.automationStartDisabled &&
         tabsState.automationWorkspaceState === 'available',
       `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} workspaceState ${tabsState.automationWorkspaceState}`,
+    );
+    record(
+      'the Automation tab carries a VIP badge and the engine lists the planned VIP models',
+      tabsState.automationVipBadge === 'VIP' &&
+        tabsState.vipModels >= 3 &&
+        tabsState.vipModelsDisabled &&
+        /browser-only/.test(tabsState.vipPlan) &&
+        tabsState.computeModeDisabled,
+      `vipBadge "${tabsState.automationVipBadge}" models ${tabsState.vipModels} disabled ${tabsState.vipModelsDisabled}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
+    );
+
+    // The free batch runner: queue the processed Library image, run it through
+    // the free model and read the completion line. The runner must stay on the
+    // Automation tab while it works.
+    await page.evaluate(() => document.getElementById('tabAutomation').click());
+    await page.waitForFunction(
+      () => document.getElementById('panelAutomation')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const queued = await page.evaluate(async () => {
+      document.getElementById('automationLibSelectAllBtn')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      document.getElementById('automationAddLibraryBtn')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return {
+        items: document.querySelectorAll('#automationQueueList .automationQueueItem').length,
+        startDisabled: document.getElementById('automationStartBtn')?.disabled === true,
+        startLabel: document.getElementById('automationStartBtn')?.textContent?.trim() ?? '',
+      };
+    });
+    record(
+      'a Library image queues into Automation and unlocks Start batch',
+      queued.items >= 1 && !queued.startDisabled && queued.startLabel === 'Start batch',
+      `items ${queued.items} start ${queued.startLabel}/${queued.startDisabled}`,
+    );
+    const rawInput = await page.$('#automationFilesInput');
+    await rawInput.uploadFile(resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('#automationQueueList .automationQueueItem').length === n,
+      { timeout: 30000 },
+      queued.items + 1,
+    );
+    await page.evaluate(() => document.getElementById('automationStartBtn')?.click());
+    await page.waitForFunction(
+      () => /Batch finished/.test(document.getElementById('automationFeedback')?.textContent ?? ''),
+      { timeout: 900000 },
+    );
+    const batchDone = await page.evaluate(() => ({
+      feedback: document.getElementById('automationFeedback')?.textContent ?? '',
+      startLabel: document.getElementById('automationStartBtn')?.textContent?.trim() ?? '',
+      startDisabled: document.getElementById('automationStartBtn')?.disabled === true,
+      onAutomation: document.getElementById('panelAutomation')?.hidden === false,
+      queueHint: document.getElementById('automationQueueHint')?.textContent ?? '',
+    }));
+    record(
+      'Start batch runs the free model on the queued image and reports the ZIP',
+      /Batch finished: [1-9]\d* images?, [1-9]\d* files?/.test(batchDone.feedback) &&
+        batchDone.startLabel === 'Start batch' &&
+        !batchDone.startDisabled &&
+        batchDone.onAutomation,
+      `feedback "${batchDone.feedback}" start ${batchDone.startLabel}/${batchDone.startDisabled} automation ${batchDone.onAutomation}`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar
@@ -688,7 +754,7 @@ try {
       `open ${libraryState.open} locked ${libraryState.locked} cards ${libraryState.cards} emptyHidden ${libraryState.emptyHidden} badge ${libraryState.badge} menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
     );
     record(
-      'the Library has no image-count badge and the VIP automation control is icon-only',
+      'the Library has no image-count badge and the Automation send control is icon-only',
       !libraryState.countBadge &&
         libraryState.automationDisabled &&
         libraryState.automationText === '' &&

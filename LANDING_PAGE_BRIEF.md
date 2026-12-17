@@ -1,10 +1,12 @@
 # SmartCutAI — Landing Page & Free/VIP Offer Brief
 
-> **Owner update (2026-12-02):** the Automation tab is now presented as available
-> (preset library and batch limits; batch execution is still disabled), and the
-> premium scene preview has been removed from the landing page. The current copy
-> in `index.html` and `LANDING_PAGE_FACTS.md` is authoritative; the sections below
-> record the original brief.
+> **Owner update (2026-12-16):** the Automation tab is presented as available
+> **and working for free users** — the runner, presets and ZIP export ship, and the
+> tab title carries a VIP marker because the premium model packs are what VIP adds.
+> The VIP card shows a **$5 minimum per order** instead of a per-image headline
+> price. The premium scene preview is gone. The current copy in `index.html` and
+> `LANDING_PAGE_FACTS.md` is authoritative; the sections below record the original
+> brief.
 
 **Prepared:** 2026-12-02  
 **Repository:** https://github.com/octoborg-x/remove-photo-bg  
@@ -75,10 +77,10 @@ Do not list transparent PNG export or white/colour backgrounds as separate Free 
 3. **Bulk Social formats export**  
    Apply supported Social export presets to multiple processed images and download the results together. Do not claim this is ready until Bulk and Social are integrated and tested.
 
-4. **Automation — Coming Soon**  
+4. **Automation — live, with a VIP marker**  
    “Automate your product-photo workflow with reusable Editor Presets. Apply Photo settings, photography-effect retouches, Scene presets and Social export formats across a batch.”
 
-   Mark this feature visibly as **Coming Soon**. The Automation tab does not exist yet. Do not render it as a working tab or promise a release date. The separate implementation specification is in `AUTOMATION_TAB_BRIEF.md`.
+   The runner is live for every plan: queue a catalogue, apply the Photo, Scene and Social preselections and download a ZIP. The tab title carries a VIP badge because the higher-resolution model packs (browser-only WASM) are the VIP addition. The separate implementation specification is in `AUTOMATION_TAB_BRIEF.md`.
 
 ### Important status distinction
 
@@ -91,7 +93,8 @@ Do not list transparent PNG export or white/colour backgrounds as separate Free 
 | VIP unlimited batch | Planned entitlement; implement before marketing as available |
 | Event and interior scenes | Free: the former premium concepts shipped as free scenes |
 | Bulk Social export | Planned VIP workflow; not to be described as shipped until implemented |
-| Automation tab | Not created; “Coming Soon” only |
+| Automation tab | Live for every plan; Free batches cap at 5 images, VIP is uncapped |
+| VIP model packs | Planned; listed disabled in the engine sidebar with estimated size and memory |
 
 ## 4. Premium background collections and artwork
 
@@ -158,17 +161,20 @@ Retain a concise privacy proof point below the hero if verified: “Your photos 
 **Benefits:**
 - Everything in Free
 - Event and interior scenes
-- Unlimited batches, priced per image
+- Unlimited batches, priced per image with a **$5 minimum per order**
 - Bulk Social formats export
-- Automation with reusable Editor Presets — **Coming Soon**
+- Higher-resolution model packs (browser-only WASM), planned
+- Automation with reusable Editor Presets
 
-Do not publish prices until checkout, billing, account state and entitlement restoration exist. If a pricing panel is shown before that, clearly distinguish “Free now” from “VIP planned / coming soon”.
+The card's top-right price is **$5 minimum**; the per-image tiers (Lowest $0.02,
+Performance $0.05, Ultra $0.10) stay in the detail copy. Do not publish a monthly
+subscription: there is no billing or entitlement restoration in this build.
 
 ### Automation teaser
 
 **Headline:** One setup. A whole product batch.  
 **Body:** Create reusable Photo and Scene presets, then apply your preferred retouching, product scenes and social export formats to a batch — all in one automated workflow.  
-**Status:** Coming Soon  
+**Status:** Live (free runner, VIP badge)  
 **CTA:** Explore VIP (only if this action leads to a real informational/upgrade destination; otherwise use a non-interactive label).
 
 ## 6. Page structure and copy audit

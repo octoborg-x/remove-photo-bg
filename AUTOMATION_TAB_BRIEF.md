@@ -3,10 +3,11 @@
 **Prepared:** 2026-12-02  
 **Repository:** https://github.com/octoborg-x/remove-photo-bg  
 **Audience:** OpenHands coding agent  
-**Status:** Preset library shipped; batch runner not enabled. The Automation tab
-is live and shows the pipeline, saved presets and batch limits. The start button
-is disabled. Do not claim batch execution works until the runner and real VIP
-entitlement ship.
+**Status (2026-12-16):** Preset library and batch runner shipped for every plan.
+`Start batch` runs the free model on this device, one image at a time, and
+downloads the batch as a ZIP; Free stays at 5 images, VIP is uncapped. The VIP
+model packs are planned and listed disabled in the engine sidebar. This section
+below records the original brief.
 
 ## 1. Product intent
 
@@ -14,9 +15,9 @@ Create a new **Automation** tab that orchestrates the existing Photo, Scene, Bul
 
 The purpose is not to duplicate those editors. Users configure reusable presets in the existing tabs, then Automation applies the selected presets to many product photos consistently.
 
-**VIP positioning:** automation is a VIP workflow. The preset-library tab is
-available; batch execution stays disabled until the full pipeline, VIP
-entitlement checks and tests are complete.
+**VIP positioning:** automation is free to run today. The VIP pack adds the
+higher-resolution model packs (all browser-only WASM) rather than access to the
+tab.
 
 ## 2. User workflow
 

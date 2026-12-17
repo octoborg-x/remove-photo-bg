@@ -36,10 +36,10 @@ describe('batch limits', () => {
   });
 });
 
-describe('VIP entitlement gate', () => {
-  it('does not release Automation before the full slice ships', () => {
-    expect(AUTOMATION_RELEASE_ENABLED).toBe(false);
-    expect(automationAvailable('free')).toBe(false);
-    expect(automationAvailable('vip')).toBe(false);
+describe('Automation release gate', () => {
+  it('opens the runner to every plan; VIP adds models, not access', () => {
+    expect(AUTOMATION_RELEASE_ENABLED).toBe(true);
+    expect(automationAvailable('free')).toBe(true);
+    expect(automationAvailable('vip')).toBe(true);
   });
 });

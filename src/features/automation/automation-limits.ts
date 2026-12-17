@@ -1,10 +1,10 @@
 // Product rules for the Automation tab. These are pure so the UI, the job
 // submission path and the tests all read one source of truth.
 //
-// Automation is a VIP workflow and stays unavailable until the whole vertical
-// slice (presets, pipeline, entitlement, exports) is shipped. There is no
-// account/billing backend in this build, so `AUTOMATION_RELEASE_ENABLED` is the
-// only switch and it must not be turned on to fake VIP access.
+// The runner is released for every plan: a free batch uses the free model on
+// this device (up to FREE_BATCH_LIMIT images), a VIP batch has no image cap and
+// will add the premium model packs once they are packaged. There is no
+// account/billing backend in this build, so every session is Free.
 
 export type Plan = 'free' | 'vip';
 
@@ -16,8 +16,8 @@ export const FREE_BATCH_LIMIT = 5;
  */
 export const VIP_BATCH_LIMIT = Number.POSITIVE_INFINITY;
 
-/** Set true only when the full Automation slice and real entitlement ship. */
-export const AUTOMATION_RELEASE_ENABLED = false;
+/** The batch runner is live; VIP packs add models, not access. */
+export const AUTOMATION_RELEASE_ENABLED = true;
 
 /**
  * Heavy image jobs run one at a time. WebGPU and WASM devices are profiled
@@ -30,8 +30,8 @@ export function batchLimitFor(plan: Plan): number {
   return plan === 'vip' ? VIP_BATCH_LIMIT : FREE_BATCH_LIMIT;
 }
 
-export function automationAvailable(plan: Plan): boolean {
-  return AUTOMATION_RELEASE_ENABLED && plan === 'vip';
+export function automationAvailable(_plan: Plan): boolean {
+  return AUTOMATION_RELEASE_ENABLED;
 }
 
 export interface BatchCapCheck {

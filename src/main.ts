@@ -183,6 +183,8 @@ import {
   createAutomationPanel,
   type AutomationPreselectionBundle,
 } from './features/automation/automation-panel';
+import type { AutomationQueueItem } from './features/automation/automation-queue';
+import { VIP_MODELS, formatVipBytes, vipPlanSummary } from './domain/models/vip-models';
 import { presetStore } from './features/automation/preset-store';
 import type { PhotoPresetSettings, Preset } from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
@@ -438,6 +440,8 @@ const automationPanel = createAutomationPanel({
   getSocialSettings: () => socialPanel.getPresetSettings(),
   onApplyPreselections: (bundle) => applyAutomationBundle(bundle),
   onApplyPreset: (preset) => applyPresetFromAutomation(preset),
+  cutoutForItem: (item) => automationCutout(item),
+  getPlan: () => 'free',
   log: (message) => log(message),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
@@ -787,13 +791,19 @@ function applyStudioView(): void {
   updateReprocessButton();
 }
 
+// While an Automation batch drives the studio, the run must not yank the user
+// out of the Automation tab: the panel owns the progress line for the batch.
+let automationBatchActive = false;
+
 function studioSelectImage(): void {
   studioView = reduceStudio(studioView, { type: 'select-image' });
+  if (automationBatchActive) studioView = { ...studioView, tab: 'automation' };
   applyStudioView();
 }
 
 function studioRunStart(): void {
   studioView = reduceStudio(studioView, { type: 'run-start' });
+  if (automationBatchActive) studioView = { ...studioView, tab: 'automation' };
   applyStudioView();
 }
 
@@ -3338,10 +3348,9 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
   }
   const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
   if (librarySendAutomationBtn) {
-    // Automation is a VIP workflow; the free pack keeps the control disabled.
-    const enabled = automationAvailable('vip') && checkedCount > 0;
+    const enabled = automationAvailable('free') && checkedCount > 0;
     librarySendAutomationBtn.disabled = !enabled;
-    const label = enabled ? `Send ${checkedCount} selected to Automation` : 'Send selected to Automation (VIP)';
+    const label = enabled ? `Send ${checkedCount} selected to Automation` : 'Send selected to Automation';
     librarySendAutomationBtn.setAttribute('aria-label', label);
     librarySendAutomationBtn.title = label;
   }
@@ -5444,6 +5453,28 @@ function announceModel(): void {
   log(`Model: ${selectedModel.label} — ${sizeMb} MB download, cached after the first visit`);
 }
 
+// The VIP packs are listed but not selectable: the picker shows what each model
+// costs in download and memory so the packs can be planned before they ship.
+function renderVipModelPlan(): void {
+  const select = document.getElementById('vipModelSelect') as HTMLSelectElement | null;
+  const summary = document.getElementById('vipModelsPlan');
+  if (select) {
+    select.innerHTML = '';
+    for (const model of VIP_MODELS) {
+      select.append(
+        new Option(
+          `${model.label} — ${model.task} · ${model.precision} · ` +
+            `${formatVipBytes(model.weightsBytes)} download · ` +
+            `${formatVipBytes(model.peakRamBytes)} peak RAM`,
+          model.id,
+        ),
+      );
+    }
+    select.disabled = true;
+  }
+  if (summary) summary.textContent = `Planned: ${vipPlanSummary()}`;
+}
+
 function applyProviderUi(): void {
   // WebGPU is offered whenever the GPU path is reachable (webGpuSelectable), not
   // only when it is the better default. The CPU remains the default for an
@@ -6458,6 +6489,57 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
 }
 
 window.runSmoke = runSmoke;
+
+// ——— Automation batch: one cut-out per queued image ———
+// The runner reuses the normal single-image path (model load, mask recovery,
+// edge refinement, the user's mask settings) instead of a second inference
+// pipeline, then hands the panel a private copy of the cut-out to composite.
+let automationCutoutBusy = false;
+
+async function automationCutout(
+  item: AutomationQueueItem,
+): Promise<HTMLCanvasElement | null> {
+  if (automationCutoutBusy) return null;
+  // A Library entry that already has a cut-out is composited as-is: its pixels
+  // already carry the crop, resize, retouch and text layers, so re-running the
+  // model would throw those edits away.
+  if (item.hasCutout) {
+    try {
+      return canvasFromImage(await loadImageElement(item.previewUrl));
+    } catch {
+      return null;
+    }
+  }
+  const blob =
+    item.blob ??
+    (await fetch(item.previewUrl)
+      .then((res) => res.blob())
+      .catch(() => null));
+  if (!blob) return null;
+  const file = new File([blob], item.name || 'photo.png', {
+    type: blob.type || 'image/png',
+  });
+  automationCutoutBusy = true;
+  automationBatchActive = true;
+  try {
+    await loadImageFromFile(file, librarySavingEnabled, false);
+    if (!currentImageData) return null;
+    const done = await runSmoke();
+    if (!done || !lastResultCanvas) return null;
+    // A copy, so a later edit to the studio canvas cannot change a finished
+    // batch file.
+    const copy = document.createElement('canvas');
+    copy.width = lastResultCanvas.width;
+    copy.height = lastResultCanvas.height;
+    const ctx = copy.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(lastResultCanvas, 0, 0);
+    return copy;
+  } finally {
+    automationBatchActive = false;
+    automationCutoutBusy = false;
+  }
+}
 window.smokeModelReady = false;
 window.smokeModelId = '';
 window.smokeModelPaused = false;
@@ -6785,6 +6867,7 @@ async function boot(): Promise<void> {
 
   announceModel();
   applyProviderUi();
+  renderVipModelPlan();
   log(`Provider default: ${selectedProvider}`);
   log(`Model default: ${selectedModel.id}`);
 

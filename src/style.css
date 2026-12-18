@@ -7789,7 +7789,14 @@ body.photo-sidebar-resizing * {
   }
   .tabVipBadge {
     margin-left: 0.3rem;
+    padding: 0.12rem 0.22rem;
     vertical-align: 0.05rem;
+  }
+  .tabVipCrown {
+    display: block;
+    width: 0.72rem;
+    height: 0.72rem;
+    fill: currentColor;
   }
   .vipTag {
     padding: 0.02rem 0.28rem;

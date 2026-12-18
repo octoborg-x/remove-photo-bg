@@ -72,7 +72,7 @@
                 "name": "Is there a paid VIP plan?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with a $5 minimum per order, unlimited batch queues and bulk automation for larger catalogues."
+                  "text": "The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with orders starting at $5, unlimited batch queues and bulk automation for larger catalogues."
                 }
               },
               {
@@ -112,7 +112,7 @@
                 "name": "What image file formats and resolutions are supported?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "PNG, JPEG and WebP up to 20 MB & 4096 px longest side; exports include transparent PNG, white-background JPG and compressed WebP."
+                  "text": "PNG, JPEG and WebP up to 20 MB on mobile and 50 MB on desktop, with a 4096 px longest side; exports include transparent PNG, white-background JPG and compressed WebP."
                 }
               }
             ]
@@ -138,7 +138,7 @@
               {
                 "@type": "HowToStep",
                 "name": "Drop in a photo",
-                "text": "Choose or drag a PNG, JPEG or WebP up to 20 MB and 4096 px. The file is read locally by the page; nothing is uploaded.",
+                "text": "Choose or drag a PNG, JPEG or WebP up to 20 MB on mobile or 50 MB on desktop, 4096 px. The file is read locally by the page; nothing is uploaded.",
                 "url": "https://remove-photo-bg.vercel.app/#studio"
               },
               {
@@ -381,7 +381,7 @@
             Your photos are processed on your device.
           </p>
           <p class="mt-1 text-[11px] sm:text-xs text-slate-400">
-            Up to 20 MB &amp; 4096 px longest side · PNG, JPG &amp; WebP export
+            Up to 20 MB mobile · 50 MB desktop &amp; 4096 px · PNG, JPG &amp; WebP export
           </p>
           <div class="heroProofStrip" aria-label="Verified benchmark highlights">
             <span class="heroProofItem"><strong>59 / 64</strong><span>First-pass cut-outs</span></span>
@@ -507,7 +507,7 @@
                 </div>
                 <h4 class="text-sm font-semibold text-slate-900">Local Canvas Decode</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Reads PNG, JPG, and WebP up to 20 MB &amp; 4096 px longest side directly into ImageData, with automatic mobile memory caps.
+                  Reads PNG, JPG, and WebP up to 20 MB on mobile or 50 MB on desktop (4096 px longest side) directly into ImageData, with automatic mobile memory caps.
                 </p>
               </div>
 
@@ -606,8 +606,8 @@
 
             <div class="grid grid-cols-3 gap-3">
               <div class="border border-slate-200/80 rounded-lg p-3 bg-white">
-                <p class="font-mono text-base font-bold text-slate-900 tabular-nums">20 MB</p>
-                <p class="text-[11px] text-slate-500 mt-0.5">Max input file</p>
+                <p class="font-mono text-base font-bold text-slate-900 tabular-nums">20/50 MB</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Max input file (mobile/desktop)</p>
               </div>
               <div class="border border-slate-200/80 rounded-lg p-3 bg-white">
                 <p class="font-mono text-base font-bold text-slate-900 tabular-nums">4096 px</p>
@@ -1043,17 +1043,18 @@
                 <p class="planKicker">VIP</p>
                 <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
               </div>
-              <span class="planPrice">$5<small class="planPriceUnit"> minimum</small></span>
+              <span class="planPrice"><small class="planPriceUnit">start at</small> $5</span>
             </div>
             <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
             <ul class="planBenefits">
               <li>Everything in Free</li>
               <li>Unlimited batch queues, priced per image</li>
               <li>Bulk automation with Photo, Scene &amp; Social presets</li>
+              <li>$5 gift credit on your first pack</li>
             </ul>
             <div class="planDetail">
               <p>
-                <strong>$5 minimum per order, then priced per image.</strong> Queue the whole catalogue at once,
+                <strong>Start at $5 per order, then priced per image.</strong> Queue the whole catalogue at once,
                 processed one image at a time to protect memory. <strong>Lowest</strong> $0.02 · <strong>Performance</strong>
                 $0.05 · <strong>Ultra</strong> $0.10 per image.
               </p>
@@ -1061,9 +1062,13 @@
                 <strong>Bulk automation.</strong> Combine Photo, Scene and Social presets, then export the whole batch
                 as a ZIP.
               </p>
+              <p>
+                <strong>$5 gift.</strong> Your first VIP pack includes a $5 credit, so you can try the higher-quality
+                models before paying per image.
+              </p>
             </div>
             <p class="planFootnote planFootnote--vip">
-              Pay per image with a $5 order minimum. No subscription.
+              Pay per image with orders starting at $5. No subscription.
             </p>
             <a href="#automation" class="btn-surface planCta">Explore Automation</a>
           </article>
@@ -1119,7 +1124,7 @@
                 </span>
                 <h3 class="supportSlideTitle">Photos you can drop in</h3>
                 <p class="supportSlideBody">
-                  PNG, JPEG, and WebP images up to <strong>20 MB &amp; 4096 px longest side</strong>. Files are read as-is —
+                  PNG, JPEG, and WebP images up to <strong>20 MB on mobile or 50 MB on desktop, 4096 px longest side</strong>. Files are read as-is —
                   mislabelled or corrupt files are caught and explained cleanly.
                 </p>
               </article>
@@ -1236,7 +1241,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with a $5 minimum per order, unlimited batch queues and bulk automation for larger catalogues.
+              The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with orders starting at $5, unlimited batch queues and bulk automation for larger catalogues.
             </p>
           </details>
 
@@ -1291,7 +1296,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              Inputs support PNG, JPEG, and WebP up to 20 MB &amp; 4096 px longest side (mobile devices scale oversized
+              Inputs support PNG, JPEG, and WebP up to 20 MB on mobile or 50 MB on desktop, 4096 px longest side (mobile devices scale oversized
               photos down safely in local memory). Exports include transparent PNG, studio-white JPG, and compressed WebP.
             </p>
           </details>
@@ -1556,7 +1561,7 @@
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
                   <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Photo</button>
                   <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
-                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation<span class="tabVipBadge" title="VIP model packs">VIP</span></button>
+                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation<span class="tabVipBadge" title="VIP model packs" aria-label="VIP"><svg class="tabVipCrown" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8.5 7.4 12 12 5l4.6 7L21 8.5l-1.7 9.2a1 1 0 0 1-1 .8H5.7a1 1 0 0 1-1-.8L3 8.5Z"/><circle cx="3" cy="8.5" r="1.7"/><circle cx="12" cy="5" r="1.7"/><circle cx="21" cy="8.5" r="1.7"/></svg></span></button>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button

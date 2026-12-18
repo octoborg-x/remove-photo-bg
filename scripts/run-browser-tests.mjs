@@ -618,7 +618,7 @@ try {
       automationPresent: !!document.getElementById('tabAutomation') &&
         !!document.getElementById('panelAutomation'),
       automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
-      automationVipBadge: document.querySelector('#tabAutomation .tabVipBadge')?.textContent ?? '',
+      automationVipCrown: !!document.querySelector('#tabAutomation .tabVipBadge svg.tabVipCrown'),
       vipModels: document.querySelectorAll('#vipModelSelect option').length,
       vipModelsDisabled: document.getElementById('vipModelSelect')?.disabled === true,
       vipPlan: document.getElementById('vipModelsPlan')?.textContent ?? '',
@@ -652,13 +652,13 @@ try {
       `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} workspaceState ${tabsState.automationWorkspaceState}`,
     );
     record(
-      'the Automation tab carries a VIP badge and the engine lists the planned VIP models',
-      tabsState.automationVipBadge === 'VIP' &&
+      'the Automation tab carries a VIP crown badge and the engine lists the planned VIP models',
+      tabsState.automationVipCrown &&
         tabsState.vipModels >= 3 &&
         tabsState.vipModelsDisabled &&
         /browser-only/.test(tabsState.vipPlan) &&
         tabsState.computeModeDisabled,
-      `vipBadge "${tabsState.automationVipBadge}" models ${tabsState.vipModels} disabled ${tabsState.vipModelsDisabled}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
+      `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} disabled ${tabsState.vipModelsDisabled}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
     );
 
     // The free batch runner: queue the processed Library image, run it through

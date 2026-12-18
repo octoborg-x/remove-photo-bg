@@ -3,7 +3,7 @@
 > **Owner update (2026-12-16):** the Automation tab is presented as available
 > **and working for free users** — the runner, presets and ZIP export ship, and the
 > tab title carries a VIP marker because the premium model packs are what VIP adds.
-> The VIP card shows a **$5 minimum per order** instead of a per-image headline
+> The VIP card shows **start at $5** instead of a per-image headline
 > price. The premium scene preview is gone. The current copy in `index.html` and
 > `LANDING_PAGE_FACTS.md` is authoritative; the sections below record the original
 > brief.
@@ -161,12 +161,12 @@ Retain a concise privacy proof point below the hero if verified: “Your photos 
 **Benefits:**
 - Everything in Free
 - Event and interior scenes
-- Unlimited batches, priced per image with a **$5 minimum per order**
+- Unlimited batches, priced per image with **orders starting at $5**
 - Bulk Social formats export
 - Higher-resolution model packs (browser-only WASM), planned
 - Automation with reusable Editor Presets
 
-The card's top-right price is **$5 minimum**; the per-image tiers (Lowest $0.02,
+The card's top-right price is **start at $5**; the per-image tiers (Lowest $0.02,
 Performance $0.05, Ultra $0.10) stay in the detail copy. Do not publish a monthly
 subscription: there is no billing or entitlement restoration in this build.
 

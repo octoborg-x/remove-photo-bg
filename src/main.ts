@@ -92,7 +92,12 @@ import { automationAvailable } from './features/automation/automation-limits';
 import {
   validateFileTypeAndSize,
   validateDimensions,
-  DEFAULT_UPLOAD_LIMITS,
+  validateDecodableDimensions,
+  sniffImageDimensions,
+  uploadLimitsForDevice,
+  decodeLimitsForDevice,
+  type UploadLimits,
+  type ValidationResult,
 } from './features/background-removal/image-validation';
 import {
   recommendSourceScale,
@@ -657,8 +662,9 @@ let modelLoadInFlight = false;
 
 // Disclose the real limits in the UI (MVP §6) rather than hardcoding them in the
 // markup, so a changed limit never leaves stale copy on the page.
-limitBytesEl.textContent = `${Math.round(DEFAULT_UPLOAD_LIMITS.maxBytes / 1048576)} MB`;
-limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
+const initialUploadLimits = uploadLimitsForThisDevice();
+limitBytesEl.textContent = `${Math.round(initialUploadLimits.maxBytes / 1048576)} MB`;
+limitSideEl.textContent = String(initialUploadLimits.maxLongestSide);
 
 // ——— Studio layer + editor tabs ———
 // The studio opens as a full-page layer (its own top bar + workspace) launched
@@ -1277,12 +1283,43 @@ function readDeviceMemoryGb(): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function currentDeviceClass(): 'mobile' | 'desktop' {
+  return readDeviceMobile() ? 'mobile' : 'desktop';
+}
+
+/** The file-size cap for this device: 20 MB on phones, 50 MB on desktops. */
+function uploadLimitsForThisDevice(): UploadLimits {
+  return uploadLimitsForDevice(currentDeviceClass());
+}
+
+const DECODE_HEADER_BYTES = 256 * 1024;
+
+/**
+ * Reads the image header before decoding. A file that declares enormous
+ * dimensions is rejected here, before the browser allocates the full bitmap,
+ * so the byte cap cannot be bypassed by a small decompression bomb.
+ */
+async function preDecodeDimensionCheck(file: File): Promise<ValidationResult> {
+  try {
+    const head = new Uint8Array(await file.slice(0, DECODE_HEADER_BYTES).arrayBuffer());
+    const dims = sniffImageDimensions(head);
+    if (!dims) return { ok: true };
+    return validateDecodableDimensions(
+      dims.width,
+      dims.height,
+      decodeLimitsForDevice(currentDeviceClass()),
+    );
+  } catch {
+    return { ok: true };
+  }
+}
+
 /** The one place the page decides how large a decoded source may be. */
 function sourceScaleDecision(width: number, height: number): SourceScaleDecision {
   return recommendSourceScale({
     width,
     height,
-    deviceClass: readDeviceMobile() ? 'mobile' : 'desktop',
+    deviceClass: currentDeviceClass(),
     deviceMemoryGb: readDeviceMemoryGb(),
     hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? null : null,
     maxSourceSide: forcedMaxSourceSide,
@@ -3379,9 +3416,14 @@ async function addLibraryFiles(files: File[]): Promise<void> {
   }
   let addedCount = 0;
   for (const file of files) {
-    const typeCheck = validateFileTypeAndSize(file);
+    const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
     if (!typeCheck.ok) {
       error(typeCheck.reason, 'upload');
+      continue;
+    }
+    const decodeCheck = await preDecodeDimensionCheck(file);
+    if (!decodeCheck.ok) {
+      error(decodeCheck.reason, 'upload');
       continue;
     }
     const url = URL.createObjectURL(file);
@@ -4334,9 +4376,14 @@ async function loadImageFromFile(
 ): Promise<void> {
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
-  const typeCheck = validateFileTypeAndSize(file);
+  const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
   if (!typeCheck.ok) {
     error(typeCheck.reason, 'upload');
+    return;
+  }
+  const decodeCheck = await preDecodeDimensionCheck(file);
+  if (!decodeCheck.ok) {
+    error(decodeCheck.reason, 'upload');
     return;
   }
   const url = URL.createObjectURL(file);

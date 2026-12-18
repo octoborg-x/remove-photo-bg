@@ -15,13 +15,13 @@ figure on the page changes.
 | 64-image evaluation, all exported, no crash | 64 images / 8 categories, 64 / 64 processed with no errors | `EVALUATION.md` |
 | 59 of 64 outputs are usable cut-outs | 59 / 64 non-empty (5 empty or near-empty: `hair-fur-07`, `hair-fur-08`, `complex-bg-05`, `complex-bg-07`, `thin-structure-04`) | `artifacts/wasm-64-2026-11-26/quality.json` (2026-11-26 re-run), `EVALUATION.md` |
 | No image upload; restrictive CSP; SHA-256-pinned model | 0 third-party requests in the smoke harness; CSP in `scripts/write-headers.mjs`; SHA-256 in the manifest | `PHASE2_REPORT.md`, `PHASE3_REPORT.md`, `scripts/run-smoke.mjs` |
-| Input limits 20 MB / 4096 px; PNG·JPG·WebP output | `DEFAULT_UPLOAD_LIMITS`, `EXPORT_FORMATS` | `src/features/background-removal/image-validation.ts`, `src/features/background-removal/export-image.ts` |
+| Input limits 20 MB mobile / 50 MB desktop, 4096 px; PNG·JPG·WebP output | `DEFAULT_UPLOAD_LIMITS`, `uploadLimitsForDevice`, `EXPORT_FORMATS` | `src/features/background-removal/image-validation.ts`, `src/features/background-removal/export-image.ts` |
 | Social export presets | 15 presets across 8 platforms, exported as PNG files in one ZIP | `src/features/social/social-formats.ts`, `src/features/social/social-panel.ts` |
 | Free batch allowance | Up to 5 active images per batch | `src/features/background-removal/bulk-batch.ts` (`BULK_LIMIT`) |
 | Automation tab | Live for every plan: presets, batch queue, `Start batch` (free model, one image at a time) and ZIP export; Free caps at 5 images, VIP is uncapped | `src/features/automation/`, `docs/automation-architecture.md` |
 | Automation VIP marker | `.tabVipBadge` on `#tabAutomation`; the badge advertises the planned model packs, not access | `index.html`, `src/style.css` |
 | VIP model packs (planned) | Four browser-only WASM models listed, disabled, in the engine sidebar with estimated download and peak RAM; `#computeModeToggle` (browser-only / server-side) is disabled | `src/domain/models/vip-models.ts` |
-| VIP pricing | Per image: Lowest $0.02, Performance $0.05, Ultra $0.10, with a **$5 minimum per order** in the card's top-right corner | `index.html` |
+| VIP pricing | Per image: Lowest $0.02, Performance $0.05, Ultra $0.10, with **start at $5** in the card's top-right corner and a **$5 gift credit** benefit | `index.html` |
 | VIP unlimited batch and bulk social export | Planned entitlements; not implemented or purchasable | `LANDING_PAGE_BRIEF.md` status table; no shipping code |
 
 ## Demo images

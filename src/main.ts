@@ -1867,7 +1867,6 @@ function openCropDialog(): void {
   closeOtherActionTools('crop');
   // The crop box must map to the whole cut-out, so hide the before/after split.
   setResultCompare(false);
-  setPhotoSidebarOpen(true);
   imageEditor.openCrop({
     imageUrl: lastPreviewCanvas.toDataURL('image/png'),
     width: lastResultCanvas.width,
@@ -1881,7 +1880,6 @@ function openResizeDialog(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
   closeOtherActionTools('resize');
   setResultCompare(false);
-  setPhotoSidebarOpen(true);
   imageEditor.openResize({
     imageUrl: lastPreviewCanvas.toDataURL('image/png'),
     width: lastResultCanvas.width,
@@ -1997,7 +1995,6 @@ function openTextTool(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
   closeOtherActionTools('text');
   setResultCompare(false);
-  setPhotoSidebarOpen(true);
   textVisibleSnapshot = photoTextVisible;
   photoTextVisible = true;
   resetProductOffset();
@@ -2217,10 +2214,15 @@ function setPhotoSidebarOpen(open: boolean): void {
   updatePhotoActionDock();
 }
 
-/** True when the tool dock cannot take a column without squeezing the product. */
-function actionDockNeedsOverlay(editorSide: 'bottom' | 'right'): boolean {
-  if (!photoWorkspaceEl) return false;
-  if (window.matchMedia?.('(max-width: 639px)').matches) return true;
+/**
+ * Picks how the active tool dock shares the workspace with the Editor Tools
+ * sidebar. `side` gives it a real column, `replace` hides the sidebar and takes
+ * its bottom slot on small screens, and `overlay` covers a right-hand sidebar
+ * that cannot be replaced without a layout rewrite.
+ */
+function actionDockMode(editorSide: 'bottom' | 'right'): 'side' | 'replace' | 'overlay' {
+  if (!photoWorkspaceEl) return 'side';
+  const phone = window.matchMedia?.('(max-width: 639px)').matches ?? false;
   // Measure the width available to the image before the dock is added. Using
   // the live preview width would oscillate: opening a side dock narrows the
   // preview, which would immediately look "too narrow" and flip to overlay.
@@ -2228,14 +2230,17 @@ function actionDockNeedsOverlay(editorSide: 'bottom' | 'right'): boolean {
   if (editorSide === 'right' && photoSidebarEl?.dataset.collapsed !== 'true') {
     available -= photoSidebarEl?.getBoundingClientRect().width ?? 0;
   }
-  return available < 820;
+  if (!phone && available >= 820) return 'side';
+  // The tool can only take the editor-tools slot when they share the bottom
+  // edge; a right-hand sidebar can merely be covered.
+  return editorSide === 'bottom' ? 'replace' : 'overlay';
 }
 
 /**
  * Shows the active tool panel in its own dock beside the image. The dock is
  * perpendicular to the Editor Tools sidebar (right when that sidebar is at the
- * bottom, bottom when it is on the right) and falls back to an overlay when the
- * workspace is too narrow for both.
+ * bottom, bottom when it is on the right), replaces that sidebar on small
+ * screens, and falls back to an overlay for a right-hand sidebar.
  */
 function updatePhotoActionDock(): void {
   if (!photoActionDockEl || !photoWorkspaceEl) return;
@@ -2260,7 +2265,7 @@ function updatePhotoActionDock(): void {
     if (sidebar.width > 0 && sidebar.top < preview.bottom - 8) editorSide = 'right';
   }
   photoWorkspaceEl.dataset.editorSide = editorSide;
-  photoWorkspaceEl.dataset.actionDockMode = actionDockNeedsOverlay(editorSide) ? 'overlay' : 'side';
+  photoWorkspaceEl.dataset.actionDockMode = actionDockMode(editorSide);
 }
 
 if (typeof ResizeObserver === 'function' && photoWorkspaceEl) {
@@ -6271,18 +6276,26 @@ inputProcessBtn?.addEventListener('click', (event) => {
 inputProcessBtn?.addEventListener('keydown', (event) => event.stopPropagation());
 
 // A horizontal slider should only take a horizontal gesture. Native range
-// inputs jump to the touch point on pointerdown, so a vertical page scroll or
-// drag over a slider would otherwise change its value. Track the gesture axis
-// and restore the start value for vertical gestures.
+// inputs jump to the touch point on pointerdown, so a touch or pen must not
+// change the value until the drag is clearly horizontal; a vertical page scroll
+// or a tap would otherwise move the thumb and snap it back. Track the gesture
+// axis and keep the start value for every non-horizontal gesture.
 type RangeGesture = {
   input: HTMLInputElement;
   startValue: string;
   startX: number;
   startY: number;
   pointerId: number;
+  pointerType: string;
   axis: 'none' | 'x' | 'y';
 };
 let rangeGesture: RangeGesture | null = null;
+
+/** Puts the thumb back without firing another input event, so the native event
+ *  that triggered the revert still reaches the app with the original value. */
+function resetRangeValue(gesture: RangeGesture): void {
+  if (gesture.input.value !== gesture.startValue) gesture.input.value = gesture.startValue;
+}
 
 function restoreRangeValue(input: HTMLInputElement, value: string): void {
   if (input.value === value) return;
@@ -6303,8 +6316,23 @@ document.addEventListener(
       startX: event.clientX,
       startY: event.clientY,
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       axis: 'none',
     };
+  },
+  true,
+);
+
+// Undo the pointerdown jump (and any move before the gesture is horizontal).
+// Mouse clicks may still jump to the clicked point, as desktop users expect.
+document.addEventListener(
+  'input',
+  (event) => {
+    const gesture = rangeGesture;
+    if (!gesture || event.target !== gesture.input) return;
+    if (gesture.axis === 'x') return;
+    if (gesture.axis === 'none' && gesture.pointerType === 'mouse') return;
+    resetRangeValue(gesture);
   },
   true,
 );
@@ -6319,7 +6347,7 @@ document.addEventListener(
     if (gesture.axis === 'none' && Math.max(dx, dy) >= 4) {
       gesture.axis = dx >= dy ? 'x' : 'y';
     }
-    if (gesture.axis === 'y') restoreRangeValue(gesture.input, gesture.startValue);
+    if (gesture.axis === 'y') resetRangeValue(gesture);
   },
   true,
 );
@@ -6327,9 +6355,10 @@ document.addEventListener(
 function endRangeGesture(event: PointerEvent, cancelled: boolean): void {
   const gesture = rangeGesture;
   if (!gesture || gesture.pointerId !== event.pointerId) return;
-  if (gesture.axis === 'y' || (cancelled && gesture.axis === 'none')) {
-    restoreRangeValue(gesture.input, gesture.startValue);
-  }
+  const nonHorizontal =
+    gesture.axis === 'y' ||
+    (gesture.axis === 'none' && (cancelled || gesture.pointerType !== 'mouse'));
+  if (nonHorizontal) restoreRangeValue(gesture.input, gesture.startValue);
   rangeGesture = null;
 }
 

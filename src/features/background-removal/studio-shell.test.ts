@@ -555,6 +555,11 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(/type RangeGesture =/);
     expect(MAIN).toMatch(/restoreRangeValue/);
     expect(MAIN).toMatch(/gesture\.axis === 'y'/);
+    // A touch or pen must not jump the thumb to the contact point: the input
+    // value is reset until the gesture is confirmed horizontal.
+    expect(MAIN).toMatch(/document\.addEventListener\(\s*'input'/);
+    expect(MAIN).toMatch(/resetRangeValue/);
+    expect(MAIN).toMatch(/gesture\.pointerType === 'mouse'/);
   });
 
   it('offers a direct edit pencil button on Library cards to open in Photo', () => {

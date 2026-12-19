@@ -6006,6 +6006,26 @@ button {
   width: min(22rem, 78%);
   height: auto;
 }
+/* Replace fallback: on small screens the active tool takes the editor-tools
+   slot instead of floating over it, so the tools can never scroll across the
+   crop/resize stage. The sidebar is only visually hidden, so closing the tool
+   restores it to the open/collapsed state it had before. */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='replace'] {
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-action-height, 42%), 60%);
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='replace'] .photoSidebar {
+  display: none;
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='replace'] .photoActionDock {
+  position: static;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  box-shadow: none;
+}
 .photoPreviewCol {
   min-width: 0;
   min-height: 0;
@@ -6730,6 +6750,13 @@ body.photo-sidebar-resizing * {
   }
   .photoSidebar[data-collapsed='true'] {
     display: none;
+  }
+  /* The active tool takes the sidebar's bottom slot, not an overlay. */
+  .photoWorkspace[data-action-dock='open'][data-action-dock-mode='replace'] .photoActionDock {
+    flex: 0 0 auto;
+    height: min(var(--photo-action-height, 40%), calc(100% - 11rem));
+    border-radius: 0.9rem 0.9rem 0 0;
+    border-bottom: 0;
   }
 }
 

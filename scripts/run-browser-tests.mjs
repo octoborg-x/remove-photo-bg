@@ -2359,11 +2359,54 @@ try {
       mobileFit.fits && mobileFit.handleInside && mobileFit.border && mobileFit.checker,
       `stage ${mobileFit.stageHeight}px image ${mobileFit.imageHeight}px border ${mobileFit.border} checker ${mobileFit.checker} handle ${mobileFit.handleInside}`,
     );
+
+    // On a phone the tool must replace the editor tools, not float over them:
+    // the sidebar is hidden and the dock takes the bottom slot with no overlap.
+    const mobileReplace = await page.evaluate(() => {
+      const ws = document.getElementById('photoWorkspace');
+      const sidebar = document.getElementById('photoSidebar');
+      const dock = document.getElementById('photoActionDock');
+      const preview = document.querySelector('.photoPreviewCol');
+      const wr = ws.getBoundingClientRect();
+      const dr = dock.getBoundingClientRect();
+      const pr = preview.getBoundingClientRect();
+      return {
+        mode: ws.dataset.actionDockMode,
+        sidebarDisplay: getComputedStyle(sidebar).display,
+        dockPosition: getComputedStyle(dock).position,
+        dockAtBottom: Math.abs(dr.bottom - wr.bottom) <= 1,
+        noOverlap: pr.bottom <= dr.top + 1,
+        dockVisible: dock.hidden === false,
+      };
+    });
+    record(
+      'on a phone the crop/resize tool replaces the editor tools instead of overlaying them',
+      mobileReplace.mode === 'replace' &&
+        mobileReplace.sidebarDisplay === 'none' &&
+        mobileReplace.dockPosition === 'static' &&
+        mobileReplace.dockAtBottom &&
+        mobileReplace.noOverlap &&
+        mobileReplace.dockVisible,
+      `mode ${mobileReplace.mode} sidebar ${mobileReplace.sidebarDisplay} dock ${mobileReplace.dockPosition} bottom ${mobileReplace.dockAtBottom} noOverlap ${mobileReplace.noOverlap}`,
+    );
+
     await page.setViewport({ width: 1280, height: 900 });
     await page.click('#imageEditCancel');
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
       timeout: 10000,
     });
+    const restoredSidebar = await page.evaluate(() => ({
+      mode: document.getElementById('photoWorkspace')?.dataset.actionDockMode,
+      sidebarDisplay: getComputedStyle(document.getElementById('photoSidebar')).display,
+      dockHidden: document.getElementById('photoActionDock')?.hidden,
+    }));
+    record(
+      'closing the tool restores the editor tools',
+      restoredSidebar.mode === undefined &&
+        restoredSidebar.sidebarDisplay !== 'none' &&
+        restoredSidebar.dockHidden === true,
+      `mode ${restoredSidebar.mode} sidebar ${restoredSidebar.sidebarDisplay} dockHidden ${restoredSidebar.dockHidden}`,
+    );
 
     // ——— Text overlay on the Photo result ———
     const textEntry = await page.evaluate(() => ({

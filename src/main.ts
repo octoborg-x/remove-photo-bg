@@ -490,6 +490,12 @@ const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLEl
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
 const photoTextPanelEl = document.getElementById('photoTextPanel') as HTMLElement | null;
 const photoActionDockEl = document.getElementById('photoActionDock') as HTMLElement | null;
+const photoSidebarTitleEl = photoSidebarEl?.querySelector<HTMLElement>('.photoSidebarTitle') ?? null;
+const photoSidebarTitleText = photoSidebarTitleEl?.textContent?.trim() || 'Editor Tools';
+// The dock normally sits after the sidebar; keep its home so small-screen
+// tools can move into the sidebar container and return afterwards.
+const photoActionDockHome = photoActionDockEl?.parentElement ?? null;
+const photoActionDockNext = photoActionDockEl?.nextSibling ?? null;
 const photoPreviewColEl = document.querySelector<HTMLElement>('.photoPreviewCol');
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
@@ -2239,8 +2245,9 @@ function actionDockMode(editorSide: 'bottom' | 'right'): 'side' | 'replace' | 'o
 /**
  * Shows the active tool panel in its own dock beside the image. The dock is
  * perpendicular to the Editor Tools sidebar (right when that sidebar is at the
- * bottom, bottom when it is on the right), replaces that sidebar on small
- * screens, and falls back to an overlay for a right-hand sidebar.
+ * bottom, bottom when it is on the right). On small screens the tool moves into
+ * the Editor Tools container, which keeps its title, retitles it to the active
+ * tool and hides the editor body. A right-hand sidebar falls back to an overlay.
  */
 function updatePhotoActionDock(): void {
   if (!photoActionDockEl || !photoWorkspaceEl) return;
@@ -2251,6 +2258,7 @@ function updatePhotoActionDock(): void {
   photoWorkspaceEl.dataset.actionDock = open ? 'open' : 'closed';
   if (!open) {
     delete photoWorkspaceEl.dataset.actionDockMode;
+    placePhotoActionDock(null);
     return;
   }
   let editorSide: 'bottom' | 'right' = 'bottom';
@@ -2264,8 +2272,69 @@ function updatePhotoActionDock(): void {
     const sidebar = photoSidebarEl.getBoundingClientRect();
     if (sidebar.width > 0 && sidebar.top < preview.bottom - 8) editorSide = 'right';
   }
+  const mode = actionDockMode(editorSide);
   photoWorkspaceEl.dataset.editorSide = editorSide;
-  photoWorkspaceEl.dataset.actionDockMode = actionDockMode(editorSide);
+  photoWorkspaceEl.dataset.actionDockMode = mode;
+  placePhotoActionDock(mode);
+}
+
+/** Name of the tool currently open in the dock, or null when none is. */
+function activePhotoToolName(): string | null {
+  if (imageEditor.isOpen()) return imageEditor.activeMode() === 'resize' ? 'Resize' : 'Crop';
+  if (textTool?.isOpen()) return 'Text';
+  return null;
+}
+
+/** Keeps the dock in the Editor Tools container in `replace` mode and returns it
+ *  to its own slot otherwise, restoring the sidebar title and body. A collapsed
+ *  sidebar is shown for the tool and collapsed again on close. */
+let photoSidebarCollapsedBeforeTool = false;
+
+function placePhotoActionDock(mode: 'side' | 'replace' | 'overlay' | null): void {
+  if (!photoActionDockEl || !photoSidebarEl || !photoSidebarTitleEl) return;
+  const inSidebar = photoActionDockEl.parentElement === photoSidebarEl;
+  if (mode === 'replace') {
+    if (photoSidebarEl.dataset.collapsed === 'true') {
+      photoSidebarCollapsedBeforeTool = true;
+      photoSidebarEl.dataset.collapsed = 'false';
+      if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = 'true';
+      photoSidebarToggleBtn?.setAttribute('aria-pressed', 'true');
+    }
+    if (!inSidebar) photoSidebarEl.appendChild(photoActionDockEl);
+    photoSidebarEl.dataset.toolMode = 'replace';
+    const name = activePhotoToolName();
+    if (name) photoSidebarTitleEl.textContent = name;
+    return;
+  }
+  if (photoSidebarCollapsedBeforeTool) {
+    photoSidebarCollapsedBeforeTool = false;
+    photoSidebarEl.dataset.collapsed = 'true';
+    if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = 'false';
+    photoSidebarToggleBtn?.setAttribute('aria-pressed', 'false');
+  }
+  delete photoSidebarEl.dataset.toolMode;
+  photoSidebarTitleEl.textContent = photoSidebarTitleText;
+  if (inSidebar && photoActionDockHome) {
+    if (photoActionDockNext?.parentElement === photoActionDockHome) {
+      photoActionDockHome.insertBefore(photoActionDockEl, photoActionDockNext);
+    } else {
+      photoActionDockHome.appendChild(photoActionDockEl);
+    }
+  }
+}
+
+/** Closes the open crop/resize/text tool, so the sidebar header can act as the
+ *  tool's close button while it hosts the tool. */
+function closeActivePhotoTool(): boolean {
+  if (imageEditor.isOpen()) {
+    imageEditor.close();
+    return true;
+  }
+  if (textTool?.isOpen()) {
+    textTool.close();
+    return true;
+  }
+  return false;
 }
 
 if (typeof ResizeObserver === 'function' && photoWorkspaceEl) {
@@ -2273,10 +2342,14 @@ if (typeof ResizeObserver === 'function' && photoWorkspaceEl) {
 }
 window.addEventListener('resize', updatePhotoActionDock);
 
-photoSidebarToggleBtn?.addEventListener('click', () =>
-  setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true'),
-);
-photoSidebarCloseBtn?.addEventListener('click', () => setPhotoSidebarOpen(false));
+photoSidebarToggleBtn?.addEventListener('click', () => {
+  if (photoSidebarEl?.dataset.toolMode === 'replace' && closeActivePhotoTool()) return;
+  setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true');
+});
+photoSidebarCloseBtn?.addEventListener('click', () => {
+  if (photoSidebarEl?.dataset.toolMode === 'replace' && closeActivePhotoTool()) return;
+  setPhotoSidebarOpen(false);
+});
 setPhotoSidebarOpen(true);
 
 /** Repaints the left and bottom rulers in product pixels. `width`/`height`

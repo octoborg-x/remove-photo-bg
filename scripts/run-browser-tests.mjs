@@ -2360,34 +2360,45 @@ try {
       `stage ${mobileFit.stageHeight}px image ${mobileFit.imageHeight}px border ${mobileFit.border} checker ${mobileFit.checker} handle ${mobileFit.handleInside}`,
     );
 
-    // On a phone the tool must replace the editor tools, not float over them:
-    // the sidebar is hidden and the dock takes the bottom slot with no overlap.
+    // On a phone the tool must use the Editor Tools container: same box, the
+    // head retitled to the tool, the editor body hidden and no overlap.
     const mobileReplace = await page.evaluate(() => {
       const ws = document.getElementById('photoWorkspace');
       const sidebar = document.getElementById('photoSidebar');
       const dock = document.getElementById('photoActionDock');
       const preview = document.querySelector('.photoPreviewCol');
-      const wr = ws.getBoundingClientRect();
+      const body = document.querySelector('#photoSidebar .photoSidebarBody');
+      const sr = sidebar.getBoundingClientRect();
       const dr = dock.getBoundingClientRect();
       const pr = preview.getBoundingClientRect();
       return {
         mode: ws.dataset.actionDockMode,
+        toolMode: sidebar.dataset.toolMode,
+        title: sidebar.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
         sidebarDisplay: getComputedStyle(sidebar).display,
-        dockPosition: getComputedStyle(dock).position,
-        dockAtBottom: Math.abs(dr.bottom - wr.bottom) <= 1,
-        noOverlap: pr.bottom <= dr.top + 1,
+        bodyDisplay: getComputedStyle(body).display,
+        dockInSidebar: dock.parentElement === sidebar,
+        dockInside:
+          dr.top >= sr.top - 1 &&
+          dr.bottom <= sr.bottom + 1 &&
+          dr.left >= sr.left - 1 &&
+          dr.right <= sr.right + 1,
+        noOverlap: pr.bottom <= sr.top + 1,
         dockVisible: dock.hidden === false,
       };
     });
     record(
-      'on a phone the crop/resize tool replaces the editor tools instead of overlaying them',
+      'on a phone the crop/resize tool fills the editor tools container instead of overlaying it',
       mobileReplace.mode === 'replace' &&
-        mobileReplace.sidebarDisplay === 'none' &&
-        mobileReplace.dockPosition === 'static' &&
-        mobileReplace.dockAtBottom &&
+        mobileReplace.toolMode === 'replace' &&
+        mobileReplace.title === 'Resize' &&
+        mobileReplace.sidebarDisplay !== 'none' &&
+        mobileReplace.bodyDisplay === 'none' &&
+        mobileReplace.dockInSidebar &&
+        mobileReplace.dockInside &&
         mobileReplace.noOverlap &&
         mobileReplace.dockVisible,
-      `mode ${mobileReplace.mode} sidebar ${mobileReplace.sidebarDisplay} dock ${mobileReplace.dockPosition} bottom ${mobileReplace.dockAtBottom} noOverlap ${mobileReplace.noOverlap}`,
+      `mode ${mobileReplace.mode} tool ${mobileReplace.toolMode} title ${mobileReplace.title} sidebar ${mobileReplace.sidebarDisplay} body ${mobileReplace.bodyDisplay} inSidebar ${mobileReplace.dockInSidebar} inside ${mobileReplace.dockInside} noOverlap ${mobileReplace.noOverlap}`,
     );
 
     await page.setViewport({ width: 1280, height: 900 });
@@ -2395,17 +2406,29 @@ try {
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
       timeout: 10000,
     });
-    const restoredSidebar = await page.evaluate(() => ({
-      mode: document.getElementById('photoWorkspace')?.dataset.actionDockMode,
-      sidebarDisplay: getComputedStyle(document.getElementById('photoSidebar')).display,
-      dockHidden: document.getElementById('photoActionDock')?.hidden,
-    }));
+    const restoredSidebar = await page.evaluate(() => {
+      const sidebar = document.getElementById('photoSidebar');
+      const dock = document.getElementById('photoActionDock');
+      return {
+        mode: document.getElementById('photoWorkspace')?.dataset.actionDockMode,
+        toolMode: sidebar?.dataset.toolMode,
+        title: sidebar?.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
+        sidebarDisplay: getComputedStyle(sidebar).display,
+        bodyDisplay: getComputedStyle(document.querySelector('#photoSidebar .photoSidebarBody')).display,
+        dockInSidebar: dock?.parentElement === sidebar,
+        dockHidden: dock?.hidden,
+      };
+    });
     record(
-      'closing the tool restores the editor tools',
+      'closing the tool restores the editor tools container',
       restoredSidebar.mode === undefined &&
+        restoredSidebar.toolMode === undefined &&
+        restoredSidebar.title === 'Editor Tools' &&
         restoredSidebar.sidebarDisplay !== 'none' &&
+        restoredSidebar.bodyDisplay !== 'none' &&
+        restoredSidebar.dockInSidebar === false &&
         restoredSidebar.dockHidden === true,
-      `mode ${restoredSidebar.mode} sidebar ${restoredSidebar.sidebarDisplay} dockHidden ${restoredSidebar.dockHidden}`,
+      `mode ${restoredSidebar.mode} tool ${restoredSidebar.toolMode} title ${restoredSidebar.title} sidebar ${restoredSidebar.sidebarDisplay} body ${restoredSidebar.bodyDisplay} inSidebar ${restoredSidebar.dockInSidebar} dockHidden ${restoredSidebar.dockHidden}`,
     );
 
     // ——— Text overlay on the Photo result ———

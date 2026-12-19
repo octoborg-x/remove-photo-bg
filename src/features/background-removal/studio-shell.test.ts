@@ -562,6 +562,16 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(/gesture\.pointerType === 'mouse'/);
   });
 
+  it('moves the active tool into the editor tools container on small screens', () => {
+    expect(MAIN).toMatch(/photoSidebarEl\.dataset\.toolMode = 'replace'/);
+    expect(MAIN).toMatch(/photoSidebarEl\.appendChild\(photoActionDockEl\)/);
+    expect(MAIN).toMatch(/photoSidebarTitleEl\.textContent = name/);
+    expect(MAIN).toMatch(/photoSidebarTitleEl\.textContent = photoSidebarTitleText/);
+    expect(CSS).toMatch(
+      /\.photoSidebar\[data-tool-mode='replace'\] \.photoSidebarBody\s*\{[^}]*display:\s*none/s,
+    );
+  });
+
   it('offers a direct edit pencil button on Library cards to open in Photo', () => {
     expect(MAIN).toMatch(/editBtn\.className = 'cardEditBtn'/);
     expect(MAIN).toMatch(/void openLibraryEntryIn\(entry\.id\)/);

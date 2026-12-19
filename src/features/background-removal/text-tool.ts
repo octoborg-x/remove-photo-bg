@@ -149,22 +149,24 @@ function panelTemplate(): string {
         </label>
       </div>
 
-      <label class="textToolSlider" for="textToolSpacing">
-        <span>Spacing <b id="textToolSpacingValue">0%</b></span>
-        <input id="textToolSpacing" type="range" min="-10" max="50" step="1" />
-      </label>
-      <label class="textToolSlider" for="textToolLineHeight">
-        <span>Line height <b id="textToolLineHeightValue">115%</b></span>
-        <input id="textToolLineHeight" type="range" min="80" max="300" step="5" />
-      </label>
-      <label class="textToolSlider" for="textToolRotation">
-        <span>Rotation <b id="textToolRotationValue">0°</b></span>
-        <input id="textToolRotation" type="range" min="-180" max="180" step="1" />
-      </label>
-      <label class="textToolSlider" for="textToolOpacity">
-        <span>Opacity <b id="textToolOpacityValue">100%</b></span>
-        <input id="textToolOpacity" type="range" min="5" max="100" step="1" />
-      </label>
+      <div class="textToolSliders">
+        <label class="textToolSlider" for="textToolSpacing">
+          <span>Spacing <b id="textToolSpacingValue">0%</b></span>
+          <input id="textToolSpacing" type="range" min="-10" max="50" step="1" />
+        </label>
+        <label class="textToolSlider" for="textToolLineHeight">
+          <span>Line height <b id="textToolLineHeightValue">115%</b></span>
+          <input id="textToolLineHeight" type="range" min="80" max="300" step="5" />
+        </label>
+        <label class="textToolSlider" for="textToolRotation">
+          <span>Rotation <b id="textToolRotationValue">0°</b></span>
+          <input id="textToolRotation" type="range" min="-180" max="180" step="1" />
+        </label>
+        <label class="textToolSlider" for="textToolOpacity">
+          <span>Opacity <b id="textToolOpacityValue">100%</b></span>
+          <input id="textToolOpacity" type="range" min="5" max="100" step="1" />
+        </label>
+      </div>
 
       <div class="textToolRow">
         <label class="textToolCheck" for="textToolShadow">

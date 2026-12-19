@@ -3415,41 +3415,37 @@
     }
   }
 
-  /* Phones: keep the bar to one compact row that is narrower than the stage.
-     The buttons scroll horizontally instead of wrapping, so the bar never
-     covers a third of the photo. The grip and the hint stay in place. */
+  /* Phones: wrap the buttons so every control (including the trailing redo)
+     stays visible without a horizontal scrollbar. The bar stays narrower than
+     the stage and grows to a second row when needed. */
   @media (max-width: 639px) {
     .retouchPanel {
-      max-width: min(calc(100vw - 3rem), 19rem);
-      gap: 0.3rem;
-      padding: 0.22rem 0.35rem 0.22rem 0.22rem;
+      max-width: min(calc(100vw - 3rem), 22rem);
+      gap: 0.25rem;
+      padding: 0.2rem 0.3rem 0.2rem 0.2rem;
+      border-radius: 0.9rem;
     }
     .retouchGrip {
-      width: 1.35rem;
-      height: 2rem;
+      width: 1.25rem;
+      height: 1.9rem;
     }
     .retouchIconBtn {
-      width: 2rem;
-      height: 2rem;
+      width: 1.9rem;
+      height: 1.9rem;
     }
     .retouchIconBtn svg {
-      width: 1rem;
-      height: 1rem;
+      width: 0.95rem;
+      height: 0.95rem;
     }
     .retouchDivider {
-      height: 1.1rem;
-      margin: 0 0.1rem;
+      height: 1rem;
+      margin: 0 0.05rem;
     }
     .retouchToolbar {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scrollbar-width: none;
-      touch-action: pan-x;
-      -webkit-overflow-scrolling: touch;
-    }
-    .retouchToolbar::-webkit-scrollbar {
-      display: none;
+      flex-wrap: wrap;
+      min-width: 0;
+      overflow: visible;
+      touch-action: auto;
     }
   }
 
@@ -6012,6 +6008,10 @@ button {
 .photoSidebar[data-tool-mode='replace'] .photoSidebarBody {
   display: none;
 }
+/* The sidebar head already shows the tool name and its close button. */
+.photoSidebar[data-tool-mode='replace'] .photoToolHead {
+  display: none;
+}
 .photoSidebar[data-tool-mode='replace'] .photoActionDock {
   flex: 1 1 auto;
   min-height: 0;
@@ -6748,6 +6748,19 @@ body.photo-sidebar-resizing * {
   }
   .photoSidebar[data-collapsed='true'] {
     display: none;
+  }
+  .photoSidebar[data-tool-mode='replace'] .photoToolPanel {
+    padding: 0.45rem;
+    gap: 0.4rem;
+  }
+  #photoTextPanel .photoToolBody {
+    gap: 0.4rem;
+  }
+  #photoTextPanel .imageEditHint {
+    display: none;
+  }
+  #photoTextPanel .textToolField textarea {
+    min-height: 2rem;
   }
 }
 
@@ -8702,6 +8715,11 @@ body.photo-sidebar-resizing * {
   outline: 2px solid var(--color-blue-600);
   outline-offset: 1px;
 }
+.textToolSliders {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
 .textToolSlider {
   display: flex;
   flex-direction: column;
@@ -8764,6 +8782,12 @@ body.photo-sidebar-resizing * {
 
 /* ——— Mobile: tighten the vertical rhythm of the Scene and Export panels ——— */
 @media (max-width: 639px) {
+  .textToolSliders {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.6rem;
+    row-gap: 0.3rem;
+  }
   .photoSidebar .studioToolAccBody {
     padding: 0.5rem;
     gap: 0.5rem;

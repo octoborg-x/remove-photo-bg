@@ -1180,8 +1180,8 @@ try {
       `${resetTo.x},${resetTo.y} (was ${retouchFloat.start.x},${retouchFloat.start.y})`,
     );
 
-    // Phone width: one compact, horizontally scrollable row, narrower than the
-    // stage, with the commit actions pinned outside the scroll area.
+    // Phone width: the toolbar wraps so every button (including the trailing
+    // redo) and Save stay visible without a horizontal scrollbar.
     await page.setViewport({ width: 390, height: 844 });
     await new Promise((r) => setTimeout(r, 300));
     const mobileBar = await page.evaluate(() => {
@@ -1190,24 +1190,33 @@ try {
       const editor = document.querySelector('.studioTabBody').getBoundingClientRect();
       const toolbar = bar.querySelector('.retouchToolbar');
       const save = document.getElementById('retouchSave').getBoundingClientRect();
+      const redo = document.getElementById('retouchRedo').getBoundingClientRect();
+      const inside = (b) =>
+        b.width > 0 &&
+        b.left >= r.left - 1 &&
+        b.right <= r.right + 1 &&
+        b.top >= r.top - 1 &&
+        b.bottom <= r.bottom + 1;
       return {
         height: Math.round(r.height),
         narrower: r.width < editor.width - 1,
         fits: r.left >= 0 && r.right <= window.innerWidth + 1,
-        scrollable: toolbar.scrollWidth > toolbar.clientWidth + 1,
-        nowrap: getComputedStyle(toolbar).flexWrap === 'nowrap',
-        saveVisible: save.width > 0 && save.left >= r.left - 1 && save.right <= r.right + 1,
+        wrapped: getComputedStyle(toolbar).flexWrap === 'wrap',
+        noScroll: toolbar.scrollWidth <= toolbar.clientWidth + 1,
+        redoVisible: inside(redo),
+        saveVisible: inside(save),
       };
     });
     record(
-      'on a phone the toolbar is one compact, scrollable row that keeps Save visible',
-      mobileBar.height < 60 &&
+      'on a phone the toolbar wraps so every button stays visible without horizontal scroll',
+      mobileBar.height < 100 &&
         mobileBar.narrower &&
         mobileBar.fits &&
-        mobileBar.scrollable &&
-        mobileBar.nowrap &&
+        mobileBar.wrapped &&
+        mobileBar.noScroll &&
+        mobileBar.redoVisible &&
         mobileBar.saveVisible,
-      `h ${mobileBar.height} narrower ${mobileBar.narrower} scrollable ${mobileBar.scrollable} save ${mobileBar.saveVisible}`,
+      `h ${mobileBar.height} narrower ${mobileBar.narrower} wrapped ${mobileBar.wrapped} noScroll ${mobileBar.noScroll} redo ${mobileBar.redoVisible} save ${mobileBar.saveVisible}`,
     );
     await page.setViewport({ width: 800, height: 600 });
     await new Promise((r) => setTimeout(r, 300));
@@ -2377,6 +2386,7 @@ try {
         title: sidebar.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
         sidebarDisplay: getComputedStyle(sidebar).display,
         bodyDisplay: getComputedStyle(body).display,
+        innerHeadDisplay: getComputedStyle(sidebar.querySelector('.photoToolHead')).display,
         dockInSidebar: dock.parentElement === sidebar,
         dockInside:
           dr.top >= sr.top - 1 &&
@@ -2394,6 +2404,7 @@ try {
         mobileReplace.title === 'Resize' &&
         mobileReplace.sidebarDisplay !== 'none' &&
         mobileReplace.bodyDisplay === 'none' &&
+        mobileReplace.innerHeadDisplay === 'none' &&
         mobileReplace.dockInSidebar &&
         mobileReplace.dockInside &&
         mobileReplace.noOverlap &&
@@ -2430,6 +2441,55 @@ try {
         restoredSidebar.dockHidden === true,
       `mode ${restoredSidebar.mode} tool ${restoredSidebar.toolMode} title ${restoredSidebar.title} sidebar ${restoredSidebar.sidebarDisplay} body ${restoredSidebar.bodyDisplay} inSidebar ${restoredSidebar.dockInSidebar} dockHidden ${restoredSidebar.dockHidden}`,
     );
+
+    // Phone text tool: same hosted container, one close button, compact fields.
+    await page.setViewport({ width: 390, height: 844 });
+    await new Promise((r) => setTimeout(r, 300));
+    await page.evaluate(() => document.getElementById('textButton')?.click());
+    await page.waitForFunction(
+      () =>
+        document.getElementById('photoTextPanel')?.hidden === false &&
+        document.getElementById('textToolLayer')?.hidden === false,
+      { timeout: 10000 },
+    );
+    const textCompact = await page.evaluate(() => {
+      const ws = document.getElementById('photoWorkspace');
+      const sidebar = document.getElementById('photoSidebar');
+      const panel = document.getElementById('photoTextPanel');
+      const sliders = panel.querySelector('.textToolSliders');
+      const sr = sidebar.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      return {
+        mode: ws.dataset.actionDockMode,
+        title: sidebar.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
+        headDisplay: getComputedStyle(panel.querySelector('.photoToolHead')).display,
+        slidersDisplay: getComputedStyle(sliders).display,
+        sliderColumns: getComputedStyle(sliders).gridTemplateColumns.split(' ').filter(Boolean).length,
+        hintDisplay: getComputedStyle(panel.querySelector('.imageEditHint')).display,
+        panelInside: pr.top >= sr.top - 1 && pr.bottom <= sr.bottom + 1,
+        sidebarHeight: Math.round(sr.height),
+        viewportHeight: window.innerHeight,
+      };
+    });
+    record(
+      'on a phone the text tool uses the compact hosted layout',
+      textCompact.mode === 'replace' &&
+        textCompact.title === 'Text' &&
+        textCompact.headDisplay === 'none' &&
+        textCompact.slidersDisplay === 'grid' &&
+        textCompact.sliderColumns === 2 &&
+        textCompact.hintDisplay === 'none' &&
+        textCompact.panelInside &&
+        textCompact.sidebarHeight < textCompact.viewportHeight * 0.6,
+      `mode ${textCompact.mode} title ${textCompact.title} head ${textCompact.headDisplay} sliders ${textCompact.slidersDisplay}/${textCompact.sliderColumns} hint ${textCompact.hintDisplay} inside ${textCompact.panelInside} h ${textCompact.sidebarHeight}/${textCompact.viewportHeight}`,
+    );
+    await page.evaluate(() => document.getElementById('photoSidebarClose')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+    await page.setViewport({ width: 1280, height: 900 });
+    await new Promise((r) => setTimeout(r, 300));
 
     // ——— Text overlay on the Photo result ———
     const textEntry = await page.evaluate(() => ({

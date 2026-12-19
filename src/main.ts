@@ -662,19 +662,13 @@ function isRmBgProcessing(): boolean {
 }
 
 function updateLibraryAddControls(): void {
-  const rmBusy = isRmBgProcessing();
-  const label = rmBusy
-    ? 'Background removal in progress — wait before adding images'
-    : 'Add images';
-  if (libraryAddImagesBtn) {
-    libraryAddImagesBtn.disabled = rmBusy;
-    libraryAddImagesBtn.setAttribute('aria-label', label);
-    libraryAddImagesBtn.title = label;
-  }
-  if (libraryEmptyPickBtn) {
-    libraryEmptyPickBtn.disabled = rmBusy;
-    libraryEmptyPickBtn.setAttribute('aria-label', label);
-    libraryEmptyPickBtn.title = label;
+  // Adding images only appends to the Library, so it stays available while a
+  // background-removal run is in progress.
+  for (const btn of [libraryAddImagesBtn, libraryEmptyPickBtn]) {
+    if (!btn) continue;
+    btn.disabled = false;
+    btn.setAttribute('aria-label', 'Add images');
+    btn.title = 'Add images';
   }
 }
 
@@ -3593,10 +3587,6 @@ async function openLibraryEntryIn(id: number): Promise<void> {
 }
 
 async function addLibraryFiles(files: File[]): Promise<void> {
-  if (isRmBgProcessing()) {
-    showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
-    return;
-  }
   let addedCount = 0;
   for (const file of files) {
     const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
@@ -3660,10 +3650,6 @@ async function addLibraryFiles(files: File[]): Promise<void> {
 }
 
 function pickLibraryFiles(): void {
-  if (isRmBgProcessing()) {
-    showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
-    return;
-  }
   if (libraryFileInput) {
     libraryFileInput.value = '';
     libraryFileInput.click();

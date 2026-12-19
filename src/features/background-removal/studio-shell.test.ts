@@ -15,6 +15,10 @@ const IMAGE_EDIT_DIALOG = readFileSync(
   resolve(ROOT, 'src/features/background-removal/image-editor-dialog.ts'),
   'utf8',
 );
+const TEXT_TOOL = readFileSync(
+  resolve(ROOT, 'src/features/background-removal/text-tool.ts'),
+  'utf8',
+);
 
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS (Photo, Library, Automation)', () => {
@@ -570,6 +574,23 @@ describe('result toolbar, compare, and quality report', () => {
     expect(CSS).toMatch(
       /\.photoSidebar\[data-tool-mode='replace'\] \.photoSidebarBody\s*\{[^}]*display:\s*none/s,
     );
+  });
+
+  it('keeps only the outer close button and compacts the text tool on phones', () => {
+    expect(CSS).toMatch(
+      /\.photoSidebar\[data-tool-mode='replace'\] \.photoToolHead\s*\{[^}]*display:\s*none/s,
+    );
+    expect(TEXT_TOOL).toContain('<div class="textToolSliders">');
+    expect(CSS).toMatch(
+      /\.textToolSliders\s*\{[^}]*grid-template-columns:\s*repeat\(2/s,
+    );
+    expect(CSS).toMatch(/#photoTextPanel \.imageEditHint\s*\{[^}]*display:\s*none/s);
+  });
+
+  it('keeps the Library add-image controls active during background removal', () => {
+    expect(MAIN).not.toMatch(/libraryAddImagesBtn\.disabled = rmBusy/);
+    expect(MAIN).not.toMatch(/Background removal in progress — wait before adding images/);
+    expect(MAIN).toMatch(/function updateLibraryAddControls\(\): void \{[\s\S]*?btn\.disabled = false/);
   });
 
   it('offers a direct edit pencil button on Library cards to open in Photo', () => {

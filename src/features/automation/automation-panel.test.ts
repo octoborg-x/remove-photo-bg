@@ -113,12 +113,14 @@ describe('Library edit-to-Photo action and non-blocking rm-bg processing guards'
     expect(CSS).not.toContain('.libraryCountBadge');
   });
 
-  it('disables only add-image controls while rm-bg runs and leaves all Studio tabs unlocked', () => {
+  it('keeps Library add-image controls active while rm-bg runs and leaves all Studio tabs unlocked', () => {
     expect(MAIN).toMatch(/function isRmBgProcessing\(\)/);
     expect(MAIN).toContain("dropZone.setAttribute('aria-disabled', String(rmBusy))");
-    expect(MAIN).toContain('if (libraryAddImagesBtn) {');
-    expect(MAIN).toContain('if (libraryEmptyPickBtn) {');
     expect(MAIN).toContain('if (newPhotoBtn) newPhotoBtn.disabled = rmBusy');
+    expect(MAIN).toMatch(
+      /function updateLibraryAddControls\(\): void \{[\s\S]*?btn\.disabled = false/,
+    );
+    expect(MAIN).not.toMatch(/libraryAddImagesBtn\.disabled = rmBusy/);
   });
 
   it('includes semantic Studio dark surface tokens and unified Automation + Photo sidebar styles', () => {

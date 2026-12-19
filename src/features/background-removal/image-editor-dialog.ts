@@ -40,6 +40,8 @@ export interface ImageEditorDialog {
   openResize(input: ImageEditInput): void;
   close(): void;
   isOpen(): boolean;
+  /** The open tool, or null when closed, so its button can toggle it off. */
+  activeMode(): ImageEditMode | null;
 }
 
 type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -577,5 +579,6 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     openResize: (input) => openWith('resize', input),
     close,
     isOpen: () => open,
+    activeMode: () => (open ? mode : null),
   };
 }

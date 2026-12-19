@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { indexedDB as fakeIndexedDb } from 'fake-indexeddb';
 
 // Loads the real public/inference-worker.js into this Node process with a mocked
 // `ort` runtime, so the model-load byte-reuse logic (the thing that decides
@@ -46,12 +47,15 @@ function makeWorker({
   fetchMock: injectedFetch,
   runMock,
   timerControl,
+  indexedDBMock,
 }: {
   hasGpu: boolean;
-  fetchMock?: (url: string, opts: { signal: AbortSignal }) => Promise<unknown>;
+  fetchMock?: (url: string, opts: { signal: AbortSignal; headers?: Record<string, string> }) => Promise<unknown>;
   runMock?: () => Promise<unknown>;
   /** When set, the worker's setTimeout is observable and can be fired at once. */
   timerControl?: { instant: boolean; delays: number[] };
+  /** Injected IndexedDB implementation for the resumable-download tests. */
+  indexedDBMock?: IDBFactory;
 }) {
   const posted: WorkerMessage[] = [];
   const fetchedUrls: string[] = [];
@@ -95,6 +99,7 @@ function makeWorker({
     'AbortController',
     'setTimeout',
     'clearTimeout',
+    'indexedDB',
     // Strip the runtime importScripts: `ort` is injected instead.
     WORKER_SRC.replace(/^\s*importScripts\([^)]*\);\s*$/m, ''),
   );
@@ -118,6 +123,7 @@ function makeWorker({
     AbortController,
     setTimeoutMock,
     clearTimeout,
+    indexedDBMock,
   );
 
   const send = (msg: unknown) => selfMock.onmessage?.({ data: msg });
@@ -253,5 +259,216 @@ describe('inference worker — mobile warm-run watchdog', () => {
     const { restart, delays } = await runUntilTimeout({ mobile: false });
     expect(delays).toContain(120000);
     expect(restart.reason).toMatch(/did not finish in 120s/);
+  });
+});
+
+function waitForPost(
+  posted: WorkerMessage[],
+  predicate: (m: WorkerMessage) => boolean,
+  timeoutMs = 5000,
+): Promise<void> {
+  return new Promise((resolvePromise, reject) => {
+    const started = Date.now();
+    const tick = setInterval(() => {
+      if (posted.some(predicate)) {
+        clearInterval(tick);
+        resolvePromise();
+      } else if (Date.now() - started > timeoutMs) {
+        clearInterval(tick);
+        reject(new Error('timed out waiting for a worker message'));
+      }
+    }, 5);
+  });
+}
+
+function clearModelCacheDb(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = fakeIndexedDb.deleteDatabase('remove-bg-model-cache');
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => resolve();
+  });
+}
+
+describe('inference worker — resumable model download', () => {
+  it('keeps partial bytes and resumes with a Range request after a drop', async () => {
+    await clearModelCacheDb();
+
+    const half = Math.floor(MODEL_BYTES / 2);
+    const ranges: (string | undefined)[] = [];
+    let attempt = 0;
+    const w = makeWorker({
+      hasGpu: false,
+      indexedDBMock: fakeIndexedDb,
+      fetchMock: async (_url, opts) => {
+        ranges.push(opts.headers?.Range);
+        attempt += 1;
+        if (attempt === 1) {
+          let sent = false;
+          return {
+            ok: true,
+            status: 200,
+            headers: {
+              get: (k: string) => {
+                const key = k.toLowerCase();
+                if (key === 'content-length') return String(MODEL_BYTES);
+                if (key === 'content-type') return 'application/octet-stream';
+                return null;
+              },
+            },
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  if (!sent) {
+                    sent = true;
+                    return { done: false, value: new Uint8Array(half) };
+                  }
+                  throw new Error('Failed to fetch');
+                },
+              }),
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (k: string) => {
+              const key = k.toLowerCase();
+              if (key === 'content-length') return String(MODEL_BYTES - half);
+              if (key === 'content-type') return 'application/octet-stream';
+              if (key === 'content-range') return `bytes ${half}-${MODEL_BYTES - 1}/${MODEL_BYTES}`;
+              return null;
+            },
+          },
+          body: {
+            getReader: () => {
+              let sent = false;
+              return {
+                read: async () => {
+                  if (sent) return { done: true, value: undefined };
+                  sent = true;
+                  return { done: false, value: new Uint8Array(MODEL_BYTES - half) };
+                },
+              };
+            },
+          },
+        };
+      },
+    });
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/resume.onnx',
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'resume',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'error');
+    expect(w.posted.some((m) => m.kind === 'load-time')).toBe(false);
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/resume.onnx',
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'resume',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'load-time');
+
+    expect(ranges[0]).toBeUndefined();
+    expect(ranges[1]).toBe(`bytes=${half}-`);
+
+    // A new worker (same device storage) loads the assembled model with no
+    // network at all.
+    const offline = makeWorker({
+      hasGpu: false,
+      indexedDBMock: fakeIndexedDb,
+      fetchMock: async () => {
+        throw new Error('Failed to fetch');
+      },
+    });
+    offline.send({
+      kind: 'set-model',
+      modelUrl: '/models/resume.onnx',
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'resume',
+    });
+    await waitForPost(offline.posted, (m) => m.kind === 'load-time');
+    expect(offline.posted.some((m) => m.kind === 'error')).toBe(false);
+  });
+
+  it('finalises a complete stored prefix when the server answers 416', async () => {
+    await clearModelCacheDb();
+
+    const ranges: (string | undefined)[] = [];
+    let attempt = 0;
+    const w = makeWorker({
+      hasGpu: false,
+      indexedDBMock: fakeIndexedDb,
+      fetchMock: async (_url, opts) => {
+        ranges.push(opts.headers?.Range);
+        attempt += 1;
+        if (attempt === 1) {
+          // All bytes arrive, then the connection drops before the worker can
+          // store the assembled model. The chunks are left behind.
+          let sent = false;
+          return {
+            ok: true,
+            status: 200,
+            headers: {
+              get: (k: string) => {
+                const key = k.toLowerCase();
+                if (key === 'content-length') return String(MODEL_BYTES);
+                if (key === 'content-type') return 'application/octet-stream';
+                return null;
+              },
+            },
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  if (!sent) {
+                    sent = true;
+                    return { done: false, value: new Uint8Array(MODEL_BYTES) };
+                  }
+                  throw new Error('Failed to fetch');
+                },
+              }),
+            },
+          };
+        }
+        return {
+          ok: false,
+          status: 416,
+          headers: {
+            get: (k: string) =>
+              k.toLowerCase() === 'content-range' ? `bytes */${MODEL_BYTES}` : null,
+          },
+          body: null,
+        };
+      },
+    });
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/resume.onnx',
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'resume',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'error');
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/resume.onnx',
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'resume',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'load-time');
+
+    expect(ranges[0]).toBeUndefined();
+    expect(ranges[1]).toBe(`bytes=${MODEL_BYTES}-`);
   });
 });

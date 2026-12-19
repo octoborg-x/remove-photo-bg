@@ -158,6 +158,201 @@ function cancelError(reason) {
   return err;
 }
 
+// ——— Resumable model bytes ———
+// The model is tens of megabytes, so a connection that drops mid-transfer must
+// not throw the received bytes away. Chunks are kept in IndexedDB; the next
+// attempt asks for the remaining range and appends. The browser may evict this
+// store like any other, in which case the download simply starts over. Nothing
+// here is required for a normal load: every helper degrades to a no-op when
+// IndexedDB is unavailable (older browsers, the Node test harness).
+const MODEL_CACHE_DB = 'remove-bg-model-cache';
+const MODEL_CACHE_VERSION = 1;
+const PARTIAL_CHUNK_BYTES = 4 * 1024 * 1024;
+
+function openModelCacheDb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
+      return;
+    }
+    let request;
+    try {
+      request = indexedDB.open(MODEL_CACHE_DB, MODEL_CACHE_VERSION);
+    } catch {
+      resolve(null);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('partial')) {
+        db.createObjectStore('partial', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('models')) {
+        db.createObjectStore('models', { keyPath: 'url' });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+function idbRequest(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbTransactionDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'));
+  });
+}
+
+/** Full model bytes already assembled on this device, or null. */
+async function readFullModel(url) {
+  const db = await openModelCacheDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction('models', 'readonly');
+    const record = await idbRequest(tx.objectStore('models').get(url));
+    const bytes = record?.bytes;
+    if (!bytes) return null;
+    if (bytes instanceof ArrayBuffer) return bytes;
+    if (ArrayBuffer.isView(bytes)) return bytes.buffer;
+    return null;
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+async function writeFullModel(url, bytes) {
+  const db = await openModelCacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('models', 'readwrite');
+    const store = tx.objectStore('models');
+    // One model is served at a time; drop older revisions so the store cannot
+    // grow without bound across deployments.
+    store.clear();
+    store.put({ url, bytes });
+    await idbTransactionDone(tx);
+  } catch {
+    // Best effort: the service worker cache and the network still work.
+  } finally {
+    db.close();
+  }
+}
+
+async function deleteFullModel(url) {
+  const db = await openModelCacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('models', 'readwrite');
+    tx.objectStore('models').delete(url);
+    await idbTransactionDone(tx);
+  } catch {
+    // Ignore.
+  } finally {
+    db.close();
+  }
+}
+
+/** Reads every stored chunk for this URL, in order, or null when none exist. */
+async function readPartialChunks(url) {
+  const db = await openModelCacheDb();
+  if (!db) return null;
+  try {
+    const tx = db.transaction('partial', 'readonly');
+    const all = await idbRequest(tx.objectStore('partial').getAll());
+    const mine = all
+      .filter((record) => record && record.url === url && record.bytes)
+      .sort((a, b) => a.index - b.index);
+    if (!mine.length) return null;
+    for (let i = 0; i < mine.length; i += 1) {
+      if (mine[i].index !== i) return null;
+    }
+    const total = mine.reduce((sum, record) => sum + record.bytes.byteLength, 0);
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const record of mine) {
+      bytes.set(record.bytes, offset);
+      offset += record.bytes.byteLength;
+    }
+    return { bytes, count: mine.length };
+  } catch {
+    return null;
+  } finally {
+    db.close();
+  }
+}
+
+async function writePartialChunk(url, index, bytes) {
+  const db = await openModelCacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('partial', 'readwrite');
+    tx.objectStore('partial').put({ id: `${url}|${index}`, url, index, bytes });
+    await idbTransactionDone(tx);
+  } catch {
+    // Ignore: a resume is an optimisation, never a requirement.
+  } finally {
+    db.close();
+  }
+}
+
+async function clearPartialChunks(url) {
+  const db = await openModelCacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('partial', 'readwrite');
+    const store = tx.objectStore('partial');
+    const all = await idbRequest(store.getAll());
+    for (const record of all) {
+      if (record && record.url === url) store.delete(record.id);
+    }
+    await idbTransactionDone(tx);
+  } catch {
+    // Ignore.
+  } finally {
+    db.close();
+  }
+}
+
+/** Drops chunks left by a different model so a switch cannot pin old bytes. */
+async function pruneOtherPartials(url) {
+  const db = await openModelCacheDb();
+  if (!db) return;
+  try {
+    const tx = db.transaction('partial', 'readwrite');
+    const store = tx.objectStore('partial');
+    const all = await idbRequest(store.getAll());
+    for (const record of all) {
+      if (record && record.url !== url) store.delete(record.id);
+    }
+    await idbTransactionDone(tx);
+  } catch {
+    // Ignore.
+  } finally {
+    db.close();
+  }
+}
+
+function concatChunks(chunks, total) {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
 // One retry on a stall: a proxy that wedged one connection usually serves a
 // fresh request fine, and a second attempt is worth 30 s when the alternative is
 // telling the user the app does not work.
@@ -165,14 +360,17 @@ async function downloadModel(url, onProgress) {
   try {
     return await downloadAttempt(url, onProgress);
   } catch (err) {
-    if (!err || err.name !== 'StallError') throw err;
+    if (!err || (err.name !== 'StallError' && err.name !== 'RangeResetError')) throw err;
     post({
       kind: 'loading-progress',
       stage: 'downloading',
       percent: PCT.CACHE_DONE,
       elapsedMs: performance.now() - loadStartedAt,
       bytes: 0,
-      detail: 'retrying after a stall',
+      detail:
+        err.name === 'RangeResetError'
+          ? 'stored partial did not match the server; starting over'
+          : 'retrying after a stall',
     });
     return downloadAttempt(url, onProgress);
   }
@@ -196,42 +394,171 @@ async function downloadAttempt(url, onProgress) {
   };
   let received = 0;
   let totalKnown = 0;
+  let partial = null;
+  let chunkIndex = 0;
+  let pending = [];
+  let pendingBytes = 0;
+  let out = null;
+  const chunks = [];
+  let downloaded = 0;
+
+  const flushPending = async () => {
+    if (pendingBytes === 0) return;
+    const block = concatChunks(pending, pendingBytes);
+    pending = [];
+    pendingBytes = 0;
+    await writePartialChunk(url, chunkIndex, block);
+    chunkIndex += 1;
+  };
 
   armStallTimer();
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    await pruneOtherPartials(url);
+    partial = await readPartialChunks(url);
+    if (partial) {
+      received = partial.bytes.byteLength;
+      chunkIndex = partial.count;
+      post({
+        kind: 'loading-progress',
+        stage: 'downloading',
+        percent: PCT.CACHE_DONE,
+        elapsedMs: performance.now() - loadStartedAt,
+        bytes: received,
+        detail: `resuming ${humanBytes(received)} already on this device`,
+      });
+    }
+
+    const headers = received > 0 ? { Range: `bytes=${received}-` } : undefined;
+    const res = await fetch(url, { signal: controller.signal, headers });
+    if (res.status === 416) {
+      // The stored prefix already reaches the end of the object. A completed
+      // download can leave chunks behind if the page was closed before the
+      // final store/clear, so use them when the server confirms the length.
+      const range = /bytes\s+\*\/(\d+)/i.exec(res.headers.get('content-range') || '');
+      const total = range ? Number(range[1]) : 0;
+      if (partial && partial.bytes.byteLength >= MIN_MODEL_BYTES && (!total || partial.bytes.byteLength >= total)) {
+        const bytes = total && partial.bytes.byteLength > total ? partial.bytes.slice(0, total) : partial.bytes;
+        assertModelSize(bytes.byteLength, url);
+        onProgress(1, bytes.byteLength, bytes.byteLength);
+        // Drop the chunks first: if the page closes during the (large) full
+        // record write, the next attempt starts clean instead of finding a
+        // prefix that already covers the whole object.
+        await clearPartialChunks(url);
+        await writeFullModel(url, bytes.buffer);
+        return bytes.buffer;
+      }
+      await clearPartialChunks(url);
+      const reset = new Error('The stored model prefix did not match the server; starting over.');
+      reset.name = 'RangeResetError';
+      throw reset;
+    }
     if (!res.ok) throw new Error('Failed to download model: HTTP ' + res.status);
     assertIsModel(res, url);
-    const total = Number(res.headers.get('content-length')) || 0;
+
+    let startAt = 0;
+    let total = Number(res.headers.get('content-length')) || 0;
+    if (received > 0 && res.status === 206) {
+      startAt = received;
+      const range = /bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec(res.headers.get('content-range') || '');
+      if (range) {
+        startAt = Number(range[1]);
+        total = range[3] === '*' ? 0 : Number(range[3]);
+      } else {
+        total = startAt + (Number(res.headers.get('content-length')) || 0);
+      }
+      // A server that starts later than our stored bytes would leave a hole.
+      // Start over rather than build a corrupt model.
+      if (startAt !== received) {
+        await clearPartialChunks(url);
+        received = 0;
+        startAt = 0;
+        partial = null;
+      }
+    } else if (received > 0) {
+      // The origin ignored the range and sent the whole file. Start over rather
+      // than append a second copy.
+      await clearPartialChunks(url);
+      received = 0;
+      chunkIndex = 0;
+      partial = null;
+    }
     totalKnown = total;
+    if (startAt > 0 && totalKnown > 0) {
+      out = new Uint8Array(totalKnown);
+      out.set(partial.bytes.subarray(0, startAt), 0);
+      partial = null;
+    } else if (totalKnown > 0) {
+      out = new Uint8Array(totalKnown);
+    }
+
     if (!res.body) {
       const buf = await res.arrayBuffer();
-      assertModelSize(buf.byteLength, url);
-      onProgress(1, buf.byteLength, total || buf.byteLength);
-      return buf;
+      const bytes = new Uint8Array(buf);
+      if (startAt > 0 && out) {
+        out.set(bytes, startAt);
+        received = out.byteLength;
+      } else if (startAt > 0 && partial) {
+        // The origin did not report a total, so the prefix is appended here
+        // rather than into a preallocated buffer.
+        out = new Uint8Array(partial.bytes.byteLength + bytes.byteLength);
+        out.set(partial.bytes, 0);
+        out.set(bytes, partial.bytes.byteLength);
+        received = out.byteLength;
+      } else {
+        received = bytes.byteLength;
+        out = bytes;
+      }
+      assertModelSize(received, url);
+      onProgress(1, received, total || received);
+      await clearPartialChunks(url);
+      await writeFullModel(url, out.buffer);
+      return out.buffer;
     }
+
     const reader = res.body.getReader();
-    const chunks = [];
+    let writeOffset = startAt;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       armStallTimer();
-      chunks.push(value);
-      received += value.length;
-      onProgress(total > 0 ? Math.min(1, received / total) : 0, received, total);
+      if (out) {
+        if (writeOffset + value.length > out.length) {
+          throw new Error('The model download grew past its advertised size.');
+        }
+        out.set(value, writeOffset);
+      } else {
+        chunks.push(value);
+      }
+      writeOffset += value.length;
+      downloaded += value.length;
+      received = startAt + downloaded;
+      pending.push(value);
+      pendingBytes += value.length;
+      if (pendingBytes >= PARTIAL_CHUNK_BYTES) await flushPending();
+      onProgress(totalKnown > 0 ? Math.min(1, received / totalKnown) : 0, received, totalKnown);
     }
-    const out = new Uint8Array(received);
-    let offset = 0;
-    for (const c of chunks) {
-      out.set(c, offset);
-      offset += c.length;
+    await flushPending();
+    if (!out) {
+      const rest = concatChunks(chunks, downloaded);
+      if (startAt > 0 && partial) {
+        out = new Uint8Array(partial.bytes.byteLength + rest.byteLength);
+        out.set(partial.bytes, 0);
+        out.set(rest, partial.bytes.byteLength);
+      } else {
+        out = rest;
+      }
     }
+    received = out.byteLength;
     assertModelSize(received, url);
+    await clearPartialChunks(url);
+    await writeFullModel(url, out.buffer);
     return out.buffer;
   } catch (err) {
-    // A deliberate cancel (metered switch) takes precedence over the stall
-    // heuristic: the fetch rejected with an AbortError, but the reason we stopped
-    // is the connection change, not a stalled origin.
+    // Keep whatever arrived before the failure so the next attempt resumes.
+    await flushPending().catch(() => {});
+    // A deliberate cancel (metered switch/offline) takes precedence over the
+    // stall heuristic: the fetch rejected with an AbortError, but the reason we
+    // stopped is the connection change, not a stalled origin.
     if (downloadAbortReason) throw cancelError(downloadAbortReason);
     if (!stallReason) throw err;
     const stall = new Error(stallReason);
@@ -284,17 +611,28 @@ async function createSession(providers) {
     try {
       if (!modelBytes) {
         reportProgress('cache-check', PCT.CACHE_DONE, { detail: 'checking for a cached model' });
-        reportProgress('downloading', PCT.CACHE_DONE, { bytes: 0 });
-        const dl0 = performance.now();
-        modelBytes = await downloadModel(modelUrl, (fraction, bytes, total) => {
-          const complete = fraction >= 1;
-          reportProgress(
-            complete ? 'downloaded' : 'downloading',
-            Math.round(PCT.CACHE_DONE + (PCT.DOWNLOAD_DONE - PCT.CACHE_DONE) * fraction),
-            { bytes, totalBytes: total || undefined },
-          );
-        });
-        modelDownloadMs = performance.now() - dl0;
+        // A completed download is kept in IndexedDB as well as the service
+        // worker cache, so a reload never depends on the network or the SW
+        // being ready. An undersized record is a failed write, not a model.
+        const stored = await readFullModel(modelUrl);
+        if (stored && stored.byteLength >= MIN_MODEL_BYTES) {
+          modelBytes = stored;
+          modelDownloadMs = 0;
+          reportProgress('cache-hit', PCT.DOWNLOAD_DONE, { detail: 'model already on this device' });
+        } else {
+          if (stored) await deleteFullModel(modelUrl);
+          reportProgress('downloading', PCT.CACHE_DONE, { bytes: 0 });
+          const dl0 = performance.now();
+          modelBytes = await downloadModel(modelUrl, (fraction, bytes, total) => {
+            const complete = fraction >= 1;
+            reportProgress(
+              complete ? 'downloaded' : 'downloading',
+              Math.round(PCT.CACHE_DONE + (PCT.DOWNLOAD_DONE - PCT.CACHE_DONE) * fraction),
+              { bytes, totalBytes: total || undefined },
+            );
+          });
+          modelDownloadMs = performance.now() - dl0;
+        }
       } else {
         // A provider retry reuses the bytes already in memory; no re-download.
         modelDownloadMs = 0;

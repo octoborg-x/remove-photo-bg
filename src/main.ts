@@ -136,7 +136,7 @@ import {
   webGpuRuntimeHosted,
 } from './features/background-removal/provider-gate';
 import {
-  fetchModelsManifest,
+  loadModelsManifest,
   defaultModelId,
   resolveModelParam,
 } from './features/background-removal/model-manifest';
@@ -207,7 +207,6 @@ import {
   previewCanvas,
   resizeCanvas,
   resizeImageData,
-  type BoundingBox,
   type CropRect,
   type Size,
 } from './features/background-removal/image-edit';
@@ -226,26 +225,7 @@ import {
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
 
-import {
-  InferenceProviderManager,
-  type RuntimeCapabilities,
-} from './adapters/inference';
-import {
-  InferenceStateMachine,
-  ExportStateMachine,
-} from './domain/jobs';
-import {
-  getEntitlement,
-  checkBatchSize,
-} from './domain/entitlements';
-import {
-  type ModelMetadata,
-  type InferenceResult as DomainInferenceResult,
-  type InferenceJob,
-  type ExportJob,
-  type Entitlement,
-} from './domain/models';
-import { MemoryStorageAdapter } from './adapters/storage';
+import { InferenceProviderManager } from './adapters/inference';
 
 const consoleOutputEl = document.getElementById('consoleOutput')!;
 const consoleScrollEl = document.querySelector<HTMLElement>('.consoleScroll')!;
@@ -509,6 +489,8 @@ const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElemen
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
 const photoTextPanelEl = document.getElementById('photoTextPanel') as HTMLElement | null;
+const photoActionDockEl = document.getElementById('photoActionDock') as HTMLElement | null;
+const photoPreviewColEl = document.querySelector<HTMLElement>('.photoPreviewCol');
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -885,6 +867,8 @@ function hideStudioSplash(): void {
 
 function openStudio(): void {
   closeMenu();
+  // A saved edit is shown even if the manifest/model is still unavailable.
+  void ensureWorkspaceRestored();
   studioEl.classList.add('is-open');
   studioEl.setAttribute('aria-hidden', 'false');
   document.body.classList.add('studio-open');
@@ -1575,22 +1559,22 @@ function refreshExportActions(): void {
 }
 
 function updateDownloadUi(): void {
-  const hasPhoto =
-    studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen && !textModeOpen;
+  // The action toolbar never disappears while a tool is open: the active tool
+  // is toggled from the same row, so its siblings must stay reachable.
+  const hasPhoto = studioView.tab === 'step' && studioView.hasResult;
   if (downloadMenuBtn) downloadMenuBtn.hidden = !hasPhoto;
   if (bgColorButton) bgColorButton.hidden = !hasPhoto;
-  const canEditPhoto = hasPhoto && !studioView.refining;
   if (cropButton) {
-    cropButton.hidden = !canEditPhoto;
-    cropButton.disabled = !studioView.hasResult;
+    cropButton.hidden = !hasPhoto;
+    cropButton.disabled = !studioView.hasResult || studioView.refining;
   }
   if (resizeButton) {
-    resizeButton.hidden = !canEditPhoto;
-    resizeButton.disabled = !studioView.hasResult;
+    resizeButton.hidden = !hasPhoto;
+    resizeButton.disabled = !studioView.hasResult || studioView.refining;
   }
   if (textButton) {
-    textButton.hidden = !canEditPhoto;
-    textButton.disabled = !studioView.hasResult;
+    textButton.hidden = !hasPhoto;
+    textButton.disabled = !studioView.hasResult || studioView.refining;
   }
   if (!hasPhoto) closeDownloadMenu();
   if (hasPhoto) refreshExportActions();
@@ -1868,9 +1852,19 @@ function applyResizeEdit(size: Size): void {
   );
 }
 
+/** Closes every action tool except the one about to open. */
+function closeOtherActionTools(keep: 'crop' | 'resize' | 'text' | 'retouch'): void {
+  if (keep !== 'crop' && keep !== 'resize' && imageEditor.isOpen()) imageEditor.close();
+  else if ((keep === 'crop' || keep === 'resize') && imageEditor.activeMode() !== keep) {
+    imageEditor.close();
+  }
+  if (keep !== 'text' && textTool?.isOpen()) textTool.close();
+  if (keep !== 'retouch' && retouchModeOpen) cancelRetouchMode(true);
+}
+
 function openCropDialog(): void {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
-  textTool?.close();
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  closeOtherActionTools('crop');
   // The crop box must map to the whole cut-out, so hide the before/after split.
   setResultCompare(false);
   setPhotoSidebarOpen(true);
@@ -1879,12 +1873,13 @@ function openCropDialog(): void {
     width: lastResultCanvas.width,
     height: lastResultCanvas.height,
   });
+  updatePhotoActionDock();
   syncUnifiedStage();
 }
 
 function openResizeDialog(): void {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
-  textTool?.close();
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  closeOtherActionTools('resize');
   setResultCompare(false);
   setPhotoSidebarOpen(true);
   imageEditor.openResize({
@@ -1892,6 +1887,7 @@ function openResizeDialog(): void {
     width: lastResultCanvas.width,
     height: lastResultCanvas.height,
   });
+  updatePhotoActionDock();
   syncUnifiedStage();
 }
 
@@ -1902,13 +1898,20 @@ const imageEditor = createImageEditorDialog({
   onApplyResize: applyResizeEdit,
   onPreview: (size) => renderPhotoRulers(size?.width, size?.height),
   onClose: () => {
+    updatePhotoActionDock();
     renderPhotoRulers();
     syncUnifiedStage();
   },
 });
 
-cropButton?.addEventListener('click', openCropDialog);
-resizeButton?.addEventListener('click', openResizeDialog);
+cropButton?.addEventListener('click', () => {
+  if (imageEditor.activeMode() === 'crop') imageEditor.close();
+  else openCropDialog();
+});
+resizeButton?.addEventListener('click', () => {
+  if (imageEditor.activeMode() === 'resize') imageEditor.close();
+  else openResizeDialog();
+});
 
 // ——— Text overlay (Photo result) ———
 // Text is a vector layer over the result: the tool edits plain `TextOverlay`
@@ -1991,10 +1994,10 @@ function clearTextSession(): void {
 }
 
 function openTextTool(): void {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  closeOtherActionTools('text');
   setResultCompare(false);
   setPhotoSidebarOpen(true);
-  imageEditor.close();
   textVisibleSnapshot = photoTextVisible;
   photoTextVisible = true;
   resetProductOffset();
@@ -2010,6 +2013,7 @@ function openTextTool(): void {
   textModeOpen = true;
   textApplied = false;
   textTool?.open(textOverlays);
+  updatePhotoActionDock();
   syncUnifiedStage();
   updateDownloadUi();
   updateRetouchUi();
@@ -2044,6 +2048,7 @@ textTool = createTextTool({
     }
     textApplied = false;
     textModeOpen = false;
+    updatePhotoActionDock();
     syncUnifiedStage();
     updateDownloadUi();
     updateRetouchUi();
@@ -2051,7 +2056,10 @@ textTool = createTextTool({
   },
 });
 
-textButton?.addEventListener('click', openTextTool);
+textButton?.addEventListener('click', () => {
+  if (textTool?.isOpen()) textTool.close();
+  else openTextTool();
+});
 
 // ——— Photo layers + tool sidebar + rulers ———
 // (`photoBgVisible` and `photoProductVisible` are declared near the top of the module.)
@@ -2206,7 +2214,59 @@ function setPhotoSidebarOpen(open: boolean): void {
   if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = String(open);
   if (photoSidebarEl) photoSidebarEl.dataset.collapsed = String(!open);
   photoSidebarToggleBtn?.setAttribute('aria-pressed', String(open));
+  updatePhotoActionDock();
 }
+
+/** True when the tool dock cannot take a column without squeezing the product. */
+function actionDockNeedsOverlay(editorSide: 'bottom' | 'right'): boolean {
+  if (!photoWorkspaceEl) return false;
+  if (window.matchMedia?.('(max-width: 639px)').matches) return true;
+  // Measure the width available to the image before the dock is added. Using
+  // the live preview width would oscillate: opening a side dock narrows the
+  // preview, which would immediately look "too narrow" and flip to overlay.
+  let available = photoWorkspaceEl.getBoundingClientRect().width;
+  if (editorSide === 'right' && photoSidebarEl?.dataset.collapsed !== 'true') {
+    available -= photoSidebarEl?.getBoundingClientRect().width ?? 0;
+  }
+  return available < 820;
+}
+
+/**
+ * Shows the active tool panel in its own dock beside the image. The dock is
+ * perpendicular to the Editor Tools sidebar (right when that sidebar is at the
+ * bottom, bottom when it is on the right) and falls back to an overlay when the
+ * workspace is too narrow for both.
+ */
+function updatePhotoActionDock(): void {
+  if (!photoActionDockEl || !photoWorkspaceEl) return;
+  const open =
+    (photoToolPanelEl ? !photoToolPanelEl.hidden : false) ||
+    (photoTextPanelEl ? !photoTextPanelEl.hidden : false);
+  photoActionDockEl.hidden = !open;
+  photoWorkspaceEl.dataset.actionDock = open ? 'open' : 'closed';
+  if (!open) {
+    delete photoWorkspaceEl.dataset.actionDockMode;
+    return;
+  }
+  let editorSide: 'bottom' | 'right' = 'bottom';
+  if (
+    photoSidebarEl &&
+    photoSidebarEl.dataset.collapsed !== 'true' &&
+    photoPreviewColEl &&
+    photoPreviewColEl.getBoundingClientRect().width > 0
+  ) {
+    const preview = photoPreviewColEl.getBoundingClientRect();
+    const sidebar = photoSidebarEl.getBoundingClientRect();
+    if (sidebar.width > 0 && sidebar.top < preview.bottom - 8) editorSide = 'right';
+  }
+  photoWorkspaceEl.dataset.editorSide = editorSide;
+  photoWorkspaceEl.dataset.actionDockMode = actionDockNeedsOverlay(editorSide) ? 'overlay' : 'side';
+}
+
+if (typeof ResizeObserver === 'function' && photoWorkspaceEl) {
+  new ResizeObserver(() => updatePhotoActionDock()).observe(photoWorkspaceEl);
+}
+window.addEventListener('resize', updatePhotoActionDock);
 
 photoSidebarToggleBtn?.addEventListener('click', () =>
   setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true'),
@@ -2473,12 +2533,19 @@ function updateRetouchUi(): void {
   // editing it would leave the session on a stale base, so wait for the settle.
   const canEdit =
     studioView.tab === 'step' && studioView.hasResult && !studioView.refining && !!lastResultAlpha;
-  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen || textModeOpen;
+  // Both toggles stay visible for every result so the row never shifts and the
+  // active tool can be closed by pressing it again. They are disabled, never
+  // hidden, while refinement runs or the brush canvas covers the stage.
+  if (resultEditToggleBtn) {
+    resultEditToggleBtn.hidden = !(studioView.tab === 'step' && studioView.hasResult && resultCompareFigure);
+    resultEditToggleBtn.disabled = !canEdit;
+  }
   if (retouchPanelEl) retouchPanelEl.hidden = !retouchModeOpen;
-  // The before/after slider cannot be used while the brush canvas covers the
-  // stage, so its toggle is hidden for the duration of the session.
   if (resultCompareToggleBtn) {
-    resultCompareToggleBtn.hidden = retouchModeOpen || !resultCompareFigure;
+    // Compare is usable as soon as a result exists (even while refinement is
+    // still settling); only the brush canvas, which covers the stage, disables it.
+    resultCompareToggleBtn.hidden = !(studioView.tab === 'step' && studioView.hasResult && resultCompareFigure);
+    resultCompareToggleBtn.disabled = retouchModeOpen;
   }
   updateRetouchHistoryUi();
 }
@@ -2679,6 +2746,7 @@ function enterRetouchMode(): void {
   if (retouchModeOpen) return;
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
   if (!lastResultAlpha || !lastPreviewCanvas || !lastResultCanvas) return;
+  closeOtherActionTools('retouch');
   // The retouch session must use the same cropped cut-out as the result view.
   // `lastResultImageData` is the uncropped source; using it would shift the
   // product against the cropped mask and expose the original background.
@@ -2824,7 +2892,10 @@ async function saveRetouch(): Promise<void> {
   setRetouchMode(false);
 }
 
-resultEditToggleBtn?.addEventListener('click', () => enterRetouchMode());
+resultEditToggleBtn?.addEventListener('click', () => {
+  if (retouchModeOpen) cancelRetouchMode();
+  else enterRetouchMode();
+});
 retouchCancelBtn?.addEventListener('click', () => cancelRetouchMode());
 retouchSaveBtn?.addEventListener('click', () => void saveRetouch());
 
@@ -3068,7 +3139,14 @@ function setStage(s: string): void {
   setConsoleStatus(s, modelLoadInFlight || studioView.running);
 }
 
-function showError(msg: string): void {
+interface ErrorDisplayOptions {
+  /** False keeps the error on the stage line/log only (no floating toast). */
+  notify?: boolean;
+  /** False keeps the recovery panel hidden (e.g. an offline launch). */
+  recovery?: boolean;
+}
+
+function showError(msg: string, options: ErrorDisplayOptions = {}): void {
   log(`ERROR: ${msg}`);
   // Keep the error for the diagnostic report so a copy taken after a failure
   // still carries the failure context.
@@ -3076,17 +3154,23 @@ function showError(msg: string): void {
   processingLabel.textContent = `Error: ${msg}`;
   processingLabel.classList.remove('working');
   processingLabel.classList.add('is-error');
-  // Also surface the failure as a floating error notification (top-right), so it
-  // is seen even when the studio console is scrolled out of view.
+  // A launch-time failure (offline, missing manifest) must not throw a toast at
+  // the user before they have done anything. It is deferred and shown when they
+  // next act, or silently dropped once the connection resolves it.
+  if (options.notify === false) return;
   showToast(msg.split('\n')[0], { kind: 'error', title: 'Something went wrong' });
 }
 
-function error(msg: string, kind: ErrorKind = 'generic'): void {
+function error(msg: string, kind: ErrorKind = 'generic', options: ErrorDisplayOptions = {}): void {
   const described = describeError(msg);
-  showError(described);
+  showError(described, options);
   // A failure only counts against a run that actually started; the client
   // ignores it otherwise, so an upload rejection (no run) never skews the rate.
   trackProcessingFailed(analyticsFailureReason(kind));
+  if (options.recovery === false) {
+    hideRecovery();
+    return;
+  }
   if (kind === 'upload') {
     // A rejected file is a normal input mistake, not a broken app: explain it on
     // the stage line and let the user pick another photo. No recovery panel.
@@ -3094,6 +3178,27 @@ function error(msg: string, kind: ErrorKind = 'generic'): void {
     return;
   }
   showRecovery(kind, described);
+}
+
+// An error the app knows about but has not shown yet because the user has not
+// acted. Offline launches fill this instead of popping a toast/recovery panel.
+let deferredNotice: { message: string; kind: ErrorKind } | null = null;
+
+function deferNotice(message: string, kind: ErrorKind = 'download'): void {
+  deferredNotice = { message, kind };
+}
+
+function flushDeferredNotice(): void {
+  const notice = deferredNotice;
+  if (!notice) return;
+  deferredNotice = null;
+  // A boot-time manifest miss is not a dead end: retry/online handling recovers
+  // it. Show a quiet notice on the first user action, never the reload panel.
+  showToast(notice.message.split('\n')[0], { kind: 'warn', title: 'Model unavailable' });
+}
+
+function clearDeferredNotice(): void {
+  deferredNotice = null;
 }
 
 /** Coarse, non-identifying reason code for a failed run. */
@@ -4374,6 +4479,7 @@ async function loadImageFromFile(
   addToLibrary = librarySavingEnabled,
   autoProcess = true,
 ): Promise<void> {
+  flushDeferredNotice();
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
   const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
@@ -4546,13 +4652,20 @@ function settleModel(error: string | null): void {
 // is a pause, not a failure: reject the waiters so a run in flight settles, then
 // re-arm the confirmation prompt so the user can resume on mobile data (or wait
 // for Wi-Fi, which the periodic loop handles).
-function handleModelCancel(): void {
+function handleModelCancel(reason = 'metered'): void {
   modelLoadInFlight = false;
   updateConsoleBusy();
   window.smokeModelPaused = true;
-  for (const w of modelWaiters.splice(0)) w.reject(new MeteredPauseError());
   setSelectorsDisabled(false);
   endProcPhase();
+  if (reason === 'offline') {
+    pendingModelResume = true;
+    for (const w of modelWaiters.splice(0)) w.reject(new OfflinePauseError());
+    log('Model download paused: offline. It will resume when the connection returns.');
+    setStage('Offline — the model download will resume when you reconnect.');
+    return;
+  }
+  for (const w of modelWaiters.splice(0)) w.reject(new MeteredPauseError());
   log('Model download paused: the connection switched to mobile data.');
   showMeteredPausePrompt();
 }
@@ -4563,6 +4676,13 @@ class MeteredPauseError extends Error {
   constructor() {
     super('Model download paused for a metered connection.');
     this.name = 'MeteredPauseError';
+  }
+}
+
+class OfflinePauseError extends Error {
+  constructor() {
+    super('Model download paused while offline.');
+    this.name = 'OfflinePauseError';
   }
 }
 
@@ -4589,6 +4709,7 @@ function autoStartIfReady(): void {
  */
 function startProcessing(): void {
   if (!currentImageData || studioView.running) return;
+  flushDeferredNotice();
   setSidebarCollapsed(true);
   setStudioTab('step', true);
   void runSmoke();
@@ -4717,10 +4838,23 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     else handleResultReady(msg);
   } else if (msg.kind === 'error') {
     if (msg.cancelled) {
-      // A deliberate stop (the connection became metered). Not a failure: the
-      // page re-arms the download confirmation instead of an error recovery,
-      // and a run that was waiting on the model just pauses.
-      handleModelCancel();
+      // A deliberate stop (metered switch or offline). Not a failure: the page
+      // pauses instead of showing an error recovery, and resumes by itself.
+      handleModelCancel(msg.message);
+      return;
+    }
+    if (navigator.onLine === false && classifyError(msg.message) === 'download') {
+      // The network disappeared mid-download. Keep the partial bytes and wait
+      // for the online event instead of showing a reload/try-again panel.
+      pendingModelResume = true;
+      modelLoadInFlight = false;
+      updateConsoleBusy();
+      window.smokeModelPaused = true;
+      setSelectorsDisabled(false);
+      endProcPhase();
+      for (const w of modelWaiters.splice(0)) w.reject(new OfflinePauseError());
+      setStage('Offline — the model download will resume when you reconnect.');
+      log('Model download interrupted: offline. Partial bytes are kept; the download resumes automatically.');
       return;
     }
     // Errors tied to a run are delivered through that run's promise, so the
@@ -5141,8 +5275,8 @@ function finishResult(
   clearTextSession();
   // Crop the result canvas to the tight bounding box of the alpha channel
   // so the product layer dimensions match the product contour, not the original image.
-  const { canvas: croppedCanvas, bbox } = cropCanvasToAlphaBBox(canvas);
-  const { canvas: croppedPreview, bbox: previewBBox } = cropCanvasToAlphaBBox(preview);
+  const { canvas: croppedCanvas } = cropCanvasToAlphaBBox(canvas);
+  const { canvas: croppedPreview } = cropCanvasToAlphaBBox(preview);
   
   lastResultCanvas = croppedCanvas;
   productOffset = { x: 0, y: 0 };
@@ -6344,6 +6478,7 @@ function finishedRun(): void {
 let photoFileInput: HTMLInputElement | null = null;
 
 function chooseFile(): void {
+  flushDeferredNotice();
   if (isRmBgProcessing()) {
     showToast('Background removal is running — wait before adding another photo.', {
       kind: 'warn',
@@ -6480,10 +6615,10 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   } catch (e) {
     endProcPhase();
     studioError();
-    // A metered pause is not a failure: the worker stopped on purpose, the
-    // confirmation prompt is already up, and the user can resume it. Only a real
-    // download error shows the recovery panel.
-    if (!(e instanceof MeteredPauseError)) {
+    // A metered or offline pause is not a failure: the worker stopped on
+    // purpose and the download resumes by itself. Only a real download error
+    // shows the recovery panel.
+    if (!(e instanceof MeteredPauseError) && !(e instanceof OfflinePauseError)) {
       error(e instanceof Error ? e.message : String(e), 'download');
     }
     return null;
@@ -6873,31 +7008,86 @@ function updateHeaderCollapse(): void {
 window.addEventListener('scroll', updateHeaderCollapse, { passive: true });
 updateHeaderCollapse();
 
-async function boot(): Promise<void> {
-  // GPU gate first: it decides which provider is offered and the default. The
-  // shared device probe lets an unverified mobile adapter stay off the default
-  // (it remains selectable; see provider-gate.ts).
-  gpuState = await detectWebGpu({ deviceClass: readDeviceMobile() ? 'mobile' : 'desktop' });
-  log(gpuState.reason);
-  // Probe whenever an adapter exists — even one the gate did not endorse — so the
-  // GPU stays selectable in Advanced options (the user is warned, not blocked).
-  if (gpuState.adapterPresent) {
-    // Only request the WebGPU-capable ORT bundle when this host can actually
-    // serve it (see webGpuRuntimeHosted). Probed before the worker starts so a
-    // host without the jsep binary never 404s the worker's importScripts.
-    runtimeHasWebGpuBundle = await webGpuRuntimeHosted();
-    log(runtimeHasWebGpuBundle ? 'WebGPU runtime files are served by this host.' : 'This host does not serve the WebGPU runtime; CPU (WASM) will be used.');
-  }
+let engineStarted = false;
+let manifestRetryTimer: number | null = null;
+let workspaceRestorePromise: Promise<void> | null = null;
+// True while the model is absent because the browser is offline. The online
+// handler resumes the download automatically; no reload is needed.
+let pendingModelResume = false;
 
+/** Restores the last photo (and the Library) once, independent of the engine. */
+function ensureWorkspaceRestored(): Promise<void> {
+  if (workspaceRestorePromise) return workspaceRestorePromise;
+  workspaceRestorePromise = (async () => {
+    try {
+      await restorePersistedProject();
+    } catch (e) {
+      log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`);
+    }
+    try {
+      await hydrateLibraryFromWorkspace();
+    } catch (e) {
+      log(`WARNING: could not list the saved projects (${e instanceof Error ? e.message : String(e)}).`);
+    }
+  })();
+  return workspaceRestorePromise;
+}
+
+/** Loads the manifest, falling back to the last good copy on this device. */
+async function tryLoadManifest(): Promise<boolean> {
   try {
-    const manifest = await fetchModelsManifest();
-    models = manifest.models;
-    log(`Model manifest: ${models.length} model(s) — ${models.map((m) => m.id).join(', ')}`);
+    const loaded = await loadModelsManifest();
+    models = loaded.manifest.models;
+    log(
+      loaded.source === 'cache'
+        ? `Model manifest: ${models.length} model(s) — ${models.map((m) => m.id).join(', ')} (saved copy; the network is unavailable)`
+        : `Model manifest: ${models.length} model(s) — ${models.map((m) => m.id).join(', ')}`,
+    );
+    return true;
   } catch (e) {
-    error(e instanceof Error ? e.message : String(e));
-    showError('Model manifest could not be loaded. The model files are missing from this deployment; reload once they are available.');
-    return;
+    const message = e instanceof Error ? e.message : String(e);
+    // Keep this on the stage line/log but do not pop a toast or recovery panel:
+    // the user has not done anything yet, and an offline launch is expected to
+    // resolve itself when the connection returns.
+    log(`ERROR: ${message}`);
+    recordDiagnosticError(message);
+    processingLabel.classList.remove('working');
+    processingLabel.classList.add('is-error');
+    processingLabel.textContent =
+      navigator.onLine === false
+        ? 'Offline — waiting for a connection…'
+        : 'Model manifest unavailable — waiting to retry…';
+    deferNotice(
+      'The model files could not be loaded. Reconnect, then try again — nothing was lost.',
+      'download',
+    );
+    return false;
   }
+}
+
+function stopManifestRetry(): void {
+  if (manifestRetryTimer === null) return;
+  window.clearInterval(manifestRetryTimer);
+  manifestRetryTimer = null;
+}
+
+function scheduleManifestRetry(): void {
+  if (manifestRetryTimer !== null) return;
+  manifestRetryTimer = window.setInterval(() => {
+    if (!navigator.onLine) return;
+    void (async () => {
+      if (!(await tryLoadManifest())) return;
+      stopManifestRetry();
+      clearDeferredNotice();
+      await startEngine();
+    })();
+  }, 5000);
+}
+
+/** Starts the worker and the model path once the manifest is known. */
+async function startEngine(): Promise<void> {
+  if (engineStarted || !models.length) return;
+  engineStarted = true;
 
   // Mask adjustments: from localStorage, with ?maskThreshold= / ?maskFeather=
   // overriding for automated runs. The UI always offers them (defaults off).
@@ -6921,22 +7111,50 @@ async function boot(): Promise<void> {
   await initWorker();
   log('Select a photo to download the model and remove its background.');
 
-  // Decide whether to confirm before the (large) first download. Wi-Fi and
-  // unknown/desktop connections load straight away; a cellular or data-saver
-  // connection asks first, stating the model size — but only when the model is
-  // not already on this device, and not once the user has said "remember".
-  // Either way the auto-load is one step for the user — there is no manual
-  // "Load model" click on a first visit.
-  if (await needsDownloadConfirmation()) {
+  // Offline with no model on this device: wait instead of hammering a dead
+  // network. The online handler starts the download; partial bytes from an
+  // interrupted transfer are resumed by the worker.
+  if (navigator.onLine === false && !(await isUrlCached(selectedModel.url).catch(() => false))) {
+    // No pending flag: nothing was requested yet, so the online handler still
+    // runs the metered-connection gate instead of spending data silently.
+    setStage('Offline — the model will download when the connection returns.');
+    log('Offline: the model is not on this device yet; waiting for a connection.');
+  } else if (await needsDownloadConfirmation()) {
+    // Decide whether to confirm before the (large) first download. Wi-Fi and
+    // unknown/desktop connections load straight away; a cellular or data-saver
+    // connection asks first, stating the model size — but only when the model is
+    // not already on this device, and not once the user has said "remember".
     showNetWarn();
     log('Waiting for confirmation before the model download (metered connection).');
   } else {
     autoLoadModel();
   }
 
-  // Durable storage is best-effort and never blocks the first paint. Restore
-  // the last workspace after the model path is wired so a reloaded phone shows
-  // its cut-out even while the model is still absent.
+  // Keep checking for an unmetered link: if this visit is waiting on a metered
+  // connection (or the download failed), the model still downloads in the
+  // background as soon as Wi-Fi is available.
+  startModelFetchLoop();
+}
+
+async function boot(): Promise<void> {
+  // GPU gate first: it decides which provider is offered and the default. The
+  // shared device probe lets an unverified mobile adapter stay off the default
+  // (it remains selectable; see provider-gate.ts).
+  gpuState = await detectWebGpu({ deviceClass: readDeviceMobile() ? 'mobile' : 'desktop' });
+  log(gpuState.reason);
+  // Probe whenever an adapter exists — even one the gate did not endorse — so the
+  // GPU stays selectable in Advanced options (the user is warned, not blocked).
+  if (gpuState.adapterPresent) {
+    // Only request the WebGPU-capable ORT bundle when this host can actually
+    // serve it (see webGpuRuntimeHosted). Probed before the worker starts so a
+    // host without the jsep binary never 404s the worker's importScripts.
+    runtimeHasWebGpuBundle = await webGpuRuntimeHosted();
+    log(runtimeHasWebGpuBundle ? 'WebGPU runtime files are served by this host.' : 'This host does not serve the WebGPU runtime; CPU (WASM) will be used.');
+  }
+
+  // Durable storage is best-effort and never blocks the first paint. The saved
+  // photo is restored regardless of the manifest/model: an offline launch must
+  // still show the last edit that is already on this device.
   void ensurePersistentStorage()
     .then((health) =>
       log(
@@ -6946,23 +7164,14 @@ async function boot(): Promise<void> {
       ),
     )
     .catch(() => {});
-  void (async () => {
-    try {
-      await restorePersistedProject();
-    } catch (e) {
-      log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`);
-    }
-    try {
-      await hydrateLibraryFromWorkspace();
-    } catch (e) {
-      log(`WARNING: could not list the saved projects (${e instanceof Error ? e.message : String(e)}).`);
-    }
-  })();
+  void ensureWorkspaceRestored();
 
-  // Keep checking for an unmetered link: if this visit is waiting on a metered
-  // connection (or the download failed), the model still downloads in the
-  // background as soon as Wi-Fi is available.
-  startModelFetchLoop();
+  if (await tryLoadManifest()) {
+    await startEngine();
+  } else {
+    scheduleManifestRetry();
+  }
+
   // React immediately to a mid-session switch: pause an in-flight download the
   // moment the link becomes metered (the periodic loop already handles the
   // reverse, Wi-Fi returning).
@@ -7005,6 +7214,73 @@ function watchConnectionChanges(): void {
   });
 }
 
+// ——— Online / offline ———
+// Losing the connection is not a dead end: the partial model bytes stay in
+// IndexedDB and the same page resumes (or starts over) when the browser reports
+// that it is online again. No reload prompt and no automatic popup on launch.
+async function handleOnline(): Promise<void> {
+  log('Connection restored.');
+  if (!engineStarted) {
+    if (!(await tryLoadManifest())) return;
+    stopManifestRetry();
+    clearDeferredNotice();
+    await startEngine();
+    return;
+  }
+  // A cold offline launch can reach the manifest and model setup but fail to
+  // fetch the ORT runtime files. Recreate the worker now that the network is
+  // back, then resume the model from the bytes already on this device.
+  if (workerFailed) {
+    log('Online: restarting the inference worker.');
+    worker?.terminate();
+    worker = null;
+    workerFailed = false;
+    await initWorker();
+  }
+  if (!selectedModel || modelReady || modelLoadInFlight) return;
+  const cached = await isUrlCached(selectedModel.url).catch(() => false);
+  const downloadFailed = !!modelError && classifyError(modelError) === 'download';
+  const shouldResume = cached || pendingModelResume || downloadFailed;
+  pendingModelResume = false;
+  modelError = null;
+  hideRecovery();
+  clearDeferredNotice();
+  if (shouldResume) {
+    setStage('Connection restored — resuming the model download…');
+    log('Online: resuming the model download.');
+    loadSelectedModel();
+    return;
+  }
+  // Nothing was requested before the drop: run the normal gate so a metered
+  // connection still asks before spending data.
+  await ensureModelLoaded();
+}
+
+function handleOffline(): void {
+  log('Offline.');
+  if (modelLoadInFlight) {
+    log('Offline: pausing the model download; the bytes already received are kept.');
+    worker?.postMessage({ kind: 'cancel-model', reason: 'offline' });
+    return;
+  }
+  if (!modelReady) {
+    // Only an interrupted/failed transfer is resumed without asking again. A
+    // cold offline launch has no consent yet, so the online handler runs the
+    // metered gate.
+    if (modelError && classifyError(modelError) === 'download') {
+      pendingModelResume = true;
+      // The recovery panel's only useful action would be "retry", which cannot
+      // work until the connection returns; the online handler retries for us.
+      modelError = null;
+      hideRecovery();
+    }
+    setStage('Offline — waiting for a connection…');
+  }
+}
+
+window.addEventListener('online', () => void handleOnline());
+window.addEventListener('offline', handleOffline);
+
 // Besides the one-shot load at boot, the page checks on a timer whether the
 // model still needs downloading, so a visit that started on a metered link (or
 // whose download failed) warms the on-device cache as soon as an unmetered link
@@ -7028,6 +7304,12 @@ function stopModelFetchLoop(): void {
 
 async function modelFetchTick(): Promise<void> {
   if (!selectedModel || workerFailed) return;
+  // A failed attempt waits for the online event or an explicit retry; retrying
+  // every couple of seconds would hammer a host that is genuinely missing the
+  // model.
+  if (modelError) return;
+  // The online event owns the resume; a dead link must not start a request.
+  if (navigator.onLine === false) return;
   const cached = modelReady || (await isUrlCached(selectedModel.url).catch(() => false));
   if (cached) {
     // The model is loaded or already on this device; the loop has nothing left to do.
@@ -7058,6 +7340,9 @@ async function modelFetchTick(): Promise<void> {
 // metered. Consent is per-session; it is never remembered across visits.
 async function needsDownloadConfirmation(): Promise<boolean> {
   if (!selectedModel) return false;
+  // Offline there is nothing to confirm yet; the online handler starts the
+  // transfer, and the prompt (if any) is evaluated then.
+  if (navigator.onLine === false) return false;
   // An explicit ?model=/?provider= override is a deliberate, scripted choice,
   // and an automated (WebDriver) session must never block on a modal — CI's
   // Chromium reports a metered-looking connection, which would otherwise stall
@@ -7132,6 +7417,22 @@ function settleDownloadPrompt(confirmed: boolean): void {
 async function ensureModelLoaded(force = false): Promise<boolean> {
   if (!force && (modelLoadInFlight || modelReady)) return true;
   if (modelLoadInFlight) return true;
+  flushDeferredNotice();
+  // A photo action while offline: say so once (the user acted), keep the app
+  // usable, and let the online handler start the download. A model already on
+  // this device can still load without the network.
+  if (navigator.onLine === false && selectedModel) {
+    const cached = await isUrlCached(selectedModel.url).catch(() => false);
+    if (!cached) {
+      pendingModelResume = true;
+      setStage('Offline — the model will download when the connection returns.');
+      showToast('You are offline. The model download will resume automatically when you reconnect.', {
+        kind: 'warn',
+        title: 'Offline',
+      });
+      return false;
+    }
+  }
   if (await needsDownloadConfirmation()) {
     const confirmed = await requestDownloadConfirmation();
     // The prompt's confirm button starts the download itself; this covers a

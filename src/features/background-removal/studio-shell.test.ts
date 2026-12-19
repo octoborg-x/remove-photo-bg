@@ -180,7 +180,10 @@ describe('studio shell wiring (main.ts + index.html)', () => {
 
   it('drives the download menu from the step result', () => {
     expect(MAIN).toMatch(/function updateDownloadUi\(/);
-    expect(MAIN).toMatch(/studioView\.tab === 'step' && studioView\.hasResult && !retouchModeOpen/);
+    // The row stays visible while crop/resize/text/retouch is open, so the
+    // active tool can be toggled off from the same controls.
+    expect(MAIN).toMatch(/const hasPhoto = studioView\.tab === 'step' && studioView\.hasResult;/);
+    expect(MAIN).not.toMatch(/hasPhoto =[\s\S]{0,120}!retouchModeOpen/);
     // The old background & export block and its collapse control are gone.
     expect(HTML).not.toContain('id="exportBar"');
     expect(HTML).not.toContain('id="bottomBarCollapse"');

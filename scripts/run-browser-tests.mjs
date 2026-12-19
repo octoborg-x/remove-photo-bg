@@ -1312,10 +1312,10 @@ try {
       };
     });
     record(
-      'opening retouch hides the download and colour controls and shows the brush canvas',
+      'opening retouch keeps the action toolbar visible and shows the brush canvas',
       retouchSave.openState.panelHidden === false &&
-        retouchSave.openState.downloadHidden === true &&
-        retouchSave.openState.colorHidden === true &&
+        retouchSave.openState.downloadHidden === false &&
+        retouchSave.openState.colorHidden === false &&
         retouchSave.openState.canvas === true,
       `panel ${retouchSave.openState.panelHidden} download ${retouchSave.openState.downloadHidden} colour ${retouchSave.openState.colorHidden} canvas ${retouchSave.openState.canvas}`,
     );
@@ -1477,7 +1477,14 @@ try {
       bg: getComputedStyle(document.body).backgroundColor,
     }));
     await page.evaluate(() => document.getElementById('themeToggle').click());
-    await sleep(500);
+    await page
+      .waitForFunction(
+        (before) => getComputedStyle(document.body).backgroundColor !== before,
+        { timeout: 5000 },
+        themeBefore.bg,
+      )
+      .catch(() => {});
+    await sleep(200);
     const themeAfter = await page.evaluate(() => ({
       attr: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
@@ -1515,13 +1522,13 @@ try {
         else document.documentElement.setAttribute('data-theme', theme);
       }, t);
     await setTheme('light');
-    await sleep(500);
+    await sleep(800);
     const brandLight = await brandState();
     await setTheme('dark');
-    await sleep(500);
+    await sleep(800);
     const brandDark = await brandState();
     await page.evaluate(() => window.scrollTo(0, 400));
-    await sleep(500);
+    await sleep(800);
     const brandDarkScrolled = await brandState();
     await page.evaluate(() => window.scrollTo(0, 0));
     await setTheme(null);
@@ -1984,8 +1991,20 @@ try {
       timeout: 10000,
     });
     const cropOpen = await page.evaluate(() => {
-      const img = document.getElementById('imageEditImage').getBoundingClientRect();
+      const imageEl = document.getElementById('imageEditImage');
+      const img = imageEl.getBoundingClientRect();
       const box = document.getElementById('imageEditCropBox').getBoundingClientRect();
+      // The product, not the bordered stage: the crop preview must match the
+      // rectangle the result image actually occupied before the tool opened.
+      const product = document
+        .querySelector('.resultCompare .compareAfter')
+        ?.getBoundingClientRect();
+      const naturalW = imageEl.naturalWidth || 1;
+      const naturalH = imageEl.naturalHeight || 1;
+      const fit = product
+        ? Math.min(product.width / naturalW, product.height / naturalH)
+        : 0;
+      const toolbar = ['downloadMenuBtn', 'bgColorButton', 'cropButton', 'resizeButton', 'textButton', 'resultEditToggle'];
       return {
         title: document.getElementById('imageEditTitle')?.textContent ?? '',
         x: document.getElementById('imageEditX')?.value ?? '',
@@ -1994,6 +2013,13 @@ try {
         h: document.getElementById('imageEditH')?.value ?? '',
         boxWidth: Math.round(box.width),
         image: { x: img.x, y: img.y, w: img.width, h: img.height },
+        expected: { w: naturalW * fit, h: naturalH * fit },
+        dockVisible: document.getElementById('photoActionDock')?.hidden === false,
+        dockInSidebar: !!document.querySelector('#photoSidebar #photoToolPanel'),
+        toolbarVisible: toolbar.every((id) => {
+          const el = document.getElementById(id);
+          return el && !el.hidden;
+        }),
       };
     });
     record(
@@ -2005,6 +2031,15 @@ try {
         Number(cropOpen.h) === Number(originalDims[2]) &&
         cropOpen.boxWidth > 0,
       `${cropOpen.w}×${cropOpen.h} box ${cropOpen.boxWidth}`,
+    );
+    record(
+      'opening crop keeps the product at its displayed size, outside the editor sidebar',
+      cropOpen.dockVisible &&
+        !cropOpen.dockInSidebar &&
+        cropOpen.toolbarVisible &&
+        Math.abs(cropOpen.image.w - cropOpen.expected.w) <= 1 &&
+        Math.abs(cropOpen.image.h - cropOpen.expected.h) <= 1,
+      `dock ${cropOpen.dockVisible} inSidebar ${cropOpen.dockInSidebar} toolbar ${cropOpen.toolbarVisible} image ${cropOpen.image.w.toFixed(1)}×${cropOpen.image.h.toFixed(1)} expected ${cropOpen.expected.w.toFixed(1)}×${cropOpen.expected.h.toFixed(1)}`,
     );
 
     const r = cropOpen.image;
@@ -2074,6 +2109,43 @@ try {
       cropped.download,
     );
 
+    // Switching tools replaces the panel instead of stacking both, and pressing
+    // the active tool again closes it while the action row stays put.
+    await page.click('#cropButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false);
+    await page.click('#resizeButton');
+    await page.waitForFunction(
+      () => document.getElementById('imageEditTitle')?.textContent === 'Resize photo',
+    );
+    const switchedTool = await page.evaluate(() => ({
+      cropHidden: document.getElementById('imageEditCropBox')?.hidden,
+      resizeHidden: document.getElementById('imageEditResizeFrame')?.hidden,
+      dockHidden: document.getElementById('photoActionDock')?.hidden,
+      toolbarVisible: ['downloadMenuBtn', 'cropButton', 'resizeButton', 'textButton'].every((id) => {
+        const el = document.getElementById(id);
+        return el && !el.hidden;
+      }),
+    }));
+    record(
+      'switching to another action tool replaces the open panel and keeps the toolbar',
+      switchedTool.cropHidden === true &&
+        switchedTool.resizeHidden === false &&
+        switchedTool.dockHidden === false &&
+        switchedTool.toolbarVisible,
+      `cropHidden ${switchedTool.cropHidden} resizeHidden ${switchedTool.resizeHidden} dock ${switchedTool.dockHidden} toolbar ${switchedTool.toolbarVisible}`,
+    );
+    await page.click('#resizeButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true);
+    const closedTool = await page.evaluate(() => ({
+      dockHidden: document.getElementById('photoActionDock')?.hidden,
+      overlayHidden: document.getElementById('imageEditOverlay')?.hidden,
+    }));
+    record(
+      'pressing the active tool again closes its panel',
+      closedTool.dockHidden === true && closedTool.overlayHidden === true,
+      `dock ${closedTool.dockHidden} overlay ${closedTool.overlayHidden}`,
+    );
+
     await page.click('#resizeButton');
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false, {
       timeout: 10000,
@@ -2084,10 +2156,9 @@ try {
         const img = document.getElementById('imageEditImage')?.getBoundingClientRect();
         const handle = document.getElementById('imageEditResizeHandle')?.getBoundingClientRect();
         if (!img || !handle || img.width === 0) return false;
-        return (
-          Math.abs(handle.left + handle.width / 2 - img.right) <= 3 &&
-          Math.abs(handle.top + handle.height / 2 - img.bottom) <= 3
-        );
+        // The corner handle sits inside the frame so it stays visible when the
+        // preview fills the stage edge to edge.
+        return Math.abs(handle.right - img.right) <= 3 && Math.abs(handle.bottom - img.bottom) <= 3;
       },
       { timeout: 10000 },
     );
@@ -2275,7 +2346,9 @@ try {
           ir.left >= sr.left - 0.5 &&
           ir.right <= sr.right + 0.5,
         handleInside: hr.top >= sr.top && hr.bottom <= sr.bottom && hr.left >= sr.left && hr.right <= sr.right,
-        border: parseFloat(cs.borderTopWidth) > 0,
+        border:
+          parseFloat(cs.borderTopWidth) > 0 ||
+          (parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none'),
         checker: cs.backgroundImage !== 'none',
         stageHeight: Math.round(sr.height),
         imageHeight: Math.round(ir.height),
@@ -2345,19 +2418,19 @@ try {
         input: document.getElementById('textToolInput')?.value ?? '',
         boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
         glyph: glyph?.textContent ?? '',
-        downloadHidden: document.getElementById('downloadMenuBtn')?.hidden === true,
+        downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
         stage: !!document.querySelector('.resultCompare .compareStage'),
       };
     });
     record(
-      'the text tool opens with an editable layer over the product stage',
+      'the text tool opens with an editable layer and keeps the action toolbar',
       textOpen.title === 'Add text' &&
         textOpen.input === 'Your text' &&
         textOpen.boxes === 1 &&
         textOpen.glyph === 'Your text' &&
-        textOpen.downloadHidden &&
+        textOpen.downloadVisible &&
         textOpen.stage,
-      `boxes ${textOpen.boxes} glyph ${JSON.stringify(textOpen.glyph)} downloadHidden ${textOpen.downloadHidden}`,
+      `boxes ${textOpen.boxes} glyph ${JSON.stringify(textOpen.glyph)} downloadVisible ${textOpen.downloadVisible}`,
     );
 
     const typedText = await page.evaluate(() => {
@@ -2895,6 +2968,15 @@ try {
   }
   {
     const page = await browser.newPage();
+    // The manifest is cached in localStorage and the service worker shell, so a
+    // cold visit is required to exercise the "no copy anywhere" failure. (With
+    // a cached copy the app is expected to boot offline instead.)
+    const cdp = await page.createCDPSession();
+    await cdp.send('Storage.clearDataForOrigin', {
+      origin: pageUrl.origin,
+      storageTypes: 'all',
+    });
+    await cdp.send('Network.clearBrowserCache');
     await page.setRequestInterception(true);
     page.on('request', (req) => {
       if (/\/models-manifest\.json/.test(req.url())) req.abort();
@@ -3296,6 +3378,9 @@ try {
       () => document.getElementById('studio')?.dataset.busy === 'true',
       { timeout: 60000 },
     );
+    // Let the run-start message finish its own tab reset before switching, or
+    // it can land after this click and send the panel back to Photo.
+    await sleep(200);
     await page.evaluate(() => document.getElementById('tabLibrary').click());
     await page.waitForFunction(
       () => document.getElementById('panelLibrary')?.hidden === false,

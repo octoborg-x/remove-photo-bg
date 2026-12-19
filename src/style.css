@@ -5921,6 +5921,7 @@ button {
 
 /* ——— Photo result workspace: product stage above a full-width tool panel ——— */
 .photoWorkspace {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
@@ -5930,6 +5931,80 @@ button {
 }
 .photoWorkspace[data-sidebar-open='false'] {
   grid-template-rows: minmax(0, 1fr);
+}
+/* ——— Active photo tool dock ———
+   The crop/resize/text panel lives beside the image, never inside the Editor
+   Tools sidebar. It is perpendicular to that sidebar: when the editor tools are
+   at the bottom, the tool dock takes the right column; when they are on the
+   right, the dock takes the bottom row. When there is not enough width for a
+   real column, the dock overlays the editor sidebar instead of squeezing the
+   product. */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-side-height, 42%), 60%);
+  grid-template-areas:
+    'preview action'
+    'sidebar action';
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'][data-editor-side='right'] {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-action-height, 38%), 60%);
+  grid-template-areas:
+    'preview sidebar'
+    'action sidebar';
+}
+.photoWorkspace[data-sidebar-open='false'][data-action-dock='open'][data-action-dock-mode='side'] {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 42%);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'preview action';
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoPreviewCol {
+  grid-area: preview;
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoSidebar {
+  grid-area: sidebar;
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoActionDock {
+  grid-area: action;
+}
+.photoActionDock {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  border-radius: 0.75rem;
+  background: var(--studio-surface, var(--color-white));
+  overflow: hidden;
+}
+.photoActionDock[hidden] {
+  display: none;
+}
+.photoActionDock .photoToolPanel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 0;
+}
+/* Overlay fallback: the dock covers the Editor Tools sidebar (bottom on the
+   default desktop layout, right when the editor tools are on the right). */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='overlay'] .photoActionDock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 8;
+  height: min(var(--photo-action-height, 42%), 60%);
+  box-shadow: 0 18px 40px rgb(15 23 42 / 0.22);
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='overlay'][data-editor-side='right'] .photoActionDock {
+  left: auto;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(22rem, 78%);
+  height: auto;
 }
 .photoPreviewCol {
   min-width: 0;
@@ -6440,7 +6515,12 @@ body.photo-sidebar-resizing * {
   min-height: 0;
   max-height: none;
   border-radius: 0;
-  border: 1px solid var(--color-slate-200);
+  /* No layout border and no extra inset: the preview must occupy exactly the
+     same rectangle as the result product. The visual edge is an outline, which
+     paints without taking a pixel from the product. */
+  border: 0;
+  outline: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  outline-offset: -1px;
 }
 .imageEditStage {
   position: relative;
@@ -6454,7 +6534,7 @@ body.photo-sidebar-resizing * {
 }
 .imageEditCanvasWrap {
   position: absolute;
-  inset: 0.75rem;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6471,7 +6551,11 @@ body.photo-sidebar-resizing * {
 .imageEditCropBox {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px solid var(--color-blue-600);
+  /* The frame is an outline, not a border: the rectangle itself still maps 1:1
+     to the product pixels and the overlay does not shrink the photo. */
+  border: 0;
+  outline: 1.5px solid var(--color-blue-600);
+  outline-offset: -1.5px;
   box-shadow: 0 0 0 9999px rgb(15 23 42 / 0.45);
   cursor: move;
   touch-action: none;
@@ -6496,18 +6580,20 @@ body.photo-sidebar-resizing * {
   border: 1.5px solid var(--color-blue-600);
   background: var(--color-white);
 }
-.imageEditHandle[data-handle='nw'] { left: -0.3rem; top: -0.3rem; cursor: nwse-resize; }
-.imageEditHandle[data-handle='n'] { left: 50%; top: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
-.imageEditHandle[data-handle='ne'] { right: -0.3rem; top: -0.3rem; cursor: nesw-resize; }
-.imageEditHandle[data-handle='e'] { right: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
-.imageEditHandle[data-handle='se'] { right: -0.3rem; bottom: -0.3rem; cursor: nwse-resize; }
-.imageEditHandle[data-handle='s'] { left: 50%; bottom: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
-.imageEditHandle[data-handle='sw'] { left: -0.3rem; bottom: -0.3rem; cursor: nesw-resize; }
-.imageEditHandle[data-handle='w'] { left: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditHandle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.imageEditHandle[data-handle='n'] { left: 50%; top: 0; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='ne'] { right: 0; top: 0; cursor: nesw-resize; }
+.imageEditHandle[data-handle='e'] { right: 0; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditHandle[data-handle='se'] { right: 0; bottom: 0; cursor: nwse-resize; }
+.imageEditHandle[data-handle='s'] { left: 50%; bottom: 0; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='sw'] { left: 0; bottom: 0; cursor: nesw-resize; }
+.imageEditHandle[data-handle='w'] { left: 0; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
 .imageEditResizeFrame {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px dashed var(--color-blue-600);
+  border: 0;
+  outline: 1.5px dashed var(--color-blue-600);
+  outline-offset: -1.5px;
   pointer-events: none;
 }
 .imageEditResizeFrame .imageEditGrid {
@@ -6525,7 +6611,7 @@ body.photo-sidebar-resizing * {
 /* Past the stage the product is clipped, so the frame's dashed edge and guides
    would sit on the container, not on the photo. Keep only the corner handles. */
 .imageEditResizeFrame[data-clipped='true'] {
-  border-color: transparent;
+  outline-color: transparent;
 }
 .imageEditResizeFrame[data-clipped='true'] .imageEditGrid {
   display: none;
@@ -6541,10 +6627,10 @@ body.photo-sidebar-resizing * {
   pointer-events: auto;
   touch-action: none;
 }
-.imageEditResizeCorner[data-corner='nw'] { left: -0.4rem; top: -0.4rem; cursor: nwse-resize; }
-.imageEditResizeCorner[data-corner='ne'] { right: -0.4rem; top: -0.4rem; cursor: nesw-resize; }
-.imageEditResizeCorner[data-corner='sw'] { left: -0.4rem; bottom: -0.4rem; cursor: nesw-resize; }
-.imageEditResizeCorner[data-corner='se'] { right: -0.4rem; bottom: -0.4rem; cursor: nwse-resize; }
+.imageEditResizeCorner[data-corner='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.imageEditResizeCorner[data-corner='ne'] { right: 0; top: 0; cursor: nesw-resize; }
+.imageEditResizeCorner[data-corner='sw'] { left: 0; bottom: 0; cursor: nesw-resize; }
+.imageEditResizeCorner[data-corner='se'] { right: 0; bottom: 0; cursor: nwse-resize; }
 .imageEditFieldGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

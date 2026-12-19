@@ -13,7 +13,6 @@ import {
   resizeToWidth,
   unitRectFromCrop,
   computeAlphaBBox,
-  type BoundingBox,
 } from './image-edit';
 
 describe('clampCropRect', () => {

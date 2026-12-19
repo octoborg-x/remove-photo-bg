@@ -141,5 +141,47 @@ export async function isUrlCached(url: string): Promise<boolean> {
     const hit = await cache.match(absolute, { ignoreVary: true });
     if (hit) return true;
   }
-  return false;
+  return isModelStoredInIndexedDb(absolute);
+}
+
+const MODEL_CACHE_DB = 'remove-bg-model-cache';
+
+/**
+ * Whether the inference worker already assembled the full model in its
+ * IndexedDB store (the resumable download's completion record). This keeps the
+ * metered preflight from asking about a download that is already on the device
+ * even when the service-worker cache was evicted or never populated.
+ *
+ * `indexedDB.databases()` is checked first: opening a missing database would
+ * create an empty one, and the worker's `onupgradeneeded` would then never run
+ * to create the object stores.
+ */
+async function isModelStoredInIndexedDb(url: string): Promise<boolean> {
+  if (typeof indexedDB === 'undefined') return false;
+  try {
+    if (typeof indexedDB.databases !== 'function') return false;
+    const databases = await indexedDB.databases();
+    if (!databases.some((db) => db.name === MODEL_CACHE_DB)) return false;
+    const db = await new Promise<IDBDatabase | null>((resolve) => {
+      const request = indexedDB.open(MODEL_CACHE_DB);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    });
+    if (!db) return false;
+    try {
+      if (!db.objectStoreNames.contains('models')) return false;
+      const record = await new Promise<{ bytes?: ArrayBuffer } | undefined>((resolve, reject) => {
+        const tx = db.transaction('models', 'readonly');
+        const get = tx.objectStore('models').get(url);
+        get.onsuccess = () => resolve(get.result);
+        get.onerror = () => reject(get.error);
+      });
+      return !!record?.bytes && record.bytes.byteLength > 0;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
 }

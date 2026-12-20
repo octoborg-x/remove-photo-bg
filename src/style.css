@@ -57,6 +57,10 @@
   --obsidian-bg-hover: light-dark(#1e293b, #ffffff);
   --obsidian-fg: light-dark(#ffffff, #070a10);
 
+  /* Brand gradient sampled from public/assets/brand/smartcutai-mark.png:
+     cyan → blue → purple. Used for the active studio-tab underline. */
+  --brand-gradient: linear-gradient(90deg, #50d6e4 0%, #559dfa 52%, #a174f9 100%);
+
   /* Ultra-soft ambient shadow reserved for floating overlays/modals/header */
   --shadow-float: light-dark(
     0 2px 8px rgba(15, 23, 42, 0.05),
@@ -3807,10 +3811,11 @@
 
   /* ——— Editor tabs ——— */
   .editorTab {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    padding: 0.4rem 0.9rem;
+    padding: 0.4rem 0.9rem 0.5rem;
     border-radius: 0.7rem;
     font-size: 0.75rem;
     font-weight: 600;
@@ -3821,9 +3826,24 @@
     cursor: pointer;
     transition: color 0.2s ease, background 0.2s ease;
   }
+  .editorTabIcon {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
+  }
   .editorTab[aria-selected='true'] {
     color: var(--color-blue-700);
     background: var(--color-blue-50);
+  }
+  .editorTab[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    left: 0.15rem;
+    right: 0.15rem;
+    bottom: 0.05rem;
+    height: 2.5px;
+    border-radius: 9999px;
+    background: var(--brand-gradient);
   }
   .editorTab:disabled {
     opacity: 0.4;
@@ -6153,6 +6173,14 @@ button {
 .photoSidebarClose svg {
   width: 0.8rem;
   height: 0.8rem;
+}
+.photoSidebarHeadActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.photoSidebarReload:hover {
+  color: var(--color-blue-600);
 }
 /* Resize handle on the panel's TOP edge (same pattern as the Console). */
 .photoSidebarResize {

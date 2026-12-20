@@ -10,9 +10,9 @@ const DB_NAME = 'remove-bg-workspace';
 const DB_VERSION = 1;
 const STORE_PROJECTS = 'projects';
 const STORE_ARTIFACTS = 'artifacts';
-export const MAX_STORED_PROJECTS = 30;
+export const MAX_STORED_PROJECTS = 60;
 /** Soft byte budget; the newest project is always kept even if it alone is larger. */
-export const MAX_STORED_BYTES = 100 * 1024 * 1024;
+export const MAX_STORED_BYTES = 256 * 1024 * 1024;
 
 export interface ProjectRecord {
   id: string;
@@ -27,6 +27,11 @@ export interface ProjectRecord {
   maskThreshold: number;
   maskFeather: number;
   thumbnailBlob: Blob;
+  /**
+   * False for a photo added to the Library before it was processed. Older
+   * records omit it and are treated as processed.
+   */
+  hasResult?: boolean;
 }
 
 /**

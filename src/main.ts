@@ -30,6 +30,7 @@ import {
 } from './features/background-removal/brush-edit';
 import { rulerLabel, rulerTicks } from './features/background-removal/photo-rulers';
 import { createTextTool, type TextTool } from './features/background-removal/text-tool';
+import { effectsAreNeutral } from './features/scenes/effects/effect-types';
 import {
   clampTextOverlay,
   drawTextOverlays,
@@ -191,7 +192,7 @@ import {
 import type { AutomationQueueItem } from './features/automation/automation-queue';
 import { VIP_MODELS, formatVipBytes, vipPlanSummary } from './domain/models/vip-models';
 import { presetStore } from './features/automation/preset-store';
-import type { PhotoPresetSettings, Preset } from './features/automation/preset-types';
+import type { PhotoPresetSettings, Preset, ScenePresetSettings } from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
 import { createSocialPanel } from './features/social/social-panel';
 import { createFilenamePrompt } from './features/background-removal/filename-prompt';
@@ -466,6 +467,8 @@ const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLB
 const cropButton = document.getElementById('cropButton') as HTMLButtonElement | null;
 const resizeButton = document.getElementById('resizeButton') as HTMLButtonElement | null;
 const textButton = document.getElementById('textButton') as HTMLButtonElement | null;
+const photoUndoBtn = document.getElementById('photoUndoBtn') as HTMLButtonElement | null;
+const photoRedoBtn = document.getElementById('photoRedoBtn') as HTMLButtonElement | null;
 // Photo result workspace: the product stage plus the right-hand (bottom on
 // phones) tool sidebar. The sidebar holds the layer list and the crop/resize
 // fields; its visibility is independent of the engine sidebar on the left.
@@ -474,6 +477,7 @@ const photoSidebarEl = document.getElementById('photoSidebar') as HTMLElement | 
 const photoSidebarResizeEl = document.getElementById('photoSidebarResize') as HTMLElement | null;
 const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as HTMLButtonElement | null;
 const photoSidebarCloseBtn = document.getElementById('photoSidebarClose') as HTMLButtonElement | null;
+const photoSidebarReloadBtn = document.getElementById('photoSidebarReload') as HTMLButtonElement | null;
 const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
 const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
 const photoLayerTextToggleBtn = document.getElementById('photoLayerTextToggle') as HTMLButtonElement | null;
@@ -601,6 +605,34 @@ let textVisibleSnapshot = true;
 let textSessionSnapshot: TextOverlay[] = [];
 let textTool: TextTool | null = null;
 
+// ——— Photo-tab history (undo / redo) ———
+// One stack covers every pixel-changing edit in the Photo tab (inference, crop,
+// resize, text, retouch, a flattened scene) and the layer settings that ride
+// with it. The finished pixels are kept as PNG data URLs so a long history does
+// not pin dozens of full-resolution RGBA canvases in memory; `imageData` and
+// `alpha` are shared references because every edit replaces (never mutates) them.
+interface PhotoHistorySnapshot {
+  label: string;
+  resultUrl: string;
+  preview: HTMLCanvasElement;
+  imageData: ImageData | null;
+  alpha: Uint8ClampedArray | null;
+  beforeUrl: string | null;
+  textOverlays: TextOverlay[];
+  textBaseUrl: string | null;
+  textVisible: boolean;
+  background: BackgroundChoice;
+  scene: ScenePresetSettings;
+  sceneEnabled: boolean;
+  bgVisible: boolean;
+  productVisible: boolean;
+  productOffset: { x: number; y: number };
+}
+const PHOTO_HISTORY_LIMIT = 10;
+let photoHistory: PhotoHistorySnapshot[] = [];
+let photoHistoryIndex = -1;
+let historyApplying = false;
+
 // ——— Session library ———
 // The images processed during this browser session. Pure state lives in
 // session-library.ts; the blobs (for re-opening an entry) and the display name
@@ -726,7 +758,9 @@ function renderStudioView(): void {
     libraryMenuWrapEl.hidden = studioView.tab !== 'library';
   }
   if (studioView.tab !== 'library') closeLibraryMenu();
-  tabButtons.step.textContent = stepTitle(studioView);
+  const stepLabel = tabButtons.step.querySelector<HTMLElement>('.editorTabLabel');
+  if (stepLabel) stepLabel.textContent = stepTitle(studioView);
+  else tabButtons.step.textContent = stepTitle(studioView);
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
@@ -1359,6 +1393,7 @@ function clearOutput(): void {
   lastResultAlpha = null;
   scenePanel.refreshProduct(true);
   setResultCompare(false);
+  clearPhotoHistory();
   if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = true;
   outputSection.hidden = true;
   updateDownloadUi();
@@ -1452,10 +1487,22 @@ function setResultCompare(on: boolean): void {
   syncUnifiedStage();
 }
 
-resultCompareToggleBtn?.addEventListener('click', () => {
+function toggleResultCompare(): void {
   const next = !resultCompareOn;
-  if (next) closeOtherActionTools('compare');
-  setResultCompare(next);
+  if (!next) {
+    setResultCompare(false);
+    return;
+  }
+  closeOtherActionTools('compare');
+  if (!sceneCompositeNeedsBaking()) {
+    setResultCompare(true);
+    return;
+  }
+  void bakeSceneForEditing().then(() => setResultCompare(true));
+}
+
+resultCompareToggleBtn?.addEventListener('click', () => {
+  toggleResultCompare();
 });
 
 function initExportFormat(): ExportFormat {
@@ -1825,6 +1872,7 @@ function commitEditedResult(
   updateRetouchUi();
   updateReprocessButton();
   queuePersistEditedProject(canvas);
+  recordPhotoHistory(message);
   log(message);
 }
 
@@ -1889,8 +1937,73 @@ function closeOtherActionTools(keep: 'crop' | 'resize' | 'text' | 'retouch' | 'c
   updatePhotoToolState();
 }
 
-function openCropDialog(): void {
+let sceneBaking = false;
+
+/** True when a scene, shadow or a non-neutral photography effect is visible. */
+function sceneCompositeNeedsBaking(): boolean {
+  const summary = scenePanel.getSummary();
+  if (summary.sceneEnabled || summary.shadowEnabled) return true;
+  const effects = scenePanel.getPresetSettings().effects;
+  return effects.enabled && !effectsAreNeutral(effects);
+}
+
+/**
+ * Bakes an active Scene composite (scene + shadow + photography effects) into
+ * the editable result so crop, resize, text and compare operate on the new
+ * product environment at its export dimensions instead of the raw cut-out.
+ * Returns true when a composite was flattened.
+ */
+async function bakeSceneForEditing(): Promise<boolean> {
+  if (sceneBaking || !lastResultCanvas || !sceneCompositeNeedsBaking()) return false;
+  sceneBaking = true;
+  try {
+    const size = scenePanel.getOutputSize();
+    const composite = await scenePanel.renderFrame(size.width, size.height);
+    if (!composite) {
+      log('WARNING: the scene composite could not be rendered; editing the cut-out instead.');
+      return false;
+    }
+    // The flattened pixels now carry the scene, so the scene layers turn off
+    // rather than compositing a second time on top of them.
+    scenePanel.setSceneEnabled(false);
+    scenePanel.setShadowEnabled(false);
+    scenePanel.setEffectsEnabled(false);
+    lastResultCanvas = composite;
+    productOffset = { x: 0, y: 0 };
+    lastPreviewCanvas = previewCanvas(composite);
+    lastResultImageData =
+      composite.getContext('2d', { willReadFrequently: true })?.getImageData(
+        0,
+        0,
+        composite.width,
+        composite.height,
+      ) ?? null;
+    lastResultAlpha = alphaBytesFromCanvas(composite);
+    resultRevision += 1;
+    // Text already baked into the cut-out is part of the composite; drop the
+    // editable copy so re-opening the text tool cannot draw it twice.
+    if (textOverlays.length > 0) clearTextSession();
+    scenePanel.refreshProduct(true);
+    outputSection.hidden = false;
+    renderResultPreview();
+    applyFormatUi();
+    updateDownloadUi();
+    updateRetouchUi();
+    storeLibraryResult(composite);
+    queuePersistEditedProject(composite);
+    syncUnifiedStage();
+    recordPhotoHistory('Scene background');
+    log(`Scene: flattened ${size.width} × ${size.height} into the editable product.`);
+    return true;
+  } finally {
+    sceneBaking = false;
+  }
+}
+
+async function openCropDialog(): Promise<void> {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  await bakeSceneForEditing();
+  if (!lastResultCanvas || !lastPreviewCanvas) return;
   closeOtherActionTools('crop');
   // The crop box must map to the whole cut-out, so hide the before/after split.
   setResultCompare(false);
@@ -1903,8 +2016,10 @@ function openCropDialog(): void {
   syncUnifiedStage();
 }
 
-function openResizeDialog(): void {
+async function openResizeDialog(): Promise<void> {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  await bakeSceneForEditing();
+  if (!lastResultCanvas || !lastPreviewCanvas) return;
   closeOtherActionTools('resize');
   setResultCompare(false);
   const source = lastResultCanvas;
@@ -1981,6 +2096,151 @@ function cloneTextOverlays(list: readonly TextOverlay[]): TextOverlay[] {
   return list.map((overlay) => ({ ...overlay }));
 }
 
+// ——— Photo-tab history ———
+
+function capturePhotoHistory(label: string): PhotoHistorySnapshot | null {
+  if (!lastResultCanvas || !lastPreviewCanvas) return null;
+  let resultUrl: string;
+  let textBaseUrl: string | null = null;
+  try {
+    resultUrl = lastResultCanvas.toDataURL('image/png');
+    if (textBaseCanvas) textBaseUrl = textBaseCanvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+  return {
+    label,
+    resultUrl,
+    preview: cloneCanvas(lastPreviewCanvas),
+    imageData: lastResultImageData,
+    alpha: lastResultAlpha,
+    beforeUrl: resultCompareBeforeUrl,
+    textOverlays: cloneTextOverlays(textOverlays),
+    textBaseUrl,
+    textVisible: photoTextVisible,
+    background: { ...background },
+    scene: scenePanel.getPresetSettings(),
+    sceneEnabled: scenePanel.isSceneEnabled(),
+    bgVisible: photoBgVisible,
+    productVisible: photoProductVisible,
+    productOffset: { ...productOffset },
+  };
+}
+
+function clearPhotoHistory(): void {
+  photoHistory = [];
+  photoHistoryIndex = -1;
+  updatePhotoHistoryUi();
+}
+
+/** Starts a fresh history at the current pixels (new inference / restored project). */
+function resetPhotoHistory(label: string): void {
+  const snapshot = capturePhotoHistory(label);
+  photoHistory = snapshot ? [snapshot] : [];
+  photoHistoryIndex = snapshot ? 0 : -1;
+  updatePhotoHistoryUi();
+}
+
+/** Pushes the current pixels as a new undoable step. */
+function recordPhotoHistory(label: string): void {
+  const snapshot = capturePhotoHistory(label);
+  if (!snapshot) return;
+  if (photoHistoryIndex < photoHistory.length - 1) {
+    photoHistory = photoHistory.slice(0, photoHistoryIndex + 1);
+  }
+  photoHistory.push(snapshot);
+  if (photoHistory.length > PHOTO_HISTORY_LIMIT) photoHistory.shift();
+  photoHistoryIndex = photoHistory.length - 1;
+  updatePhotoHistoryUi();
+}
+
+async function canvasFromDataUrl(url: string): Promise<HTMLCanvasElement | null> {
+  try {
+    return canvasFromImage(await loadImageElement(url));
+  } catch {
+    return null;
+  }
+}
+
+async function applyPhotoHistorySnapshot(snapshot: PhotoHistorySnapshot): Promise<void> {
+  if (historyApplying) return;
+  historyApplying = true;
+  updatePhotoHistoryUi();
+  try {
+    const result = await canvasFromDataUrl(snapshot.resultUrl);
+    if (!result) return;
+    const textBase = snapshot.textBaseUrl ? await canvasFromDataUrl(snapshot.textBaseUrl) : null;
+    lastResultCanvas = result;
+    lastPreviewCanvas = cloneCanvas(snapshot.preview);
+    lastResultImageData = snapshot.imageData;
+    lastResultAlpha = snapshot.alpha ? new Uint8ClampedArray(snapshot.alpha) : alphaBytesFromCanvas(result);
+    resultCompareBeforeUrl = snapshot.beforeUrl;
+    textOverlays = cloneTextOverlays(snapshot.textOverlays);
+    textBaseCanvas = textBase;
+    textBasePreview = textBase ? previewFromCanvas(textBase) : null;
+    photoTextVisible = snapshot.textVisible;
+    background = snapshot.background;
+    saveBackground();
+    updateBackgroundUi();
+    const target = formatForChoice(background);
+    if (target !== exportFormat) setExportFormat(target);
+    photoBgVisible = snapshot.bgVisible;
+    photoProductVisible = snapshot.productVisible;
+    productOffset = { ...snapshot.productOffset };
+    scenePanel.applyPresetSettings(snapshot.scene, snapshot.sceneEnabled);
+    resultRevision += 1;
+    outputSection.hidden = false;
+    renderResultPreview();
+    applyFormatUi();
+    studioView = reduceStudio(studioView, { type: 'show-background' });
+    renderStudioView();
+    updateRetouchUi();
+    updateReprocessButton();
+    storeLibraryResult(lastResultCanvas);
+    queuePersistEditedProject(lastResultCanvas);
+    syncUnifiedStage();
+    updatePhotoToolState();
+    updatePhotoHistoryUi();
+    log(`History: ${snapshot.label}.`);
+  } finally {
+    historyApplying = false;
+    updatePhotoHistoryUi();
+  }
+}
+
+async function undoPhotoHistory(): Promise<void> {
+  if (historyApplying || photoHistoryIndex <= 0) return;
+  closeOtherActionTools('compare');
+  photoHistoryIndex -= 1;
+  await applyPhotoHistorySnapshot(photoHistory[photoHistoryIndex]);
+}
+
+async function redoPhotoHistory(): Promise<void> {
+  if (historyApplying || photoHistoryIndex >= photoHistory.length - 1) return;
+  closeOtherActionTools('compare');
+  photoHistoryIndex += 1;
+  await applyPhotoHistorySnapshot(photoHistory[photoHistoryIndex]);
+}
+
+function updatePhotoHistoryUi(): void {
+  const available = photoHistory.length > 0 && studioView.hasResult;
+  if (photoUndoBtn) {
+    photoUndoBtn.hidden = !available;
+    photoUndoBtn.disabled = photoHistoryIndex <= 0 || historyApplying;
+  }
+  if (photoRedoBtn) {
+    photoRedoBtn.hidden = !available;
+    photoRedoBtn.disabled = photoHistoryIndex >= photoHistory.length - 1 || historyApplying;
+  }
+}
+
+photoUndoBtn?.addEventListener('click', () => {
+  void undoPhotoHistory();
+});
+photoRedoBtn?.addEventListener('click', () => {
+  void redoPhotoHistory();
+});
+
 function beginTextSession(): void {
   if (!lastResultCanvas || !lastPreviewCanvas) return;
   if (!textBaseCanvas || !textBasePreview) {
@@ -2028,6 +2288,7 @@ function commitTextOverlays(overlays: readonly TextOverlay[]): void {
       ? `Text overlay applied: ${textOverlays.length} layer${textOverlays.length === 1 ? '' : 's'}.`
       : 'Text overlay removed.',
   );
+  recordPhotoHistory(textOverlays.length ? 'Text overlay' : 'Text removed');
 }
 
 /** Drops the editable text layer. The current pixels are left untouched, so a
@@ -2043,8 +2304,10 @@ function clearTextSession(): void {
   textTool?.close();
 }
 
-function openTextTool(): void {
+async function openTextTool(): Promise<void> {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  await bakeSceneForEditing();
+  if (!lastResultCanvas || !lastPreviewCanvas) return;
   closeOtherActionTools('text');
   setResultCompare(false);
   textVisibleSnapshot = photoTextVisible;
@@ -2397,6 +2660,10 @@ photoSidebarToggleBtn?.addEventListener('click', () => {
 photoSidebarCloseBtn?.addEventListener('click', () => {
   if (photoSidebarEl?.dataset.toolMode === 'replace' && closeActivePhotoTool()) return;
   setPhotoSidebarOpen(false);
+});
+photoSidebarReloadBtn?.addEventListener('click', () => {
+  scenePanel.reloadAssets();
+  log('Scene images reloaded.');
 });
 setPhotoSidebarOpen(true);
 
@@ -3001,6 +3268,7 @@ async function saveRetouch(): Promise<void> {
     updateDownloadUi();
     updateReprocessButton();
     queuePersistEditedProject(canvas);
+    recordPhotoHistory('Retouch');
     log(
       `Manual retouch saved: ${strokes.length} stroke${strokes.length === 1 ? '' : 's'}, ` +
         `cleanup ${cleanupApplied ? 'applied' : 'not applied'}.`,
@@ -3690,14 +3958,22 @@ async function addLibraryFiles(files: File[]): Promise<void> {
     }
     const entryId = session.nextId;
     libraryBlobs.set(entryId, sourceBlob);
+    const entryName = file.name || `Photo ${entryId}`;
     applySession({
       type: 'add',
-      name: file.name || `Photo ${entryId}`,
+      name: entryName,
       width: sourceScale.width,
       height: sourceScale.height,
       originalUrl: displayUrl,
       createdAt: Date.now(),
     });
+    await persistLibraryAddition(
+      entryId,
+      entryName,
+      sourceBlob,
+      sourceScale.width,
+      sourceScale.height,
+    ).catch((e) => log(`Library: could not save ${entryName} (${e instanceof Error ? e.message : String(e)}).`));
     addedCount += 1;
   }
   if (addedCount > 0) {
@@ -3944,6 +4220,7 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
   applyFormatUi();
   studioResult();
   setStudioTab('step', true);
+  resetPhotoHistory('Library cut-out');
   log(`Reopened library cut-out (${entry.width}x${entry.height}).`);
 }
 
@@ -4129,6 +4406,7 @@ function projectMeta(thumbnail: Blob): ProjectRecord | null {
     maskThreshold: maskAdjust.threshold,
     maskFeather: maskAdjust.feather,
     thumbnailBlob: thumbnail,
+    hasResult: true,
   };
 }
 
@@ -4210,6 +4488,56 @@ function queuePersistProject(
     .catch((e) =>
       log(`WARNING: could not persist the workspace (${e instanceof Error ? e.message : String(e)}).`),
     );
+}
+
+/**
+ * Persists a photo added straight to the Library (no cut-out yet) so a reload
+ * brings every card back, not just the processed ones. The card reopens as an
+ * unprocessed photo waiting for inference.
+ */
+async function persistLibraryAddition(
+  entryId: number,
+  name: string,
+  sourceBlob: Blob,
+  width: number,
+  height: number,
+): Promise<void> {
+  if (!workspacePersistenceEnabled() || libraryProjectIds.has(entryId)) return;
+  const url = URL.createObjectURL(sourceBlob);
+  try {
+    const img = await loadImageElement(url);
+    const thumbnail = await thumbnailFromCanvas(canvasFromImage(img));
+    if (!thumbnail) return;
+    const projectId = newProjectId();
+    const now = Date.now();
+    const meta: ProjectRecord = {
+      id: projectId,
+      name,
+      createdAt: now,
+      updatedAt: now,
+      width,
+      height,
+      modelId: 'unknown',
+      provider: 'library',
+      inferenceMs: 0,
+      maskThreshold: 0,
+      maskFeather: 0,
+      thumbnailBlob: thumbnail,
+      hasResult: false,
+    };
+    await saveWorkspaceItem(meta, {
+      id: projectId,
+      sourceBlob,
+      maskBuffer: new ArrayBuffer(0),
+      maskWidth: 0,
+      maskHeight: 0,
+      maskFullRes: false,
+      inputSize: 0,
+    });
+    libraryProjectIds.set(entryId, projectId);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function queuePersistEditedProject(resultCanvas: HTMLCanvasElement): void {
@@ -4386,6 +4714,15 @@ async function restoreWorkspaceProject(
     });
   }
 
+  if (!artifacts.resultBlob && artifacts.maskBuffer.byteLength === 0) {
+    // A photo added to the Library but never processed: it is already on the
+    // input stage, so just bring the user back to it.
+    currentRunStoredEntryId = null;
+    setStudioTab('step', true);
+    log(`Reopened library photo "${currentImageName}" (not processed yet).`);
+    return true;
+  }
+
   let resultCanvas: HTMLCanvasElement | null = null;
   let resultPreview: HTMLCanvasElement | null = null;
   let resultMask: Uint8ClampedArray | null = null;
@@ -4438,6 +4775,7 @@ async function restoreWorkspaceProject(
     else finishResult(resultCanvas, resultPreview, `${image.width}x${image.height}`, 'final', resultMask);
     if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(lastResultCanvas ?? resultCanvas);
     await applyEditState(artifacts.editState);
+    resetPhotoHistory('Restored project');
   } finally {
     restoringWorkspace = false;
   }
@@ -4479,7 +4817,9 @@ async function hydrateLibraryFromWorkspace(): Promise<void> {
       originalUrl: url,
       createdAt: project.createdAt,
     });
-    applySession({ type: 'set-result', id: entryId, resultUrl: url });
+    // An unprocessed library photo keeps its thumbnail as the card image but
+    // has no cut-out, so it reopens ready for inference.
+    if (project.hasResult !== false) applySession({ type: 'set-result', id: entryId, resultUrl: url });
     added += 1;
   }
   // Hydration activates each added card; put the photo on screen back on top.
@@ -5434,6 +5774,7 @@ function finishResult(
     studioResult();
     markJobSettled();
     queuePersistProject(canvas, mask);
+    resetPhotoHistory('Cut-out');
   } else {
     // The Stage-1 preview is already exportable; only the label differs.
     setConsoleStatus('Preview ready — refining edges…', true);

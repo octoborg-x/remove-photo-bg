@@ -43,7 +43,7 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(HTML).not.toContain('id="tabResult"');
     expect(HTML).not.toContain('id="tabCompare"');
     expect(HTML).not.toContain('id="panelCompare"');
-    expect(MAIN).toMatch(/tabButtons\.step\.textContent = stepTitle\(studioView\)/);
+    expect(MAIN).toMatch(/stepLabel\.textContent = stepTitle\(studioView\)/);
     expect(MAIN).toMatch(/stepInputEl\.hidden = phase !== 'input'/);
     expect(MAIN).toMatch(/stepProcessingEl\.hidden = phase !== 'processing'/);
     expect(MAIN).toMatch(/stepResultEl\.hidden = phase !== 'result'/);
@@ -356,8 +356,38 @@ describe('studio UI refinements', () => {
     expect(HTML).toContain('id="resultCompareToggle"');
     expect(HTML).toMatch(/id="resultCompareToggle"[\s\S]*?hidden/);
     expect(MAIN).toMatch(/let resultCompareOn = false/);
-    expect(MAIN).toMatch(/resultCompareToggleBtn\?\.addEventListener\('click', \(\) => \{[\s\S]*?setResultCompare\(next\)/);
+    expect(MAIN).toMatch(/function toggleResultCompare\(\)[\s\S]*?setResultCompare\(true\)/);
+    expect(MAIN).toMatch(
+      /resultCompareToggleBtn\?\.addEventListener\('click', \(\) => \{[\s\S]*?toggleResultCompare\(\)/,
+    );
     expect(CSS).toMatch(/\.resultCompare\[data-compare-on='false'\] \.compareRange\s*\{[^}]*display:\s*none/s);
+  });
+
+  it('keeps one Photo history and a scene reload in the editor tools', () => {
+    expect(HTML).toContain('id="photoUndoBtn"');
+    expect(HTML).toContain('id="photoRedoBtn"');
+    expect(HTML).toContain('id="photoSidebarReload"');
+    expect(MAIN).toMatch(/PHOTO_HISTORY_LIMIT = 10/);
+    expect(MAIN).toMatch(/function capturePhotoHistory/);
+    expect(MAIN).toMatch(/function applyPhotoHistorySnapshot/);
+    expect(MAIN).toMatch(/function undoPhotoHistory/);
+    expect(MAIN).toMatch(/function redoPhotoHistory/);
+    expect(MAIN).toMatch(
+      /photoSidebarReloadBtn\?\.addEventListener\('click', \(\) => \{\s*scenePanel\.reloadAssets\(\)/,
+    );
+    expect(SCENE_PANEL).toMatch(/function reloadAssets\(\): void/);
+  });
+
+  it('flattens an active scene before crop, resize, text and compare', () => {
+    expect(MAIN).toMatch(/function sceneCompositeNeedsBaking\(\)/);
+    expect(MAIN).toMatch(/async function bakeSceneForEditing\(\): Promise<boolean>/);
+    for (const opener of ['openCropDialog', 'openResizeDialog', 'openTextTool']) {
+      expect(MAIN).toMatch(
+        new RegExp(`async function ${opener}\\(\\): Promise<void> \\{[\\s\\S]*?await bakeSceneForEditing\\(\\)`),
+      );
+    }
+    expect(MAIN).toMatch(/function toggleResultCompare\(\)[\s\S]*?bakeSceneForEditing\(\)/);
+    expect(MAIN).toMatch(/scenePanel\.setSceneEnabled\(false\);\s*scenePanel\.setShadowEnabled\(false\);\s*scenePanel\.setEffectsEnabled\(false\);/);
   });
 
   it('starts with the console and the engine controls hidden', () => {

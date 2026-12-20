@@ -221,6 +221,20 @@ describe('drawTextOverlays', () => {
     expect(ctx.fills[1].y).toBeCloseTo((50 * 1.15) / 2);
   });
 
+  it('matches the DOM preview by shifting the alphabetic baseline', () => {
+    class FontMetricContext extends FakeContext {
+      override measureText(text: string): TextMetrics {
+        if (text === 'Mg') {
+          return { width: 20, fontBoundingBoxAscent: 40, fontBoundingBoxDescent: 10 } as TextMetrics;
+        }
+        return super.measureText(text);
+      }
+    }
+    const ctx = new FontMetricContext();
+    drawTextOverlays(ctx, [overlay({ text: 'AA', size: 0.1, lineHeight: 1.15 })], 1000, 500);
+    expect(ctx.fills[0].y).toBeCloseTo((40 - 10) / 2);
+  });
+
   it('offsets the block for left and right line alignment', () => {
     const left = new FakeContext();
     drawTextOverlays(left, [overlay({ text: 'AA\nB', align: 'left' })], 1000, 500);

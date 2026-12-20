@@ -182,6 +182,13 @@ export interface TextMetricsSummary {
   blockWidth: number;
   /** Height from the first line's top to the last line's bottom. */
   blockHeight: number;
+  /**
+   * Distance the alphabetic baseline sits below the block centre. Canvas
+   * `textBaseline: 'middle'` uses the font's em box, while the DOM preview
+   * centres the glyphs in their line box; this offset makes the rasterised
+   * text land exactly where the editable DOM preview shows it.
+   */
+  baselineShift: number;
 }
 
 // The subset of CanvasRenderingContext2D the renderer needs, so the maths can be
@@ -223,12 +230,22 @@ export function measureTextOverlay(
   for (const line of lines) {
     blockWidth = Math.max(blockWidth, ctx.measureText(line || ' ').width);
   }
+  // Font metrics are optional on TextMetrics; the node test double omits them,
+  // in which case the alphabetic baseline is the block centre (shift 0).
+  const fontMetrics = ctx.measureText('Mg');
+  const ascent = Number.isFinite(fontMetrics.fontBoundingBoxAscent)
+    ? Number(fontMetrics.fontBoundingBoxAscent)
+    : 0;
+  const descent = Number.isFinite(fontMetrics.fontBoundingBoxDescent)
+    ? Number(fontMetrics.fontBoundingBoxDescent)
+    : 0;
   return {
     lines,
     fontSize,
     lineHeight,
     blockWidth,
     blockHeight: Math.max(0, (lines.length - 1) * lineHeight + fontSize),
+    baselineShift: (ascent - descent) / 2,
   };
 }
 
@@ -255,7 +272,7 @@ export function drawTextOverlays(
     ctx.rotate((overlay.rotation * Math.PI) / 180);
 
     const metrics = measureTextOverlay(ctx, overlay, width, height);
-    const { lines, fontSize, lineHeight, blockWidth } = metrics;
+    const { lines, fontSize, lineHeight, blockWidth, baselineShift } = metrics;
     const x =
       overlay.align === 'left'
         ? -blockWidth / 2
@@ -264,13 +281,15 @@ export function drawTextOverlays(
           : 0;
     const startY = -((lines.length - 1) * lineHeight) / 2;
 
-    ctx.textBaseline = 'middle';
+    // `alphabetic` + the measured shift matches the DOM preview's line-box
+    // centring; `middle` sits the glyphs a few pixels high on Chromium.
+    ctx.textBaseline = 'alphabetic';
     ctx.textAlign = overlay.align;
 
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index];
       if (!line) continue;
-      const y = startY + index * lineHeight;
+      const y = startY + index * lineHeight + baselineShift;
 
       if (overlay.shadow) {
         ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';

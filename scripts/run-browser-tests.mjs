@@ -2811,6 +2811,49 @@ try {
       `vertical ${afterVertical} horizontal ${afterHorizontal}`,
     );
 
+    // A visible scene must be flattened into the product before crop/resize/
+    // text/compare, so the editor keeps the scene dimensions and does not fall
+    // back to the raw cut-out.
+    await page.evaluate(() => document.querySelector('#sceneGallery .sceneCard')?.click());
+    await page.waitForFunction(
+      () => {
+        const stage = document.getElementById('sceneStage');
+        const canvas = document.getElementById('sceneCanvas');
+        return (
+          !!stage &&
+          !stage.hidden &&
+          stage.dataset.loading === 'false' &&
+          !!canvas &&
+          canvas.width > 0
+        );
+      },
+      { timeout: 30000 },
+    );
+    await page.evaluate(() => document.getElementById('cropButton')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoToolPanel')?.hidden === false,
+      { timeout: 30000 },
+    );
+    await page.waitForFunction(
+      () => Number(document.getElementById('imageEditW')?.value) === 1600,
+      { timeout: 30000 },
+    );
+    const sceneBake = await page.evaluate(() => ({
+      width: Number(document.getElementById('imageEditW')?.value),
+      height: Number(document.getElementById('imageEditH')?.value),
+      sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
+      stageHidden: document.getElementById('sceneStage')?.hidden,
+    }));
+    record(
+      'a scene is flattened before crop so the editor keeps the scene dimensions',
+      sceneBake.width === 1600 &&
+        sceneBake.height === 1200 &&
+        sceneBake.sceneEnabled === false &&
+        sceneBake.stageHidden === true,
+      `${sceneBake.width}×${sceneBake.height} enabled ${sceneBake.sceneEnabled} stageHidden ${sceneBake.stageHidden}`,
+    );
+    await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
+
     // Opening an unprocessed Library photo must show the small green play icon
     // in the tab-bar corner, not a large button over the photo.
     await page.evaluate(() => document.getElementById('tabLibrary').click());

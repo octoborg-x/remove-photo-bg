@@ -110,6 +110,10 @@ export interface ScenePanel {
   getSummary(): SceneCompositeSummary;
   /** True once a composite has rendered for the current product. */
   hasScene(): boolean;
+  /** Re-reads the scene thumbnails and backgrounds (e.g. after an offline load). */
+  reloadAssets(): void;
+  /** Pixel size of the active composite at export resolution. */
+  getOutputSize(): { width: number; height: number };
   /** Re-reads the cut-out (`force` invalidates cached preview bitmap). */
   refreshProduct(force?: boolean): void;
   /** Serialises scene/shadow/effects settings for Automation presets. */
@@ -452,6 +456,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   let lastKey = '';
   let renderCount = 0;
   let comparing = false;
+  let galleryRetry = 0;
 
   const assets = new SceneAssetCache();
   let productSource: HTMLCanvasElement | null = null;
@@ -759,7 +764,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
 
       const thumb = createEl('span', 'sceneCardThumb');
       const img = document.createElement('img');
-      img.src = scene.thumbnail;
+      img.src = galleryRetry ? `${scene.thumbnail}?retry=${galleryRetry}` : scene.thumbnail;
       img.alt = '';
       img.loading = 'lazy';
       img.decoding = 'async';
@@ -1314,6 +1319,22 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     if (open && isCompositeActive()) scheduleRender(true);
   }
 
+  /** Clears the asset cache/failures and rebuilds the gallery so an offline
+   *  load can be retried without reloading the page. */
+  function reloadAssets(): void {
+    assets.reset();
+    galleryRetry = Date.now();
+    lastKey = '';
+    renderGallery();
+    updateGallerySelection();
+    setStatus('Reloading scene images…');
+    if (open && isCompositeActive()) scheduleRender(true);
+  }
+
+  function getOutputSize(): { width: number; height: number } {
+    return resolvedFrameDimensions();
+  }
+
   function getPresetSettings(): ScenePresetSettings {
     return {
       sceneId: state.sceneId,
@@ -1403,6 +1424,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     setEffectsEnabled,
     getSummary,
     hasScene: () => Boolean(productSource) && renderCount > 0 && isCompositeActive(),
+    reloadAssets,
+    getOutputSize,
     refreshProduct,
     getPresetSettings,
     applyPresetSettings,

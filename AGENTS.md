@@ -49,11 +49,12 @@ record (downscaled source blob, quantized 8-bit raw mask, input size). The mask 
 kept at the model's input resolution (512² ≈ 262 KB) and upscaled with bilinear
 smoothing on restore, so a retouch starts from the same cut-out. `listProjects`
 is newest-first, and `pruneOldProjects` drops the oldest artifacts beyond
-`MAX_STORED_PROJECTS` (30) or `MAX_STORED_BYTES` (100 MB), always keeping the
+`MAX_STORED_PROJECTS` (60) or `MAX_STORED_BYTES` (256 MB), always keeping the
 newest project. Nothing leaves the browser. Crop, resize and retouch store the
 finished PNG as `resultBlob` (with an empty mask) so restore is exact; a tiled
 run stores its already-adjusted full-resolution mask and restore skips mask
-recovery for it.
+recovery for it. A photo added to the Library before it is processed is stored
+too (`hasResult: false`), so a batch of unprocessed imports survives a reload.
 
 `ProjectEditState` rides beside the pixels: the editable `textOverlays` (plus
 `textBaseBlob`, the pixels under them), `textVisible`, the Scene preset settings
@@ -238,6 +239,13 @@ Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`, recomputes
 the edited PNG back to the library entry; `currentImageData` is never mutated, so
 re-processing stays non-destructive.
 
+Before crop, resize, text or compare opens, `bakeSceneForEditing()` flattens a
+visible Scene/Shadow/Photography-Effects composite into `lastResultCanvas` at the
+scene's export dimensions, then turns those layers off so they are not composited
+twice. The editor therefore operates on the full product environment and keeps
+its dimensions instead of falling back to the raw cut-out. Neutral effects
+(`effectsAreNeutral`) do not trigger a bake.
+
 ## Text overlay (Photo result)
 
 `#textButton` opens `src/features/background-removal/text-tool.ts`: the fields live
@@ -299,6 +307,19 @@ a nice pixel step so labels never collide. `renderPhotoRulers` in `main.ts` pain
 `#photoRulerLeft` / `#photoRulerBottom` in real product pixels, offsets the ticks
 to the centred stage's edges, and is re-run on stage resize, result render and the
 editor's live `onPreview` callback — so the rulers follow a resize as it happens.
+
+`#photoUndoBtn` / `#photoRedoBtn` in the result actions are one Photo-tab history
+stack (`PHOTO_HISTORY_LIMIT = 10`). Every pixel-changing edit (inference, crop,
+resize, text apply, retouch save, scene flatten) records a snapshot of the PNG
+data URL, the preview, the shared `imageData`/alpha references, the text layer
+and the scene/background/layer settings. Undo and redo reload the snapshot, so
+they restore pixels and non-destructive layers together. The snapshot stores PNG
+data URLs rather than full-resolution canvases to keep a long history affordable.
+
+`#photoSidebarReload` sits beside `#photoSidebarClose` in the Editor Tools head.
+It calls `scenePanel.reloadAssets()`: clears the scene asset cache and failed
+thumbnails, bumps a cache-busting query and rebuilds the gallery, so an offline
+or failed scene load can be retried without reloading the page.
 
 ## Session Library
 

@@ -367,6 +367,8 @@ describe('studio UI refinements', () => {
     expect(HTML).toContain('id="photoUndoBtn"');
     expect(HTML).toContain('id="photoRedoBtn"');
     expect(HTML).toContain('id="photoSidebarReload"');
+    expect(HTML).toContain('id="photoLayerTextEdit"');
+    expect(HTML).toContain('id="photoLayerSceneEdit"');
     expect(MAIN).toMatch(/PHOTO_HISTORY_LIMIT = 10/);
     expect(MAIN).toMatch(/function capturePhotoHistory/);
     expect(MAIN).toMatch(/function applyPhotoHistorySnapshot/);
@@ -375,19 +377,29 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(
       /photoSidebarReloadBtn\?\.addEventListener\('click', \(\) => \{\s*scenePanel\.reloadAssets\(\)/,
     );
+    expect(MAIN).toMatch(/photoLayerTextEditBtn\?\.addEventListener\('click'/);
+    expect(MAIN).toMatch(/photoLayerSceneEditBtn\?\.addEventListener\('click'/);
     expect(SCENE_PANEL).toMatch(/function reloadAssets\(\): void/);
   });
 
-  it('flattens an active scene before crop, resize, text and compare', () => {
-    expect(MAIN).toMatch(/function sceneCompositeNeedsBaking\(\)/);
-    expect(MAIN).toMatch(/async function bakeSceneForEditing\(\): Promise<boolean>/);
-    for (const opener of ['openCropDialog', 'openResizeDialog', 'openTextTool']) {
+  it('uses one half-gear/half-AI icon for Automation and the Library send action', () => {
+    expect(HTML).toContain('id="icon-automation"');
+    expect(HTML).toMatch(/id="tabAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
+    expect(HTML).toMatch(/id="librarySendAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
+  });
+
+  it('edits the product layer only and keeps text and scene separate', () => {
+    expect(MAIN).toMatch(/function productBase\(\): ProductBase \| null/);
+    expect(MAIN).toMatch(/function rebaseTextOverlayForCrop/);
+    expect(MAIN).not.toMatch(/bakeSceneForEditing/);
+    for (const opener of ['openCropDialog', 'openResizeDialog']) {
       expect(MAIN).toMatch(
-        new RegExp(`async function ${opener}\\(\\): Promise<void> \\{[\\s\\S]*?await bakeSceneForEditing\\(\\)`),
+        new RegExp(`function ${opener}\\(\\): void \\{[\\s\\S]*?const base = productBase\\(\\)`),
       );
     }
-    expect(MAIN).toMatch(/function toggleResultCompare\(\)[\s\S]*?bakeSceneForEditing\(\)/);
-    expect(MAIN).toMatch(/scenePanel\.setSceneEnabled\(false\);\s*scenePanel\.setShadowEnabled\(false\);\s*scenePanel\.setEffectsEnabled\(false\);/);
+    expect(MAIN).toMatch(/function applyCropEdit\(rect: CropRect\)[\s\S]*?productBase\(\)/);
+    expect(MAIN).toMatch(/function applyResizeEdit\(size: Size\)[\s\S]*?resizeBase \?\? productBase\(\)/);
+    expect(MAIN).toMatch(/textBaseCanvas = cloneCanvas\(canvas\)/);
   });
 
   it('starts with the console and the engine controls hidden', () => {
@@ -562,7 +574,7 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(
       /computeAlphaBBox\(alphaBytesFromCanvas\(source\), source\.width, source\.height\)/,
     );
-    expect(MAIN).toMatch(/resizeBase\?\.canvas \?\? lastResultCanvas/);
+    expect(MAIN).toMatch(/resizeBase \?\? productBase\(\)/);
     expect(MAIN).toMatch(/onApplyResize: applyResizeEdit/);
   });
 

@@ -3826,6 +3826,12 @@
     cursor: pointer;
     transition: color 0.2s ease, background 0.2s ease;
   }
+  .iconSprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
   .editorTabIcon {
     width: 0.95rem;
     height: 0.95rem;
@@ -6487,6 +6493,27 @@ body.photo-sidebar-resizing * {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.photoLayerEdit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-slate-500);
+  cursor: pointer;
+}
+.photoLayerEdit:hover {
+  color: var(--color-blue-700);
+  background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
+}
+.photoLayerEdit svg {
+  width: 0.78rem;
+  height: 0.78rem;
 }
 .photoToolPanel {
   border-bottom: 1px solid var(--studio-hairline, var(--color-slate-200));

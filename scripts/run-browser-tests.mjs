@@ -2811,9 +2811,12 @@ try {
       `vertical ${afterVertical} horizontal ${afterHorizontal}`,
     );
 
-    // A visible scene must be flattened into the product before crop/resize/
-    // text/compare, so the editor keeps the scene dimensions and does not fall
-    // back to the raw cut-out.
+    // Crop and resize edit the product layer only. A visible scene and the
+    // editable text layer stay separate and re-render around the new cut-out.
+    const productDims = await page.evaluate(() => {
+      const img = document.querySelector('.resultCompare .compareAfter');
+      return { width: img?.naturalWidth ?? 0, height: img?.naturalHeight ?? 0 };
+    });
     await page.evaluate(() => document.querySelector('#sceneGallery .sceneCard')?.click());
     await page.waitForFunction(
       () => {
@@ -2835,22 +2838,55 @@ try {
       { timeout: 30000 },
     );
     await page.waitForFunction(
-      () => Number(document.getElementById('imageEditW')?.value) === 1600,
+      (width) => Number(document.getElementById('imageEditW')?.value) === width,
       { timeout: 30000 },
+      productDims.width,
     );
-    const sceneBake = await page.evaluate(() => ({
+    const productCrop = await page.evaluate(() => ({
       width: Number(document.getElementById('imageEditW')?.value),
       height: Number(document.getElementById('imageEditH')?.value),
       sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
       stageHidden: document.getElementById('sceneStage')?.hidden,
+      textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
+      textEditVisible: document.getElementById('photoLayerTextEdit')?.hidden === false,
     }));
     record(
-      'a scene is flattened before crop so the editor keeps the scene dimensions',
-      sceneBake.width === 1600 &&
-        sceneBake.height === 1200 &&
-        sceneBake.sceneEnabled === false &&
-        sceneBake.stageHidden === true,
-      `${sceneBake.width}×${sceneBake.height} enabled ${sceneBake.sceneEnabled} stageHidden ${sceneBake.stageHidden}`,
+      'crop edits the product layer only and keeps the scene and text layers',
+      productCrop.width === productDims.width &&
+        productCrop.height === productDims.height &&
+        productCrop.width < 1600 &&
+        productCrop.sceneEnabled === true &&
+        productCrop.stageHidden === true &&
+        productCrop.textRowVisible === true &&
+        productCrop.textEditVisible === true,
+      `${productCrop.width}×${productCrop.height} expected ${productDims.width}×${productDims.height} enabled ${productCrop.sceneEnabled} stageHidden ${productCrop.stageHidden} textRow ${productCrop.textRowVisible}`,
+    );
+    await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('sceneStage')?.hidden === false,
+      { timeout: 30000 },
+    );
+
+    await page.evaluate(() => document.getElementById('resizeButton')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoToolPanel')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const productResize = await page.evaluate(() => ({
+      width: Number(document.getElementById('imageEditW')?.value),
+      height: Number(document.getElementById('imageEditH')?.value),
+      sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
+      stageHidden: document.getElementById('sceneStage')?.hidden,
+      textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
+    }));
+    record(
+      'resize edits the product layer only and keeps the scene and text layers',
+      productResize.width > 0 &&
+        productResize.width < 1600 &&
+        productResize.sceneEnabled === true &&
+        productResize.stageHidden === true &&
+        productResize.textRowVisible === true,
+      `${productResize.width}×${productResize.height} enabled ${productResize.sceneEnabled} stageHidden ${productResize.stageHidden} textRow ${productResize.textRowVisible}`,
     );
     await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
 
@@ -2896,6 +2932,143 @@ try {
         playInfo.rightGap >= 0 &&
         playInfo.rightGap < 24,
       `tabs ${playInfo.inTabs} preview ${playInfo.overPreview} border ${playInfo.border} right ${playInfo.rightGap} color ${playInfo.color}`,
+    );
+
+    await page.close();
+  }
+
+  // ——— Scenario 1c: text and scene layers survive a reload ———
+  {
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    const page = await browser.newPage();
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+
+    const automationIcon = await page.evaluate(() => ({
+      tab: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
+      library: document.querySelector('#librarySendAutomation use')?.getAttribute('href') ?? '',
+      tabSize: document.querySelector('#tabAutomation use')?.getBoundingClientRect().width ?? 0,
+    }));
+    record(
+      'the Automation tab and the Library send action share one half-gear/half-AI icon',
+      automationIcon.tab === '#icon-automation' &&
+        automationIcon.library === '#icon-automation' &&
+        automationIcon.tabSize > 0,
+      `tab ${automationIcon.tab} library ${automationIcon.library} size ${automationIcon.tabSize}`,
+    );
+
+    await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(
+      () => {
+        const btn = document.getElementById('textButton');
+        const download = document.getElementById('downloadImage')?.getAttribute('download') ?? '';
+        return (
+          !!btn &&
+          !btn.hidden &&
+          !btn.disabled &&
+          download.includes('background-removed') &&
+          document.getElementById('refineNotice')?.hidden === true
+        );
+      },
+      { timeout: 600000 },
+    );
+
+    await page.evaluate(() => document.getElementById('textButton')?.click());
+    await page.waitForFunction(
+      () =>
+        document.getElementById('photoTextPanel')?.hidden === false &&
+        document.getElementById('textToolLayer')?.hidden === false,
+      { timeout: 10000 },
+    );
+    await page.evaluate(() => {
+      const input = document.getElementById('textToolInput');
+      input.value = 'Layer check';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#textToolApply');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+
+    await page.evaluate(() => document.getElementById('sceneLayerToggle')?.click());
+    await page.evaluate(() => document.querySelector('#sceneGallery .sceneCard')?.click());
+    await page.waitForFunction(
+      () => {
+        const stage = document.getElementById('sceneStage');
+        const canvas = document.getElementById('sceneCanvas');
+        return (
+          !!stage &&
+          !stage.hidden &&
+          stage.dataset.loading === 'false' &&
+          !!canvas &&
+          canvas.width > 0
+        );
+      },
+      { timeout: 30000 },
+    );
+    // The scene layer change is debounced before it reaches IndexedDB.
+    await sleep(1500);
+
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === false, {
+      timeout: 30000,
+    });
+    const restored = await page.evaluate(() => ({
+      textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
+      textEditVisible: document.getElementById('photoLayerTextEdit')?.hidden === false,
+      sceneRowVisible: document.querySelector('.photoLayerRow[data-layer="scene"]')?.hidden === false,
+      sceneEditVisible: document.getElementById('photoLayerSceneEdit')?.hidden === false,
+      sceneEnabled: document.getElementById('sceneLayerToggle')?.checked === true,
+      sceneStageVisible: document.getElementById('sceneStage')?.hidden === false,
+      layersState: document.getElementById('sidebarLayersState')?.textContent ?? '',
+    }));
+    record(
+      'text and scene restore as separate layers after a reload',
+      restored.textRowVisible &&
+        restored.textEditVisible &&
+        restored.sceneRowVisible &&
+        restored.sceneEditVisible &&
+        restored.sceneEnabled &&
+        restored.sceneStageVisible &&
+        Number(restored.layersState.split('/')[1]?.trim()) >= 4,
+      JSON.stringify(restored),
+    );
+
+    await page.evaluate(() => document.getElementById('photoLayerTextEdit')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === false,
+      { timeout: 10000 },
+    );
+    const reopenedText = await page.evaluate(() => ({
+      input: document.getElementById('textToolInput')?.value ?? '',
+      boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
+    }));
+    record(
+      'the restored text layer reopens in its editor tool',
+      reopenedText.input === 'Layer check' && reopenedText.boxes === 1,
+      JSON.stringify(reopenedText),
+    );
+    await page.evaluate(() => document.getElementById('textToolClose')?.click());
+    await page.evaluate(() => document.getElementById('photoLayerSceneEdit')?.click());
+    const sceneEditor = await page.evaluate(() => ({
+      open: document.getElementById('sidebarSceneAcc')?.open === true,
+      sceneId: document.getElementById('sceneEditor')?.dataset.sceneId ?? '',
+    }));
+    record(
+      'the restored scene layer reopens in its editor tool',
+      sceneEditor.open && sceneEditor.sceneId.length > 0,
+      JSON.stringify(sceneEditor),
     );
 
     await page.close();

@@ -112,8 +112,6 @@ export interface ScenePanel {
   hasScene(): boolean;
   /** Re-reads the scene thumbnails and backgrounds (e.g. after an offline load). */
   reloadAssets(): void;
-  /** Pixel size of the active composite at export resolution. */
-  getOutputSize(): { width: number; height: number };
   /** Re-reads the cut-out (`force` invalidates cached preview bitmap). */
   refreshProduct(force?: boolean): void;
   /** Serialises scene/shadow/effects settings for Automation presets. */
@@ -1331,10 +1329,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     if (open && isCompositeActive()) scheduleRender(true);
   }
 
-  function getOutputSize(): { width: number; height: number } {
-    return resolvedFrameDimensions();
-  }
-
   function getPresetSettings(): ScenePresetSettings {
     return {
       sceneId: state.sceneId,
@@ -1425,7 +1419,6 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     getSummary,
     hasScene: () => Boolean(productSource) && renderCount > 0 && isCompositeActive(),
     reloadAssets,
-    getOutputSize,
     refreshProduct,
     getPresetSettings,
     applyPresetSettings,

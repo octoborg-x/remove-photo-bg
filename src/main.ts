@@ -30,7 +30,6 @@ import {
 } from './features/background-removal/brush-edit';
 import { rulerLabel, rulerTicks } from './features/background-removal/photo-rulers';
 import { createTextTool, type TextTool } from './features/background-removal/text-tool';
-import { effectsAreNeutral } from './features/scenes/effects/effect-types';
 import {
   clampTextOverlay,
   drawTextOverlays,
@@ -481,8 +480,10 @@ const photoSidebarReloadBtn = document.getElementById('photoSidebarReload') as H
 const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
 const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
 const photoLayerTextToggleBtn = document.getElementById('photoLayerTextToggle') as HTMLButtonElement | null;
+const photoLayerTextEditBtn = document.getElementById('photoLayerTextEdit') as HTMLButtonElement | null;
 const layerShadowToggleBtn = document.getElementById('layerShadowToggle') as HTMLButtonElement | null;
 const layerSceneToggleBtn = document.getElementById('layerSceneToggle') as HTMLButtonElement | null;
+const photoLayerSceneEditBtn = document.getElementById('photoLayerSceneEdit') as HTMLButtonElement | null;
 const photoLayerBgToggleBtn = document.getElementById('photoLayerBgToggle') as HTMLButtonElement | null;
 const sidebarLayersStateEl = document.getElementById('sidebarLayersState');
 const sidebarSceneStateEl = document.getElementById('sidebarSceneState');
@@ -1494,11 +1495,7 @@ function toggleResultCompare(): void {
     return;
   }
   closeOtherActionTools('compare');
-  if (!sceneCompositeNeedsBaking()) {
-    setResultCompare(true);
-    return;
-  }
-  void bakeSceneForEditing().then(() => setResultCompare(true));
+  setResultCompare(true);
 }
 
 resultCompareToggleBtn?.addEventListener('click', () => {
@@ -1831,20 +1828,57 @@ function initProductDrag(figure: HTMLElement): void {
   });
 }
 
-// ——— Crop / resize the cut-out ———
-// Both edits replace the full-resolution result and rebuild the preview, the
-// learned alpha and the compare "before" from the same rectangle, so retouch,
-// export and the slider all stay aligned. The original source (`currentImageData`)
-// is never touched, which keeps re-processing non-destructive.
+// ——— Crop / resize the product layer ———
+// Both edits act on the cut-out only. The Scene composite and the editable text
+// layer stay separate: the product geometry changes underneath them and they
+// re-render, so neither is baked into the result.
+interface ProductBase {
+  canvas: HTMLCanvasElement;
+  preview: HTMLCanvasElement;
+  /** Rect trimmed from the product before this base, when resize trims margins. */
+  sourceRect?: CropRect;
+  /** Maps text overlays from the pre-edit product frame into this base. */
+  rebaseText?: (overlay: TextOverlay) => TextOverlay;
+}
+
+/** The cut-out without the editable text layer, if one exists. */
+function productBase(): ProductBase | null {
+  if (textBaseCanvas && textBasePreview && textOverlays.length > 0) {
+    return { canvas: textBaseCanvas, preview: textBasePreview };
+  }
+  if (lastResultCanvas && lastPreviewCanvas) {
+    return { canvas: lastResultCanvas, preview: lastPreviewCanvas };
+  }
+  return null;
+}
+
+/** Maps a text overlay from the old product frame into a cropped frame. */
+function rebaseTextOverlayForCrop(
+  overlay: TextOverlay,
+  rect: CropRect,
+  fromWidth: number,
+  fromHeight: number,
+): TextOverlay {
+  return {
+    ...overlay,
+    x: (overlay.x * fromWidth - rect.x) / rect.width,
+    y: (overlay.y * fromHeight - rect.y) / rect.height,
+    size: (overlay.size * fromHeight) / rect.height,
+  };
+}
+
 function commitEditedResult(
   canvas: HTMLCanvasElement,
   preview: HTMLCanvasElement,
   imageData: ImageData | null,
   message: string,
+  rebaseText?: (overlay: TextOverlay) => TextOverlay,
 ): void {
   // An explicit crop/resize is the user's chosen frame: keep its exact size
   // instead of trimming to the alpha bbox (which made a 240×180 crop 239×180
   // and misaligned the compare "before" image data).
+  const hadText = Boolean(textBaseCanvas && textBasePreview && textOverlays.length > 0);
+  const previousOverlays = hadText ? cloneTextOverlays(textOverlays) : [];
 
   lastResultCanvas = canvas;
   productOffset = { x: 0, y: 0 };
@@ -1855,15 +1889,28 @@ function commitEditedResult(
     ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
     : null;
   resultRevision += 1;
+
+  if (hadText) {
+    // The product frame moved under the text layer: rebase the vector text on
+    // the new cut-out and recompose it, instead of baking it into the crop.
+    textBaseCanvas = cloneCanvas(canvas);
+    textBasePreview = cloneCanvas(preview);
+    textOverlays = previousOverlays.map((overlay) =>
+      clampTextOverlay(rebaseText ? rebaseText(overlay) : overlay),
+    );
+    const active = photoTextVisible ? textOverlays : [];
+    lastResultCanvas = composeTextOnto(textBaseCanvas, active);
+    lastPreviewCanvas = composeTextOnto(textBasePreview, active);
+  } else {
+    clearTextSession();
+  }
+
   // Keep the Scene tab's cached product in step with the edited cut-out even
   // while the Scene tab is closed: a resize must change the composited product.
   scenePanel.refreshProduct(true);
   // Keep the library entry in step with the edited cut-out so re-opening it
   // restores what the user sees, not the pre-crop pixels.
-  storeLibraryResult(canvas);
-  // Crop/resize change the geometry, so the text layer's coordinates no longer
-  // map to the new canvas. The pixels already contain the committed text.
-  clearTextSession();
+  storeLibraryResult(lastResultCanvas);
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
@@ -1871,14 +1918,15 @@ function commitEditedResult(
   renderStudioView();
   updateRetouchUi();
   updateReprocessButton();
-  queuePersistEditedProject(canvas);
+  queuePersistEditedProject(lastResultCanvas);
   recordPhotoHistory(message);
   log(message);
 }
 
 function applyCropEdit(rect: CropRect): void {
-  const source = lastResultCanvas;
-  if (!source) return;
+  const base = productBase();
+  if (!base) return;
+  const source = base.canvas;
   const cropped = cropCanvas(source, rect);
   const imageData = lastResultImageData ? cropImageData(lastResultImageData, rect) : null;
   commitEditedResult(
@@ -1886,12 +1934,13 @@ function applyCropEdit(rect: CropRect): void {
     previewCanvas(cropped),
     imageData,
     `Crop: ${cropped.width} × ${cropped.height} from ${source.width} × ${source.height}.`,
+    (overlay) => rebaseTextOverlayForCrop(overlay, rect, source.width, source.height),
   );
 }
 
 /** The cut-out without its transparent margins, so the resize tool reports the
  *  product's own width and height rather than a crop frame or a washed ghost. */
-let resizeBase: { canvas: HTMLCanvasElement; preview: HTMLCanvasElement } | null = null;
+let resizeBase: ProductBase | null = null;
 
 function scaleBBox(
   bbox: { x: number; y: number; width: number; height: number },
@@ -1911,17 +1960,22 @@ function scaleBBox(
 }
 
 function applyResizeEdit(size: Size): void {
-  const source = resizeBase?.canvas ?? lastResultCanvas;
-  if (!source) return;
+  const base = resizeBase ?? productBase();
+  if (!base) return;
+  const source = base.canvas;
   const resized = resizeCanvas(source, size.width, size.height);
-  const imageData = lastResultImageData
-    ? resizeImageData(lastResultImageData, resized.width, resized.height)
+  const sourceImageData = base.sourceRect && lastResultImageData
+    ? cropImageData(lastResultImageData, base.sourceRect)
+    : lastResultImageData;
+  const imageData = sourceImageData
+    ? resizeImageData(sourceImageData, resized.width, resized.height)
     : null;
   commitEditedResult(
     resized,
     previewCanvas(resized),
     imageData,
     `Resize: ${source.width} × ${source.height} → ${resized.width} × ${resized.height}.`,
+    base.rebaseText,
   );
   resizeBase = null;
 }
@@ -1937,104 +1991,41 @@ function closeOtherActionTools(keep: 'crop' | 'resize' | 'text' | 'retouch' | 'c
   updatePhotoToolState();
 }
 
-let sceneBaking = false;
-
-/** True when a scene, shadow or a non-neutral photography effect is visible. */
-function sceneCompositeNeedsBaking(): boolean {
-  const summary = scenePanel.getSummary();
-  if (summary.sceneEnabled || summary.shadowEnabled) return true;
-  const effects = scenePanel.getPresetSettings().effects;
-  return effects.enabled && !effectsAreNeutral(effects);
-}
-
-/**
- * Bakes an active Scene composite (scene + shadow + photography effects) into
- * the editable result so crop, resize, text and compare operate on the new
- * product environment at its export dimensions instead of the raw cut-out.
- * Returns true when a composite was flattened.
- */
-async function bakeSceneForEditing(): Promise<boolean> {
-  if (sceneBaking || !lastResultCanvas || !sceneCompositeNeedsBaking()) return false;
-  sceneBaking = true;
-  try {
-    const size = scenePanel.getOutputSize();
-    const composite = await scenePanel.renderFrame(size.width, size.height);
-    if (!composite) {
-      log('WARNING: the scene composite could not be rendered; editing the cut-out instead.');
-      return false;
-    }
-    // The flattened pixels now carry the scene, so the scene layers turn off
-    // rather than compositing a second time on top of them.
-    scenePanel.setSceneEnabled(false);
-    scenePanel.setShadowEnabled(false);
-    scenePanel.setEffectsEnabled(false);
-    lastResultCanvas = composite;
-    productOffset = { x: 0, y: 0 };
-    lastPreviewCanvas = previewCanvas(composite);
-    lastResultImageData =
-      composite.getContext('2d', { willReadFrequently: true })?.getImageData(
-        0,
-        0,
-        composite.width,
-        composite.height,
-      ) ?? null;
-    lastResultAlpha = alphaBytesFromCanvas(composite);
-    resultRevision += 1;
-    // Text already baked into the cut-out is part of the composite; drop the
-    // editable copy so re-opening the text tool cannot draw it twice.
-    if (textOverlays.length > 0) clearTextSession();
-    scenePanel.refreshProduct(true);
-    outputSection.hidden = false;
-    renderResultPreview();
-    applyFormatUi();
-    updateDownloadUi();
-    updateRetouchUi();
-    storeLibraryResult(composite);
-    queuePersistEditedProject(composite);
-    syncUnifiedStage();
-    recordPhotoHistory('Scene background');
-    log(`Scene: flattened ${size.width} × ${size.height} into the editable product.`);
-    return true;
-  } finally {
-    sceneBaking = false;
-  }
-}
-
-async function openCropDialog(): Promise<void> {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
-  await bakeSceneForEditing();
-  if (!lastResultCanvas || !lastPreviewCanvas) return;
+function openCropDialog(): void {
+  const base = productBase();
+  if (!base || studioView.refining) return;
   closeOtherActionTools('crop');
   // The crop box must map to the whole cut-out, so hide the before/after split.
   setResultCompare(false);
   imageEditor.openCrop({
-    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
-    width: lastResultCanvas.width,
-    height: lastResultCanvas.height,
+    imageUrl: base.preview.toDataURL('image/png'),
+    width: base.canvas.width,
+    height: base.canvas.height,
   });
   updatePhotoActionDock();
   syncUnifiedStage();
 }
 
-async function openResizeDialog(): Promise<void> {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
-  await bakeSceneForEditing();
-  if (!lastResultCanvas || !lastPreviewCanvas) return;
+function openResizeDialog(): void {
+  const base = productBase();
+  if (!base || studioView.refining) return;
   closeOtherActionTools('resize');
   setResultCompare(false);
-  const source = lastResultCanvas;
+  const source = base.canvas;
   const bbox = computeAlphaBBox(alphaBytesFromCanvas(source), source.width, source.height);
   // A one-pixel transparent edge is just anti-aliasing; only trim a real
   // background margin, so a tight cut-out keeps its exact canvas size.
   const margin = bbox ? Math.max(source.width - bbox.width, source.height - bbox.height) : 0;
   if (bbox && margin > 2) {
-    const previewBBox = scaleBBox(bbox, source.width, source.height, lastPreviewCanvas.width, lastPreviewCanvas.height);
+    const previewBBox = scaleBBox(bbox, source.width, source.height, base.preview.width, base.preview.height);
     resizeBase = {
       canvas: cropCanvas(source, bbox),
-      preview: cropCanvas(lastPreviewCanvas, previewBBox),
+      preview: cropCanvas(base.preview, previewBBox),
+      sourceRect: bbox,
+      rebaseText: (overlay) => rebaseTextOverlayForCrop(overlay, bbox, source.width, source.height),
     };
   } else {
-    resizeBase = { canvas: source, preview: lastPreviewCanvas };
+    resizeBase = { canvas: source, preview: base.preview };
   }
   imageEditor.openResize({
     imageUrl: resizeBase.preview.toDataURL('image/png'),
@@ -2291,8 +2282,8 @@ function commitTextOverlays(overlays: readonly TextOverlay[]): void {
   recordPhotoHistory(textOverlays.length ? 'Text overlay' : 'Text removed');
 }
 
-/** Drops the editable text layer. The current pixels are left untouched, so a
- *  crop/resize/re-process that already baked text keeps it in the image. */
+/** Drops the editable text layer. Used when a new inference/reprocess replaces
+ *  the pixels; crop/resize keep the layer and rebase it instead. */
 function clearTextSession(): void {
   textOverlays = [];
   textBaseCanvas = null;
@@ -2304,10 +2295,8 @@ function clearTextSession(): void {
   textTool?.close();
 }
 
-async function openTextTool(): Promise<void> {
+function openTextTool(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
-  await bakeSceneForEditing();
-  if (!lastResultCanvas || !lastPreviewCanvas) return;
   closeOtherActionTools('text');
   setResultCompare(false);
   textVisibleSnapshot = photoTextVisible;
@@ -2521,6 +2510,15 @@ layerSceneToggleBtn?.addEventListener('click', () => {
 photoLayerBgToggleBtn?.addEventListener('click', () => setPhotoLayer('background', !photoBgVisible));
 photoLayerProductToggleBtn?.addEventListener('click', () => setPhotoLayer('product', !photoProductVisible));
 photoLayerTextToggleBtn?.addEventListener('click', () => setPhotoLayer('text', !photoTextVisible));
+photoLayerTextEditBtn?.addEventListener('click', () => {
+  if (textTool?.isOpen()) textTool.close();
+  else openTextTool();
+});
+photoLayerSceneEditBtn?.addEventListener('click', () => {
+  if (!sidebarSceneAccEl) return;
+  sidebarSceneAccEl.open = true;
+  sidebarSceneAccEl.scrollIntoView({ block: 'nearest' });
+});
 
 function setPhotoSidebarOpen(open: boolean): void {
   if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = String(open);

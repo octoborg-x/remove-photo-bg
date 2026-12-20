@@ -5,13 +5,15 @@ spec and `PHASE*_REPORT.md` the history.
 
 ## Studio tabs
 
-The Studio keeps all six tabs live: Photo, Scene, Bulk, Library, Social and
-Automation (`STUDIO_TABS` and the markup order match). `tabHasEngineControls()`
-is true for `step` and `bulk`, so the console and engine sidebar are available on
-both and close with their toggles disabled on the other tabs. Scene, Library,
-Social and Automation remain interactive feature surfaces; do not add
-`data-empty-tab` or otherwise hide them. The Photo tab is the default workspace
-and owns the result sidebar described below.
+The Studio keeps three tabs live: Photo, Library and Automation (`STUDIO_TABS`
+and the markup order match). `tabHasEngineControls()` is true for `step`, so the
+console and engine sidebar are available on Photo and close with their toggles
+disabled on Library and Automation. Library and Automation remain interactive
+feature surfaces; do not add `data-empty-tab` or otherwise hide them. The Photo
+tab is the default workspace and owns the result sidebar described below. The
+Automation tab and the Library's "send selected" action share one half-gear /
+half-AI icon (`#icon-automation`), so the destination is recognisable in both
+places.
 
 ## Browser harnesses & the GPU path
 
@@ -239,12 +241,13 @@ Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`, recomputes
 the edited PNG back to the library entry; `currentImageData` is never mutated, so
 re-processing stays non-destructive.
 
-Before crop, resize, text or compare opens, `bakeSceneForEditing()` flattens a
-visible Scene/Shadow/Photography-Effects composite into `lastResultCanvas` at the
-scene's export dimensions, then turns those layers off so they are not composited
-twice. The editor therefore operates on the full product environment and keeps
-its dimensions instead of falling back to the raw cut-out. Neutral effects
-(`effectsAreNeutral`) do not trigger a bake.
+Crop and resize act on the product layer only: they read the cut-out from
+`productBase()` (the text base when a text layer exists, otherwise
+`lastResultCanvas`) and never bake the Scene composite or the text layer into the
+new pixels. A committed text layer is rebased onto the new product frame
+(`rebaseTextOverlayForCrop`) and recomposed, while the Scene/Shadow/Effects layers
+stay enabled and re-render around the new cut-out. The editor therefore shows the
+product dimensions, not the scene export size, and neither layer is lost.
 
 ## Text overlay (Photo result)
 
@@ -310,11 +313,16 @@ editor's live `onPreview` callback — so the rulers follow a resize as it happe
 
 `#photoUndoBtn` / `#photoRedoBtn` in the result actions are one Photo-tab history
 stack (`PHOTO_HISTORY_LIMIT = 10`). Every pixel-changing edit (inference, crop,
-resize, text apply, retouch save, scene flatten) records a snapshot of the PNG
-data URL, the preview, the shared `imageData`/alpha references, the text layer
-and the scene/background/layer settings. Undo and redo reload the snapshot, so
-they restore pixels and non-destructive layers together. The snapshot stores PNG
+resize, text apply, retouch save) records a snapshot of the PNG data URL, the
+preview, the shared `imageData`/alpha references, the text layer and the
+scene/background/layer settings. Undo and redo reload the snapshot, so they
+restore pixels and non-destructive layers together. The snapshot stores PNG
 data URLs rather than full-resolution canvases to keep a long history affordable.
+
+The Text and Scene layer rows carry an edit button (`#photoLayerTextEdit`,
+`#photoLayerSceneEdit`) beside the eye. Text reopens the text tool with its
+committed overlay; Scene opens the Scene accordion, so a restored layer can be
+edited again after a reload.
 
 `#photoSidebarReload` sits beside `#photoSidebarClose` in the Editor Tools head.
 It calls `scenePanel.reloadAssets()`: clears the scene asset cache and failed

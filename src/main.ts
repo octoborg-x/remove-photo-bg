@@ -177,6 +177,11 @@ import {
   type StudioTab,
 } from './features/background-removal/studio-view';
 import { classifyLogLine } from './features/background-removal/console-log';
+import {
+  createRuntimeLoadTracker,
+  sampleRuntimeLoad,
+  RUNTIME_LOAD_SAMPLE_MS,
+} from './features/background-removal/runtime-load';
 import { initAnalyticsUi, type AnalyticsUi } from './features/analytics/ui';
 import type { FailureReason } from './features/analytics/events';
 import type {
@@ -466,6 +471,9 @@ const enginePillEl = document.getElementById('enginePill') as HTMLElement | null
 const enginePillLabelEl = document.getElementById('enginePillLabel');
 const enginePopoverEl = document.getElementById('enginePopover') as HTMLElement | null;
 let enginePopoverOpen = false;
+// Rolling estimate of how much of the last few seconds the selected engine ran.
+const engineLoad = createRuntimeLoadTracker();
+let engineLoadPercent = 0;
 // Manual retouch layer (Result tab only): an overlay edit button on the image
 // and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
@@ -999,6 +1007,7 @@ function setConsoleVisible(visible: boolean): void {
     // Lines printed while the console was hidden left it at the top; a terminal
     // opens on its newest line.
     scrollConsoleToBottom();
+    clearConsoleAlert();
   }
 }
 
@@ -1664,6 +1673,34 @@ function updateDownloadUi(): void {
   }
   if (!hasPhoto) closeDownloadMenu();
   if (hasPhoto) refreshExportActions();
+}
+
+// The result toolbar scrolls on narrow screens. The shell only shows its edge
+// shadow on a side that still hides tools, so the affordance never lies.
+const resultActionsEl = document.querySelector<HTMLElement>('.resultActions');
+const resultActionsShellEl = document.querySelector<HTMLElement>('.resultActionsShell');
+
+function updateResultActionsOverflow(): void {
+  if (!resultActionsEl || !resultActionsShellEl) return;
+  const maxScroll = resultActionsEl.scrollWidth - resultActionsEl.clientWidth;
+  const hasLeft = resultActionsEl.scrollLeft > 1;
+  const hasRight = maxScroll > 1 && resultActionsEl.scrollLeft < maxScroll - 1;
+  resultActionsShellEl.dataset.overflowLeft = String(hasLeft);
+  resultActionsShellEl.dataset.overflowRight = String(hasRight);
+}
+
+if (resultActionsEl && resultActionsShellEl) {
+  resultActionsEl.addEventListener('scroll', updateResultActionsOverflow, { passive: true });
+  const refreshToolbarOverflow = () => requestAnimationFrame(updateResultActionsOverflow);
+  new ResizeObserver(refreshToolbarOverflow).observe(resultActionsEl);
+  new MutationObserver(refreshToolbarOverflow).observe(resultActionsEl, {
+    attributes: true,
+    attributeFilter: ['hidden', 'class', 'style'],
+    subtree: true,
+    childList: true,
+  });
+  window.addEventListener('resize', refreshToolbarOverflow);
+  refreshToolbarOverflow();
 }
 
 function positionDownloadMenu(trigger: HTMLButtonElement): void {
@@ -3458,6 +3495,22 @@ function appendConsoleLine(line: string): void {
   row.append(prompt, text);
   consoleOutputEl.appendChild(row);
   scrollConsoleToBottom();
+  noteConsoleAlert(classified.level);
+}
+
+// The top-bar glyph carries the worst unseen severity while the console is
+// closed, so a warning or error is visible without opening the terminal.
+let consoleAlert: 'warn' | 'error' | null = null;
+
+function noteConsoleAlert(level: 'info' | 'warn' | 'error'): void {
+  if (level === 'info' || studioGridEl.dataset.console === 'shown') return;
+  if (level === 'error' || consoleAlert === null) consoleAlert = level;
+  consoleToggleBtn.dataset.alert = consoleAlert;
+}
+
+function clearConsoleAlert(): void {
+  consoleAlert = null;
+  delete consoleToggleBtn.dataset.alert;
 }
 
 // A terminal shows its newest line, so every print pins the view to the bottom.
@@ -4808,6 +4861,9 @@ async function restoreWorkspaceProject(
     // A photo added to the Library but never processed: it is already on the
     // input stage, so just bring the user back to it.
     currentRunStoredEntryId = null;
+    // Mirror loadImageFromFile so the input phase (and its play button) is
+    // active even when the previous view was a result.
+    studioSelectImage();
     setStudioTab('step', true);
     log(`Reopened library photo "${currentImageName}" (not processed yet).`);
     return true;
@@ -6084,6 +6140,8 @@ function renderEnginePopover(): void {
       : 'Idle';
   rows.push(['Status', status]);
   rows.push(['Runtime', engineRuntimeLabel()]);
+  const usageKey = enginePillEl?.dataset.runtime === 'webgpu' ? 'GPU usage' : 'CPU usage';
+  rows.push([usageKey, `${engineLoadPercent}% · last 5s`]);
   rows.push([
     'Model',
     selectedModel ? `${selectedModel.label} · ${formatMemory(selectedModel.size)}` : 'Not loaded yet',
@@ -6111,9 +6169,19 @@ function renderEnginePopover(): void {
     const dd = document.createElement('dd');
     dd.textContent = value;
     dd.title = value;
+    if (key === usageKey) dd.id = 'enginePopoverUsage';
     list.append(dt, dd);
   }
   enginePopoverEl.append(list);
+
+  const usageBar = document.createElement('div');
+  usageBar.className = 'enginePopoverBar enginePopoverUsageBar';
+  const usageFill = document.createElement('span');
+  usageFill.id = 'enginePopoverUsageFill';
+  usageFill.className = 'enginePopoverBarFill';
+  usageFill.style.width = `${engineLoadPercent}%`;
+  usageBar.append(usageFill);
+  enginePopoverEl.append(usageBar);
 
   if (heap) {
     const bar = document.createElement('div');
@@ -6125,6 +6193,21 @@ function renderEnginePopover(): void {
     enginePopoverEl.append(bar);
   }
 }
+
+// Updates the live usage row in place so the open popover does not rebuild its
+// DOM on every sample.
+function updateEngineUsageUi(): void {
+  const usageEl = document.getElementById('enginePopoverUsage');
+  const usageFill = document.getElementById('enginePopoverUsageFill');
+  if (usageEl) usageEl.textContent = `${engineLoadPercent}% · last 5s`;
+  if (usageFill) usageFill.style.width = `${engineLoadPercent}%`;
+}
+
+window.setInterval(() => {
+  const busy = studioView.running || studioView.refining || modelLoadInFlight;
+  engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
+  updateEngineUsageUi();
+}, RUNTIME_LOAD_SAMPLE_MS);
 
 function positionEnginePopover(): void {
   if (!enginePopoverEl || !enginePillEl) return;

@@ -78,6 +78,7 @@
   --color-emerald-600: light-dark(#059669, #34d399);
   --color-amber-50: light-dark(#fffbeb, #2a200d);
   --color-amber-100: light-dark(#fef3c7, #3d2e11);
+  --color-amber-600: light-dark(#d97706, #fbbf24);
   --color-amber-800: light-dark(#92400e, #fcd34d);
   --color-amber-900: light-dark(#78350f, #fde68a);
   --color-red-50: light-dark(#fef2f2, #2b1216);
@@ -2383,11 +2384,67 @@
     display: flex;
     justify-content: flex-end;
     margin-bottom: 0.6rem;
+    min-width: 0;
+  }
+  /* The action row scrolls inside a pill instead of widening the studio page on
+     a phone. The shell paints the edges so the remaining tools stay obvious. */
+  .resultActionsShell {
+    position: relative;
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .resultActionsShell::before,
+  .resultActionsShell::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1.35rem;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    border-radius: 9999px;
+  }
+  .resultActionsShell::before {
+    left: 0;
+    background: linear-gradient(
+      to right,
+      light-dark(rgb(15 23 42 / 0.24), rgb(0 0 0 / 0.62)),
+      transparent
+    );
+  }
+  .resultActionsShell::after {
+    right: 0;
+    background: linear-gradient(
+      to left,
+      light-dark(rgb(15 23 42 / 0.24), rgb(0 0 0 / 0.62)),
+      transparent
+    );
+  }
+  .resultActionsShell[data-overflow-left='true']::before,
+  .resultActionsShell[data-overflow-right='true']::after {
+    opacity: 1;
   }
   .resultActions {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  /* Keep every tool at its full touch size; the row scrolls instead of
+     squeezing buttons into unusable targets. */
+  .resultActions > * {
+    flex: none;
+  }
+  .resultActions::-webkit-scrollbar {
+    display: none;
   }
   .toolbarSep {
     width: 1px;
@@ -4089,6 +4146,14 @@
   #studio[data-busy='true'] .consoleToggleIcon::after {
     opacity: 1;
     animation: consoleIconShine 1.5s linear infinite;
+  }
+  /* A warning or error printed while the console was closed keeps the top-bar
+     glyph tinted until the console is opened (opening acknowledges it). */
+  #studio #consoleToggle[data-alert='warn'] .consoleToggleIcon {
+    color: var(--color-amber-600);
+  }
+  #studio #consoleToggle[data-alert='error'] .consoleToggleIcon {
+    color: var(--color-red-600);
   }
   /* The live status is the terminal's last line — a pinned footer row styled
      exactly like a log line, so it reads as the newest terminal output while it

@@ -10,6 +10,7 @@ const ROOT = resolve(__dirname, '..', '..', '..');
 const MAIN = readFileSync(resolve(ROOT, 'src/main.ts'), 'utf8');
 const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
+const AI_CSS = readFileSync(resolve(ROOT, 'src/studio-ai.css'), 'utf8');
 const SCENE_PANEL = readFileSync(resolve(ROOT, 'src/features/scenes/scene-panel.ts'), 'utf8');
 const IMAGE_EDIT_DIALOG = readFileSync(
   resolve(ROOT, 'src/features/background-removal/image-editor-dialog.ts'),
@@ -600,6 +601,52 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(/function replayStepFade\(/);
     expect(MAIN).toMatch(/await loadImageFromFile\(file, false, false\);\s*setStudioTab\('step', true\);\s*replayStepFade\(\)/);
     expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
+  });
+
+  it('keeps the mobile result toolbar in a hidden-scrollbar shell with edge shadows', () => {
+    expect(HTML).toMatch(/class="resultActionsShell"[\s\S]*?class="resultActions"/);
+    expect(CSS).toMatch(/\.resultActions\s*\{[^}]*overflow-x:\s*auto/s);
+    expect(CSS).toMatch(/\.resultActions\s*\{[^}]*scrollbar-width:\s*none/s);
+    expect(CSS).toMatch(/\.resultActions::-webkit-scrollbar\s*\{[^}]*display:\s*none/s);
+    expect(CSS).toMatch(
+      /\.resultActionsShell\[data-overflow-left='true'\]::before,[\s\S]*?opacity:\s*1/s,
+    );
+    expect(CSS).toMatch(
+      /\.resultActionsShell\[data-overflow-right='true'\]::after[\s\S]*?opacity:\s*1/s,
+    );
+    expect(MAIN).toMatch(/resultActionsShellEl\.dataset\.overflowLeft = String\(hasLeft\)/);
+    expect(MAIN).toMatch(/resultActionsShellEl\.dataset\.overflowRight = String\(hasRight\)/);
+  });
+
+  it('keeps the runtime chip borderless and shows live CPU/GPU usage', () => {
+    expect(AI_CSS).toMatch(/\.aiModelPill\s*\{[^}]*border:\s*0/s);
+    expect(MAIN).toMatch(
+      /const usageKey = enginePillEl\?\.dataset\.runtime === 'webgpu' \? 'GPU usage' : 'CPU usage'/,
+    );
+    expect(MAIN).toMatch(/sampleRuntimeLoad\(engineLoad, busy\)/);
+    expect(MAIN).toMatch(/enginePopoverUsageFill/);
+  });
+
+  it('tints the top-bar console glyph for unseen warnings and errors', () => {
+    expect(CSS).toMatch(
+      /#studio #consoleToggle\[data-alert='warn'\] \.consoleToggleIcon\s*\{[^}]*color:\s*var\(--color-amber-600\)/s,
+    );
+    expect(CSS).toMatch(
+      /#studio #consoleToggle\[data-alert='error'\] \.consoleToggleIcon\s*\{[^}]*color:\s*var\(--color-red-600\)/s,
+    );
+    expect(MAIN).toMatch(/function noteConsoleAlert\(/);
+    expect(MAIN).toMatch(/noteConsoleAlert\(classified\.level\)/);
+    expect(MAIN).toMatch(/clearConsoleAlert\(\)/);
+  });
+
+  it('shows the play button when a stored but unprocessed Library photo is reopened', () => {
+    const restore = MAIN.slice(
+      MAIN.indexOf('async function restoreWorkspaceProject('),
+      MAIN.indexOf('async function restorePersistedProject('),
+    );
+    // Restoring a source must enter the input phase so the play control appears,
+    // exactly like loadImageFromFile does.
+    expect(restore).toMatch(/clearOutput\(\);[\s\S]*?studioSelectImage\(\);/);
   });
 
   it('waits for the play button when a Library photo opens', () => {

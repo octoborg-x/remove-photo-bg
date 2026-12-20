@@ -3308,6 +3308,33 @@ try {
       () => document.querySelectorAll('#libraryGrid .libraryCard').length,
     );
     record('ten library photos survive a reload', restoredCards >= 10, `cards ${restoredCards}`);
+
+    // A stored photo that was never processed reopens on the input stage with
+    // the play control available for a manual run.
+    await page.evaluate(() => document.querySelector('#libraryGrid .libraryCard .cardEditBtn')?.click());
+    await page.waitForFunction(
+      () => {
+        const play = document.getElementById('inputProcessBtn');
+        return (
+          !!play &&
+          play.hidden === false &&
+          document.getElementById('stepInput')?.hidden === false &&
+          document.getElementById('stepResult')?.hidden !== false
+        );
+      },
+      { timeout: 120000 },
+    );
+    const reopenedInput = await page.evaluate(() => ({
+      playVisible: document.getElementById('inputProcessBtn')?.hidden === false,
+      playDisabled: document.getElementById('inputProcessBtn')?.disabled === true,
+      inputVisible: document.getElementById('stepInput')?.hidden === false,
+      previewVisible: document.getElementById('inputPreview')?.hidden === false,
+    }));
+    record(
+      'opening a stored but unprocessed Library photo shows the play button',
+      reopenedInput.playVisible && !reopenedInput.playDisabled && reopenedInput.inputVisible && reopenedInput.previewVisible,
+      JSON.stringify(reopenedInput),
+    );
     await page.close();
   }
 
@@ -4419,6 +4446,64 @@ try {
       'emulated mobile: the oversized photo reaches a result without an OOM path',
       state.recoveryHidden === true && !/bad_alloc|out of memory/i.test(state.stage),
       state.stage.replace(/\s+/g, ' ').slice(0, 60),
+    );
+
+    // The Photo action toolbar must scroll inside its pill on a narrow phone:
+    // the page itself never gains a horizontal scrollbar, and the edge shadow
+    // only appears on the side that still hides tools.
+    await page.setViewport({ width: 320, height: 700, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await sleep(1200);
+    const toolbar = await page.evaluate(async () => {
+      const scroller = document.querySelector('.resultActions');
+      const shell = document.querySelector('.resultActionsShell');
+      if (!scroller || !shell) return { missing: true };
+      const read = () => ({
+        left: shell.dataset.overflowLeft,
+        right: shell.dataset.overflowRight,
+        leftShadow: getComputedStyle(shell, '::before').opacity,
+        rightShadow: getComputedStyle(shell, '::after').opacity,
+        scrollLeft: Math.round(scroller.scrollLeft),
+        maxScroll: scroller.scrollWidth - scroller.clientWidth,
+      });
+      // The result can reveal a late tool (undo/redo) after the viewport change;
+      // wait until the row's content width has been stable for a beat.
+      let lastWidth = -1;
+      for (let i = 0; i < 20 && scroller.scrollWidth !== lastWidth; i++) {
+        lastWidth = scroller.scrollWidth;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const initial = read();
+      const pageOverflow = document.documentElement.scrollWidth - window.innerWidth;
+      const overflow = scroller.scrollWidth - scroller.clientWidth;
+      const barHeight = scroller.offsetHeight - scroller.clientHeight;
+      // Pin to the end until the right edge reports no more tools, then let the
+      // shadow transition finish.
+      const deadline = performance.now() + 2000;
+      while (performance.now() < deadline) {
+        scroller.scrollLeft = scroller.scrollWidth;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        if (shell.dataset.overflowRight === 'false' && shell.dataset.overflowLeft === 'true') break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => setTimeout(r, 250));
+      const scrolled = read();
+      return { pageOverflow, overflow, barHeight, initial, scrolled };
+    });
+    record(
+      'on a narrow phone the Photo action toolbar scrolls inside its pill without widening the page',
+      toolbar.missing !== true &&
+        toolbar.pageOverflow <= 1 &&
+        toolbar.overflow > 1 &&
+        toolbar.barHeight <= 1 &&
+        toolbar.initial.right === 'true' &&
+        toolbar.initial.left === 'false' &&
+        toolbar.initial.rightShadow === '1' &&
+        toolbar.initial.leftShadow === '0' &&
+        toolbar.scrolled.left === 'true' &&
+        toolbar.scrolled.right === 'false' &&
+        toolbar.scrolled.leftShadow === '1' &&
+        toolbar.scrolled.rightShadow === '0',
+      JSON.stringify(toolbar),
     );
     await page.close();
   }

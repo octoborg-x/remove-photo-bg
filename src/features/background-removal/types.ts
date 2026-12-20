@@ -82,6 +82,12 @@ export type WorkerProgressMessage =
         maxBufferSize?: number | null;
       } | null;
     }
+  | {
+      kind: 'model-persisted';
+      /** Model URL whose full bytes are now durably stored on this device. */
+      url: string;
+      sha256?: string | null;
+    }
   | { kind: 'provider-restart'; from: string; to: string; reason: string; runId: number }
   | { kind: 'adapter-warning'; message: string }
   | { kind: 'inference-time'; ms: number; runId: number }
@@ -111,6 +117,8 @@ export type MainToWorkerMessage =
   | {
       kind: 'set-model';
       modelUrl: string;
+      /** Manifest SHA-256; part of the on-device cache key and verified at load. */
+      sha256?: string;
       inputSize?: number;
       outputIsProbability?: boolean;
       forceProvider?: string;
@@ -118,6 +126,12 @@ export type MainToWorkerMessage =
        * Manifest id of the model being loaded (for reporting + session reuse).
        */
       modelId?: string;
+      /** Lets the worker use a shorter warm-run watchdog on a phone. */
+      mobile?: boolean;
+      /** Run a zero-tensor WebGPU warmup after the session is built. */
+      warmup?: boolean;
+      /** Release the full model buffer after the durable write on low-RAM devices. */
+      lowMemory?: boolean;
     }
   | {
       kind: 'run';

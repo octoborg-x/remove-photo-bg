@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -13,6 +14,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const WORKER_SRC = readFileSync(resolve(ROOT, 'public/inference-worker.js'), 'utf8');
 
 const MODEL_BYTES = 1_500_000; // > MIN_MODEL_BYTES (1 MiB) so size validation passes
+const ZERO_SHA256 = createHash('sha256').update(Buffer.alloc(MODEL_BYTES)).digest('hex');
 
 function fakeResponse(size: number) {
   const chunk = new Uint8Array(size);
@@ -281,6 +283,10 @@ function waitForPost(
   });
 }
 
+function waitForPersisted(w: ReturnType<typeof makeWorker>, timeoutMs = 5000): Promise<void> {
+  return waitForPost(w.posted, (m) => m.kind === 'model-persisted', timeoutMs);
+}
+
 function clearModelCacheDb(): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = fakeIndexedDb.deleteDatabase('remove-bg-model-cache');
@@ -375,6 +381,7 @@ describe('inference worker — resumable model download', () => {
       modelId: 'resume',
     });
     await waitForPost(w.posted, (m) => m.kind === 'load-time');
+    await waitForPersisted(w);
 
     expect(ranges[0]).toBeUndefined();
     expect(ranges[1]).toBe(`bytes=${half}-`);
@@ -470,5 +477,79 @@ describe('inference worker — resumable model download', () => {
 
     expect(ranges[0]).toBeUndefined();
     expect(ranges[1]).toBe(`bytes=${MODEL_BYTES}-`);
+  });
+});
+
+describe('inference worker — manifest hash and cache revision', () => {
+  it('accepts bytes that match the manifest sha', async () => {
+    await clearModelCacheDb();
+    const w = makeWorker({ hasGpu: false, indexedDBMock: fakeIndexedDb });
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/sha.onnx',
+      sha256: ZERO_SHA256,
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'sha',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'load-time');
+    await waitForPersisted(w);
+
+    expect(w.posted.some((m) => m.kind === 'error')).toBe(false);
+  });
+
+  it('rejects bytes that do not match the manifest sha', async () => {
+    await clearModelCacheDb();
+    const w = makeWorker({ hasGpu: false, indexedDBMock: fakeIndexedDb });
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/sha.onnx',
+      sha256: '0'.repeat(64),
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'sha',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'error');
+
+    const err = w.posted.find((m) => m.kind === 'error') as
+      | (WorkerMessage & { message?: string })
+      | undefined;
+    expect(err?.message).toMatch(/SHA-256/);
+    expect(w.posted.some((m) => m.kind === 'load-time')).toBe(false);
+  });
+
+  it('does not reuse a cached model from a different manifest revision', async () => {
+    await clearModelCacheDb();
+    const first = makeWorker({ hasGpu: false, indexedDBMock: fakeIndexedDb });
+    first.send({
+      kind: 'set-model',
+      modelUrl: '/models/sha.onnx',
+      sha256: ZERO_SHA256,
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'sha',
+    });
+    await waitForPost(first.posted, (m) => m.kind === 'load-time');
+    await waitForPersisted(first);
+
+    // Same URL, new revision: the old record must not satisfy the new key.
+    const second = makeWorker({ hasGpu: false, indexedDBMock: fakeIndexedDb });
+    second.send({
+      kind: 'set-model',
+      modelUrl: '/models/sha.onnx',
+      sha256: '1'.repeat(64),
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'sha',
+    });
+    await waitForPost(second.posted, (m) => m.kind === 'error');
+
+    expect(second.fetchedUrls).toContain('/models/sha.onnx');
+    const err = second.posted.find((m) => m.kind === 'error') as
+      | (WorkerMessage & { message?: string })
+      | undefined;
+    expect(err?.message).toMatch(/SHA-256/);
   });
 });

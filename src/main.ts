@@ -232,8 +232,6 @@ import {
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
 
-import { InferenceProviderManager } from './adapters/inference';
-
 const consoleOutputEl = document.getElementById('consoleOutput')!;
 const consoleScrollEl = document.querySelector<HTMLElement>('.consoleScroll')!;
 const outputBox = document.getElementById('outputBox')!;
@@ -1293,8 +1291,6 @@ let projectWriteQueue: Promise<void> = Promise.resolve();
 /** Restoring re-runs the result path; it must not overwrite the stored record. */
 let restoringWorkspace = false;
 
-// New architecture: InferenceProviderManager replaces the worker
-let inferenceManager: InferenceProviderManager | null = null;
 let modelReady = false;
 let modelError: string | null = null;
 
@@ -5459,24 +5455,16 @@ async function initWorker(): Promise<void> {
   });
   if (ASSET_BASE) log('Heavy assets are served from the configured asset host.');
 
-  // Initialize new architecture InferenceProviderManager
-  // This replaces the legacy worker-based inference
-  const wasmUrl = '/wasm/';
-  const webgpuWasmUrl = '/wasm/';
-  const modelUrl = selectedModel?.url || '';
-  
-  inferenceManager = new InferenceProviderManager(wasmUrl, webgpuWasmUrl, modelUrl);
-  
-  // Detect capabilities (WebGPU, WASM SIMD, etc.)
-  const capabilities = inferenceManager.getCapabilities();
-  log(`Inference capabilities: WebGPU=${capabilities.webgpu}, WASM SIMD=${capabilities.wasmSimd}, WASM Threads=${capabilities.wasmThreads}`);
-  
-  // The model itself is loaded lazily through the metered-gated path
-  // (`autoLoadModel` → the inference worker's `set-model`). Initializing the
-  // provider manager with the model URL here would fetch the model before
-  // `needsDownloadConfirmation()` runs, bypassing the mobile-data prompt.
+  // The worker owns the runtime and the model; do not import onnxruntime-web on
+  // the main thread. It used to pull a second ORT bundle (and a duplicate 27 MB
+  // jsep wasm) into the build before the worker had even started.
+  log(
+    `Inference capabilities: WebGPU=${webGpuUsable()}, WASM threads=${window.crossOriginIsolated === true}`,
+  );
 
-  // Legacy worker for backward compatibility during migration
+  // The model itself is loaded lazily through the metered-gated path
+  // (`autoLoadModel` → the inference worker's `set-model`).
+
   // Classic worker (plain JS in /public) so onnxruntime-web's wasm loaders are
   // fetched as static files instead of being transformed by Vite. The runtime
   // bundle is chosen here: any selectable GPU adapter means the WebGPU-capable
@@ -6157,16 +6145,26 @@ function loadSelectedModel(): void {
   } else if (forcedProvider) log(`Provider forced to: ${forcedProvider} (from ?provider=)`);
   else if (force === 'wasm') log('Provider: CPU (WASM)');
   setSelectorsDisabled(true);
+  const deviceMobile = readDeviceMobile();
   worker.postMessage({
     kind: 'set-model',
     modelUrl: selectedModel.url,
+    // Pins the on-device cache to this manifest revision and is verified before
+    // the session is built.
+    sha256: selectedModel.sha256,
     inputSize: selectedModel.inputSize,
     outputIsProbability: selectedModel.outputIsProbability,
     forceProvider: force,
     modelId: selectedModel.id,
     // Lets the worker use a shorter warm-run watchdog on a phone (see
     // MOBILE_WEBGPU_TIMEOUT_MS in public/inference-worker.js).
-    mobile: readDeviceMobile(),
+    mobile: deviceMobile,
+    // Warm the GPU only for an adapter classifyGpuAdapter() approved; a forced
+    // or unverified adapter must not run an extra inference by default.
+    warmup: webGpuUsable(),
+    lowMemory:
+      deviceMobile ||
+      ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4,
   });
 
   // The worker answers a set-model with a 'queued' progress message immediately,
@@ -8187,15 +8185,22 @@ function stopModelFetchLoop(): void {
 
 async function modelFetchTick(): Promise<void> {
   if (!selectedModel || workerFailed) return;
+  if (modelReady) {
+    stopModelFetchLoop();
+    return;
+  }
+  // Do not open the cache/IndexedDB while the worker is writing the model; that
+  // only competes with the download and the durable write.
+  if (modelLoadInFlight) return;
   // A failed attempt waits for the online event or an explicit retry; retrying
   // every couple of seconds would hammer a host that is genuinely missing the
   // model.
   if (modelError) return;
   // The online event owns the resume; a dead link must not start a request.
   if (navigator.onLine === false) return;
-  const cached = modelReady || (await isUrlCached(selectedModel.url).catch(() => false));
+  const cached = await isUrlCached(selectedModel.url).catch(() => false);
   if (cached) {
-    // The model is loaded or already on this device; the loop has nothing left to do.
+    // The model is already on this device; the loop has nothing left to do.
     stopModelFetchLoop();
     return;
   }

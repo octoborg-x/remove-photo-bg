@@ -36,6 +36,23 @@ importScripts(RUNTIME === 'webgpu' ? '/wasm/ort.all.min.js' : '/wasm/ort.wasm.mi
 // worker), so `ort` is available directly. Do NOT redeclare it.
 
 ort.env.wasm.wasmPaths = '/wasm/';
+// Start the runtime download now, while the model is still arriving. ORT would
+// otherwise fetch this only after the model download finishes, adding a serial
+// network step to the first load. `typeof importScripts` is false in the Node
+// test harness, where the runtime is injected.
+let wasmBinaryPromise = null;
+if (typeof importScripts === 'function') {
+  const wasmFile =
+    RUNTIME === 'webgpu' ? 'ort-wasm-simd-threaded.jsep.wasm' : 'ort-wasm-simd-threaded.wasm';
+  wasmBinaryPromise = fetch('/wasm/' + wasmFile)
+    .then((res) => {
+      if (!res.ok) return null;
+      const type = (res.headers.get('content-type') || '').toLowerCase();
+      if (type.includes('text/html')) return null;
+      return res.arrayBuffer();
+    })
+    .catch(() => null);
+}
 // Use all available cores for the threaded WASM build when SharedArrayBuffer is available.
 if (typeof SharedArrayBuffer !== 'undefined' && typeof navigator !== 'undefined' && navigator.hardwareConcurrency) {
   ort.env.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency);
@@ -76,6 +93,13 @@ let MODEL_SIZE = 512;
 // older 1024 export returned raw logits.
 let outputIsProbability = true;
 let currentModelId = null;
+// Manifest revision for the current model. It is part of the IndexedDB key, so
+// a re-upload at the same URL cannot be served from the previous revision.
+let modelSha256 = null;
+let lowMemory = false;
+let warmupRequested = false;
+let warmupPromise = null;
+let fullWritePromise = null;
 
 function post(msg) {
   self.postMessage(msg);
@@ -212,49 +236,91 @@ function idbTransactionDone(tx) {
   });
 }
 
-/** Full model bytes already assembled on this device, or null. */
-async function readFullModel(url) {
+/** Key for the current manifest revision. Tests and older callers may omit the
+ *  sha; then the URL is the key, preserving the previous behaviour. */
+function modelCacheKey() {
+  return modelSha256 ? `${modelUrl}#${modelSha256}` : modelUrl;
+}
+
+function toArrayBuffer(bytes) {
+  if (bytes instanceof ArrayBuffer) return bytes;
+  if (ArrayBuffer.isView(bytes)) return bytes.buffer;
+  return null;
+}
+
+async function sha256Hex(bytes) {
+  const subtle = typeof crypto !== 'undefined' ? crypto.subtle : null;
+  if (!subtle || typeof subtle.digest !== 'function') return null;
+  const digest = await subtle.digest('SHA-256', bytes instanceof ArrayBuffer ? bytes : bytes.buffer);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function verifyModelBytes(bytes, expectedSha) {
+  if (!expectedSha) return true;
+  const actual = await sha256Hex(bytes);
+  // A non-secure context has no crypto.subtle; the build-time pin is the only
+  // check there. Do not block the app.
+  if (!actual) return true;
+  return actual === expectedSha.toLowerCase();
+}
+
+/** Full model bytes already assembled on this device, or null. A record from a
+ *  different manifest revision is discarded instead of being used. */
+async function readFullModel(key, expectedSha) {
   const db = await openModelCacheDb();
   if (!db) return null;
+  let record = null;
   try {
     const tx = db.transaction('models', 'readonly');
-    const record = await idbRequest(tx.objectStore('models').get(url));
-    const bytes = record?.bytes;
-    if (!bytes) return null;
-    if (bytes instanceof ArrayBuffer) return bytes;
-    if (ArrayBuffer.isView(bytes)) return bytes.buffer;
-    return null;
+    record = await idbRequest(tx.objectStore('models').get(key));
   } catch {
     return null;
   } finally {
     db.close();
   }
+  const bytes = toArrayBuffer(record?.bytes);
+  if (!bytes) return null;
+  if (expectedSha && record?.sha256 && record.sha256 !== expectedSha) {
+    await deleteFullModel(key);
+    return null;
+  }
+  if (expectedSha && !record?.verified) {
+    if (!(await verifyModelBytes(bytes, expectedSha))) {
+      await deleteFullModel(key);
+      return null;
+    }
+  }
+  return bytes;
 }
 
-async function writeFullModel(url, bytes) {
+async function writeFullModel(key, bytes, sha256, verified) {
   const db = await openModelCacheDb();
-  if (!db) return;
+  if (!db) return false;
   try {
     const tx = db.transaction('models', 'readwrite');
     const store = tx.objectStore('models');
     // One model is served at a time; drop older revisions so the store cannot
     // grow without bound across deployments.
     store.clear();
-    store.put({ url, bytes });
+    store.put({ url: key, bytes, sha256: sha256 || null, verified: verified === true });
     await idbTransactionDone(tx);
+    return true;
   } catch {
     // Best effort: the service worker cache and the network still work.
+    return false;
   } finally {
     db.close();
   }
 }
 
-async function deleteFullModel(url) {
+async function deleteFullModel(key) {
   const db = await openModelCacheDb();
   if (!db) return;
   try {
     const tx = db.transaction('models', 'readwrite');
-    tx.objectStore('models').delete(url);
+    tx.objectStore('models').delete(key);
     await idbTransactionDone(tx);
   } catch {
     // Ignore.
@@ -263,15 +329,37 @@ async function deleteFullModel(url) {
   }
 }
 
-/** Reads every stored chunk for this URL, in order, or null when none exist. */
-async function readPartialChunks(url) {
+/** Persists the full record in the background and keeps the resume chunks until
+ *  that succeeds, so a page close during the write still leaves a resume path. */
+function persistFullModel(key, bytes, sha256, verified) {
+  const sourceUrl = modelUrl;
+  const revision = modelSha256;
+  const task = (async () => {
+    const ok = await writeFullModel(key, bytes, sha256, verified);
+    if (ok) {
+      await clearPartialChunks(key);
+      post({ kind: 'model-persisted', url: sourceUrl, sha256: revision });
+    }
+    return ok;
+  })();
+  fullWritePromise = task;
+  return task;
+}
+
+function partialPrefix(key) {
+  return `${key}|`;
+}
+
+/** Reads every stored chunk for this key, in order, or null when none exist. */
+async function readPartialChunks(key) {
   const db = await openModelCacheDb();
   if (!db) return null;
   try {
     const tx = db.transaction('partial', 'readonly');
     const all = await idbRequest(tx.objectStore('partial').getAll());
+    const prefix = partialPrefix(key);
     const mine = all
-      .filter((record) => record && record.url === url && record.bytes)
+      .filter((record) => record && typeof record.id === 'string' && record.id.startsWith(prefix) && record.bytes)
       .sort((a, b) => a.index - b.index);
     if (!mine.length) return null;
     for (let i = 0; i < mine.length; i += 1) {
@@ -292,12 +380,12 @@ async function readPartialChunks(url) {
   }
 }
 
-async function writePartialChunk(url, index, bytes) {
+async function writePartialChunk(key, index, bytes) {
   const db = await openModelCacheDb();
   if (!db) return;
   try {
     const tx = db.transaction('partial', 'readwrite');
-    tx.objectStore('partial').put({ id: `${url}|${index}`, url, index, bytes });
+    tx.objectStore('partial').put({ id: `${key}|${index}`, url: key, index, bytes });
     await idbTransactionDone(tx);
   } catch {
     // Ignore: a resume is an optimisation, never a requirement.
@@ -306,15 +394,17 @@ async function writePartialChunk(url, index, bytes) {
   }
 }
 
-async function clearPartialChunks(url) {
+/** Deletes resume chunks by key only; the bytes never need to be read back. */
+async function clearPartialChunks(key) {
   const db = await openModelCacheDb();
   if (!db) return;
   try {
     const tx = db.transaction('partial', 'readwrite');
     const store = tx.objectStore('partial');
-    const all = await idbRequest(store.getAll());
-    for (const record of all) {
-      if (record && record.url === url) store.delete(record.id);
+    const keys = await idbRequest(store.getAllKeys());
+    const prefix = partialPrefix(key);
+    for (const id of keys) {
+      if (typeof id === 'string' && id.startsWith(prefix)) store.delete(id);
     }
     await idbTransactionDone(tx);
   } catch {
@@ -324,16 +414,17 @@ async function clearPartialChunks(url) {
   }
 }
 
-/** Drops chunks left by a different model so a switch cannot pin old bytes. */
-async function pruneOtherPartials(url) {
+/** Drops chunks left by a different model/revision so a switch cannot pin old bytes. */
+async function pruneOtherPartials(key) {
   const db = await openModelCacheDb();
   if (!db) return;
   try {
     const tx = db.transaction('partial', 'readwrite');
     const store = tx.objectStore('partial');
-    const all = await idbRequest(store.getAll());
-    for (const record of all) {
-      if (record && record.url !== url) store.delete(record.id);
+    const keys = await idbRequest(store.getAllKeys());
+    const prefix = partialPrefix(key);
+    for (const id of keys) {
+      if (typeof id !== 'string' || !id.startsWith(prefix)) store.delete(id);
     }
     await idbTransactionDone(tx);
   } catch {
@@ -376,7 +467,31 @@ async function downloadModel(url, onProgress) {
   }
 }
 
+/** Validates the assembled model, verifies its manifest hash, and starts the
+ *  durable write in the background so session creation is not blocked by it. */
+async function acceptModelBytes(bytes, key) {
+  assertModelSize(bytes.byteLength, modelUrl);
+  let verified = true;
+  if (modelSha256) {
+    const actual = await sha256Hex(bytes);
+    if (actual && actual !== modelSha256.toLowerCase()) {
+      await clearPartialChunks(key);
+      await deleteFullModel(key);
+      throw new Error(
+        'The downloaded model did not match its manifest SHA-256; it was discarded. ' +
+          'Check the asset origin, then try again.',
+      );
+    }
+    // No crypto.subtle means no runtime check (non-secure context); the record
+    // is marked unverified so a later secure read re-checks it.
+    verified = !!actual;
+  }
+  persistFullModel(key, bytes.buffer, modelSha256, verified);
+  return bytes.buffer;
+}
+
 async function downloadAttempt(url, onProgress) {
+  const key = modelCacheKey();
   const controller = new AbortController();
   downloadController = controller;
   downloadAbortReason = null;
@@ -407,14 +522,14 @@ async function downloadAttempt(url, onProgress) {
     const block = concatChunks(pending, pendingBytes);
     pending = [];
     pendingBytes = 0;
-    await writePartialChunk(url, chunkIndex, block);
+    await writePartialChunk(key, chunkIndex, block);
     chunkIndex += 1;
   };
 
   armStallTimer();
   try {
-    await pruneOtherPartials(url);
-    partial = await readPartialChunks(url);
+    await pruneOtherPartials(key);
+    partial = await readPartialChunks(key);
     if (partial) {
       received = partial.bytes.byteLength;
       chunkIndex = partial.count;
@@ -438,16 +553,10 @@ async function downloadAttempt(url, onProgress) {
       const total = range ? Number(range[1]) : 0;
       if (partial && partial.bytes.byteLength >= MIN_MODEL_BYTES && (!total || partial.bytes.byteLength >= total)) {
         const bytes = total && partial.bytes.byteLength > total ? partial.bytes.slice(0, total) : partial.bytes;
-        assertModelSize(bytes.byteLength, url);
         onProgress(1, bytes.byteLength, bytes.byteLength);
-        // Drop the chunks first: if the page closes during the (large) full
-        // record write, the next attempt starts clean instead of finding a
-        // prefix that already covers the whole object.
-        await clearPartialChunks(url);
-        await writeFullModel(url, bytes.buffer);
-        return bytes.buffer;
+        return acceptModelBytes(bytes, key);
       }
-      await clearPartialChunks(url);
+      await clearPartialChunks(key);
       const reset = new Error('The stored model prefix did not match the server; starting over.');
       reset.name = 'RangeResetError';
       throw reset;
@@ -469,7 +578,7 @@ async function downloadAttempt(url, onProgress) {
       // A server that starts later than our stored bytes would leave a hole.
       // Start over rather than build a corrupt model.
       if (startAt !== received) {
-        await clearPartialChunks(url);
+        await clearPartialChunks(key);
         received = 0;
         startAt = 0;
         partial = null;
@@ -477,7 +586,7 @@ async function downloadAttempt(url, onProgress) {
     } else if (received > 0) {
       // The origin ignored the range and sent the whole file. Start over rather
       // than append a second copy.
-      await clearPartialChunks(url);
+      await clearPartialChunks(key);
       received = 0;
       chunkIndex = 0;
       partial = null;
@@ -508,11 +617,8 @@ async function downloadAttempt(url, onProgress) {
         received = bytes.byteLength;
         out = bytes;
       }
-      assertModelSize(received, url);
       onProgress(1, received, total || received);
-      await clearPartialChunks(url);
-      await writeFullModel(url, out.buffer);
-      return out.buffer;
+      return acceptModelBytes(out, key);
     }
 
     const reader = res.body.getReader();
@@ -549,10 +655,7 @@ async function downloadAttempt(url, onProgress) {
       }
     }
     received = out.byteLength;
-    assertModelSize(received, url);
-    await clearPartialChunks(url);
-    await writeFullModel(url, out.buffer);
-    return out.buffer;
+    return acceptModelBytes(out, key);
   } catch (err) {
     // Keep whatever arrived before the failure so the next attempt resumes.
     await flushPending().catch(() => {});
@@ -614,13 +717,13 @@ async function createSession(providers) {
         // A completed download is kept in IndexedDB as well as the service
         // worker cache, so a reload never depends on the network or the SW
         // being ready. An undersized record is a failed write, not a model.
-        const stored = await readFullModel(modelUrl);
+        const stored = await readFullModel(modelCacheKey(), modelSha256);
         if (stored && stored.byteLength >= MIN_MODEL_BYTES) {
           modelBytes = stored;
           modelDownloadMs = 0;
           reportProgress('cache-hit', PCT.DOWNLOAD_DONE, { detail: 'model already on this device' });
         } else {
-          if (stored) await deleteFullModel(modelUrl);
+          if (stored) await deleteFullModel(modelCacheKey());
           reportProgress('downloading', PCT.CACHE_DONE, { bytes: 0 });
           const dl0 = performance.now();
           modelBytes = await downloadModel(modelUrl, (fraction, bytes, total) => {
@@ -639,6 +742,11 @@ async function createSession(providers) {
         reportProgress('cache-hit', PCT.DOWNLOAD_DONE, { detail: 'model already in memory' });
       }
       reportProgress('creating-session', PCT.DOWNLOAD_DONE, { detail: 'provider ' + ep });
+      if (wasmBinaryPromise) {
+        const wasmBinary = await wasmBinaryPromise;
+        wasmBinaryPromise = null;
+        if (wasmBinary && !ort.env.wasm.wasmBinary) ort.env.wasm.wasmBinary = wasmBinary;
+      }
       const build0 = performance.now();
       session = await ort.InferenceSession.create(modelBytes, {
         executionProviders: [ep],
@@ -790,6 +898,35 @@ async function runInference(tensor) {
   }
 }
 
+/** Compiles WebGPU shaders and allocates the model's buffers before the user's
+ *  first run. The main thread only requests this when classifyGpuAdapter()
+ *  marked the adapter usable; a forced/unknown GPU never reaches here. */
+async function runWarmup() {
+  try {
+    const data = new Float32Array(MODEL_SIZE * MODEL_SIZE * 3);
+    const tensor = new ort.Tensor('float32', data, [1, 3, MODEL_SIZE, MODEL_SIZE]);
+    const run = session.run({ input_image: tensor });
+    const limit = deviceIsMobile ? MOBILE_WEBGPU_TIMEOUT_MS : WEBGPU_TIMEOUT_MS;
+    try {
+      await withTimeout(
+        run,
+        limit,
+        'WebGPU warmup did not finish; the first run will retry the provider path.',
+      );
+    } catch (err) {
+      run.catch(() => {});
+      throw err;
+    } finally {
+      tensor.dispose?.();
+    }
+  } catch (err) {
+    post({
+      kind: 'adapter-warning',
+      message: 'GPU warmup failed: ' + (err instanceof Error ? err.message : String(err)),
+    });
+  }
+}
+
 self.onmessage = async (e) => {
   const msg = e.data;
   try {
@@ -806,11 +943,21 @@ self.onmessage = async (e) => {
       // file has arrived), so resuming re-fetches from the start.
       await session?.release?.();
       session = null;
-      if (msg.modelUrl !== modelUrl) modelBytes = null;
+      const nextSha = typeof msg.sha256 === 'string' && msg.sha256 ? msg.sha256 : null;
+      const nextKey = msg.modelUrl + (nextSha ? '#' + nextSha : '');
+      const prevKey = modelCacheKey();
+      if (nextKey !== prevKey) {
+        modelBytes = null;
+        fullWritePromise = null;
+      }
       lastProvider = 'none';
       lastError = null;
       currentModelId = msg.modelId || null;
       modelUrl = msg.modelUrl;
+      modelSha256 = nextSha;
+      lowMemory = msg.lowMemory === true;
+      warmupRequested = msg.warmup === true;
+      warmupPromise = null;
       // Reset the per-load diagnostics so a stale value from a previous model or
       // provider never leaks into the next report.
       modelDownloadMs = 0;
@@ -852,6 +999,21 @@ self.onmessage = async (e) => {
             'WebGPU will be slow or may stall; use ?provider=wasm to force the CPU.',
         });
       }
+      // Warm the GPU while the user is still choosing a photo. The run handler
+      // queues behind this promise, so the first real run does not pay shader
+      // compilation. Only requested for adapters the main-thread gate approved.
+      if (ep === 'webgpu' && warmupRequested) {
+        warmupPromise = runWarmup();
+      }
+      // On a constrained device, release the full model buffer once the
+      // background durable write has finished; a provider switch re-reads IDB.
+      if (lowMemory) {
+        const release = () => {
+          modelBytes = null;
+        };
+        if (fullWritePromise) fullWritePromise.finally(release);
+        else release();
+      }
       const totalMs = performance.now() - loadStartedAt;
       reportProgress('ready', 100, { detail: ep });
       post({
@@ -871,6 +1033,10 @@ self.onmessage = async (e) => {
     }
     if (msg.kind === 'run') {
       if (!session) throw new Error('Model not loaded');
+      if (warmupPromise) {
+        await warmupPromise;
+        warmupPromise = null;
+      }
       let result;
       try {
         result = await runInference(msg.tensor);

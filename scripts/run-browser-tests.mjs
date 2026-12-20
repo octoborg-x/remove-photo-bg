@@ -2780,6 +2780,177 @@ try {
       `cards ${sceneStart.cards} premiumSection ${sceneStart.premiumSection} overflow ${sceneStart.overflow} max ${sceneStart.maxHeight} body ${sceneStart.bodyScroll}→${sceneScrolled.body}`,
     );
 
+    // A layer eye hides only the view. The Scene tool must stay enabled and its
+    // row must stay in the list, so clicking the eye again brings the scene back.
+    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === false, {
+      timeout: 30000,
+    });
+    const sceneEye = await page.evaluate(async () => {
+      const row = document.querySelector('.photoLayerRow[data-layer="scene"]');
+      const reload = document.getElementById('photoSidebarReload');
+      const before = { reloadHidden: reload?.hidden };
+      document.getElementById('layerSceneToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const hidden = {
+        rowHidden: row?.hidden,
+        rowVisible: row?.dataset.visible,
+        enabled: document.getElementById('sceneLayerToggle')?.checked,
+        stageHidden: document.getElementById('sceneStage')?.hidden,
+        editorVisible: document.getElementById('sceneEditor')?.dataset.sceneVisible,
+        pressed: document.getElementById('layerSceneToggle')?.getAttribute('aria-pressed'),
+      };
+      document.getElementById('layerSceneToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const shown = {
+        rowVisible: row?.dataset.visible,
+        enabled: document.getElementById('sceneLayerToggle')?.checked,
+        stageHidden: document.getElementById('sceneStage')?.hidden,
+        editorVisible: document.getElementById('sceneEditor')?.dataset.sceneVisible,
+      };
+      return { before, hidden, shown };
+    });
+    record(
+      'the scene layer eye hides the view without disabling the Scene tool',
+      sceneEye.before.reloadHidden === false &&
+        sceneEye.hidden.rowHidden === false &&
+        sceneEye.hidden.rowVisible === 'false' &&
+        sceneEye.hidden.enabled === true &&
+        sceneEye.hidden.stageHidden === false &&
+        sceneEye.hidden.editorVisible === 'false' &&
+        sceneEye.shown.rowVisible === 'true' &&
+        sceneEye.shown.enabled === true &&
+        sceneEye.shown.stageHidden === false &&
+        sceneEye.shown.editorVisible === 'true',
+      JSON.stringify(sceneEye),
+    );
+
+    const layerEyes = await page.evaluate(async () => {
+      const raf = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = (name) => document.querySelector(`.photoLayerRow[data-layer="${name}"]`);
+      const toggle = (id) => document.getElementById(id);
+      const press = (id) => toggle(id)?.click();
+      const enable = (id, on) => {
+        const input = toggle(id);
+        if (!input) return;
+        input.checked = on;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      press('photoLayerProductToggle');
+      await raf();
+      const productHidden = {
+        rowVisible: row('product')?.dataset.visible,
+        pressed: toggle('photoLayerProductToggle')?.getAttribute('aria-pressed'),
+        outputVisible: document.getElementById('outputBox')?.dataset.productVisible,
+      };
+      press('photoLayerProductToggle');
+      await raf();
+      const productShown = { rowVisible: row('product')?.dataset.visible };
+
+      enable('sceneShadowToggle', true);
+      await raf();
+      press('layerShadowToggle');
+      await raf();
+      const shadowHidden = {
+        rowHidden: row('shadow')?.hidden,
+        rowVisible: row('shadow')?.dataset.visible,
+        enabled: toggle('sceneShadowToggle')?.checked,
+        pressed: toggle('layerShadowToggle')?.getAttribute('aria-pressed'),
+      };
+      press('layerShadowToggle');
+      await raf();
+      const shadowShown = { rowVisible: row('shadow')?.dataset.visible };
+      enable('sceneShadowToggle', false);
+      await raf();
+
+      enable('sceneEffectsToggle', true);
+      await raf();
+      press('layerEffectsToggle');
+      await raf();
+      const effectsHidden = {
+        rowHidden: row('effects')?.hidden,
+        rowVisible: row('effects')?.dataset.visible,
+        enabled: toggle('sceneEffectsToggle')?.checked,
+        pressed: toggle('layerEffectsToggle')?.getAttribute('aria-pressed'),
+      };
+      press('layerEffectsToggle');
+      await raf();
+      const effectsShown = { rowVisible: row('effects')?.dataset.visible };
+      enable('sceneEffectsToggle', false);
+      await raf();
+      return { productHidden, productShown, shadowHidden, shadowShown, effectsHidden, effectsShown };
+    });
+    record(
+      'the product, shadow and effects eyes hide only the view',
+      layerEyes.productHidden.rowVisible === 'false' &&
+        layerEyes.productHidden.pressed === 'false' &&
+        layerEyes.productHidden.outputVisible === 'false' &&
+        layerEyes.productShown.rowVisible === 'true' &&
+        layerEyes.shadowHidden.rowHidden === false &&
+        layerEyes.shadowHidden.rowVisible === 'false' &&
+        layerEyes.shadowHidden.enabled === true &&
+        layerEyes.shadowHidden.pressed === 'false' &&
+        layerEyes.shadowShown.rowVisible === 'true' &&
+        layerEyes.effectsHidden.rowHidden === false &&
+        layerEyes.effectsHidden.rowVisible === 'false' &&
+        layerEyes.effectsHidden.enabled === true &&
+        layerEyes.effectsHidden.pressed === 'false' &&
+        layerEyes.effectsShown.rowVisible === 'true',
+      JSON.stringify(layerEyes),
+    );
+
+    // Compare must keep the scene composite and its dimensions, not swap back
+    // to the bare cut-out's first size.
+    await page.evaluate(() => document.getElementById('resultCompareToggle')?.click());
+    await page.waitForFunction(
+      () => {
+        const figure = document.querySelector('.resultCompare');
+        const canvas = document.getElementById('sceneCanvas');
+        const after = figure?.querySelector('.compareAfter');
+        return (
+          figure instanceof HTMLElement &&
+          canvas instanceof HTMLCanvasElement &&
+          figure.hidden === false &&
+          figure.dataset.compareOn === 'true' &&
+          figure.style.aspectRatio === `${canvas.width} / ${canvas.height}` &&
+          after instanceof HTMLImageElement &&
+          after.src.startsWith('data:image/png')
+        );
+      },
+      { timeout: 15000 },
+    );
+    const sceneCompare = await page.evaluate(() => {
+      const figure = document.querySelector('.resultCompare');
+      const canvas = document.getElementById('sceneCanvas');
+      const after = figure?.querySelector('.compareAfter');
+      return {
+        figureHidden: figure?.hidden,
+        compareOn: figure?.dataset.compareOn,
+        stageHidden: document.getElementById('sceneStage')?.hidden,
+        aspect: figure?.style.aspectRatio,
+        sceneSize: canvas ? `${canvas.width} / ${canvas.height}` : '',
+        afterSrc: after?.getAttribute('src')?.slice(0, 22),
+      };
+    });
+    record(
+      'compare keeps the current scene composite and its dimensions',
+      sceneCompare.figureHidden === false &&
+        sceneCompare.compareOn === 'true' &&
+        sceneCompare.stageHidden === true &&
+        sceneCompare.aspect === sceneCompare.sceneSize &&
+        sceneCompare.afterSrc.startsWith('data:image/png;base64'),
+      JSON.stringify(sceneCompare),
+    );
+    await page.evaluate(() => document.getElementById('resultCompareToggle')?.click());
+    await page.waitForFunction(
+      () => {
+        const stage = document.getElementById('sceneStage');
+        const figure = document.querySelector('.resultCompare');
+        return stage?.hidden === false && figure?.hidden === true;
+      },
+      { timeout: 15000 },
+    );
+
     // Range sliders are horizontal controls: a vertical drag over one must not
     // move the thumb. The app restores the start value for vertical gestures.
     await page.evaluate(() => {
@@ -2847,6 +3018,8 @@ try {
       height: Number(document.getElementById('imageEditH')?.value),
       sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
       stageHidden: document.getElementById('sceneStage')?.hidden,
+      toolHost: document.getElementById('imageEditStage')?.closest('#sceneStage')?.id ?? '',
+      reloadHidden: document.getElementById('photoSidebarReload')?.hidden,
       textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
       textEditVisible: document.getElementById('photoLayerTextEdit')?.hidden === false,
     }));
@@ -2856,16 +3029,22 @@ try {
         productCrop.height === productDims.height &&
         productCrop.width < 1600 &&
         productCrop.sceneEnabled === true &&
-        productCrop.stageHidden === true &&
+        productCrop.stageHidden === false &&
+        productCrop.toolHost === 'sceneStage' &&
+        productCrop.reloadHidden === true &&
         productCrop.textRowVisible === true &&
         productCrop.textEditVisible === true,
-      `${productCrop.width}×${productCrop.height} expected ${productDims.width}×${productDims.height} enabled ${productCrop.sceneEnabled} stageHidden ${productCrop.stageHidden} textRow ${productCrop.textRowVisible}`,
+      `${productCrop.width}×${productCrop.height} expected ${productDims.width}×${productDims.height} enabled ${productCrop.sceneEnabled} stageHidden ${productCrop.stageHidden} toolHost ${productCrop.toolHost} reloadHidden ${productCrop.reloadHidden} textRow ${productCrop.textRowVisible}`,
     );
     await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
     await page.waitForFunction(
       () => document.getElementById('sceneStage')?.hidden === false,
       { timeout: 30000 },
     );
+    const reloadRestored = await page.evaluate(
+      () => document.getElementById('photoSidebarReload')?.hidden === false,
+    );
+    record('closing the crop tool restores the scene reload button', reloadRestored, `hidden ${!reloadRestored}`);
 
     await page.evaluate(() => document.getElementById('resizeButton')?.click());
     await page.waitForFunction(
@@ -2877,6 +3056,7 @@ try {
       height: Number(document.getElementById('imageEditH')?.value),
       sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
       stageHidden: document.getElementById('sceneStage')?.hidden,
+      toolHost: document.getElementById('imageEditStage')?.closest('#sceneStage')?.id ?? '',
       textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
     }));
     record(
@@ -2884,9 +3064,10 @@ try {
       productResize.width > 0 &&
         productResize.width < 1600 &&
         productResize.sceneEnabled === true &&
-        productResize.stageHidden === true &&
+        productResize.stageHidden === false &&
+        productResize.toolHost === 'sceneStage' &&
         productResize.textRowVisible === true,
-      `${productResize.width}×${productResize.height} enabled ${productResize.sceneEnabled} stageHidden ${productResize.stageHidden} textRow ${productResize.textRowVisible}`,
+      `${productResize.width}×${productResize.height} enabled ${productResize.sceneEnabled} stageHidden ${productResize.stageHidden} toolHost ${productResize.toolHost} textRow ${productResize.textRowVisible}`,
     );
     await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
 
@@ -2949,14 +3130,34 @@ try {
     const automationIcon = await page.evaluate(() => ({
       tab: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
       library: document.querySelector('#librarySendAutomation use')?.getAttribute('href') ?? '',
-      tabSize: document.querySelector('#tabAutomation use')?.getBoundingClientRect().width ?? 0,
+      tabSize: document.querySelector('#tabAutomation .editorTabIcon')
+        ? getComputedStyle(document.querySelector('#tabAutomation .editorTabIcon')).width
+        : '',
+      librarySize: document.querySelector('#librarySendAutomation svg')
+        ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
+        : '',
+      innerGear: (document.getElementById('icon-automation')?.innerHTML ?? '').includes('a2.5'),
     }));
     record(
       'the Automation tab and the Library send action share one half-gear/half-AI icon',
       automationIcon.tab === '#icon-automation' &&
         automationIcon.library === '#icon-automation' &&
-        automationIcon.tabSize > 0,
-      `tab ${automationIcon.tab} library ${automationIcon.library} size ${automationIcon.tabSize}`,
+        Math.abs(Number.parseFloat(automationIcon.tabSize) - 17.2) < 0.05 &&
+        Math.abs(Number.parseFloat(automationIcon.librarySize) - 16.4) < 0.05 &&
+        automationIcon.innerGear === false,
+      `tab ${automationIcon.tab} library ${automationIcon.library} size ${automationIcon.tabSize}/${automationIcon.librarySize} innerGear ${automationIcon.innerGear}`,
+    );
+
+    const activeUnderline = await page.evaluate(() => {
+      const tab = document.querySelector('.editorTab[aria-selected="true"]');
+      return tab ? getComputedStyle(tab, '::after').backgroundImage : '';
+    });
+    record(
+      'the active studio tab underline uses the logo cyan-blue-purple gradient',
+      activeUnderline.includes('rgb(80, 208, 224)') &&
+        activeUnderline.includes('rgb(80, 144, 240)') &&
+        activeUnderline.includes('rgb(160, 112, 240)'),
+      activeUnderline,
     );
 
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
@@ -3071,6 +3272,42 @@ try {
       JSON.stringify(sceneEditor),
     );
 
+    await page.close();
+  }
+
+  // ——— Scenario 1d: ten library photos survive a reload ———
+  {
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    const page = await browser.newPage();
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    const chooserPromise = page.waitForFileChooser({ timeout: 15000 });
+    await page.evaluate(() => document.getElementById('libraryAddImages')?.click());
+    const chooser = await chooserPromise;
+    const sample = resolve(ROOT, 'test-images/glass-wine.jpg');
+    await chooser.accept(Array.from({ length: 10 }, () => sample));
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 10,
+      { timeout: 120000 },
+    );
+    // `addLibraryFiles` logs this only after every IndexedDB write resolved.
+    await page.waitForFunction(
+      () => (document.getElementById('consoleOutput')?.textContent ?? '').includes('Library: added 10 image(s)'),
+      { timeout: 120000 },
+    );
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 10,
+      { timeout: 60000 },
+    );
+    const restoredCards = await page.evaluate(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length,
+    );
+    record('ten library photos survive a reload', restoredCards >= 10, `cards ${restoredCards}`);
     await page.close();
   }
 

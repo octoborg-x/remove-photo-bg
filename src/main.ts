@@ -300,6 +300,7 @@ const inputProcessBtn = document.getElementById('inputProcessBtn') as HTMLButton
 
 // Smart Scenes, Shadow & Photography Effects embedded in the unified Photo sidebar.
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
+const sceneCanvasEl = document.getElementById('sceneCanvas') as HTMLCanvasElement | null;
 const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
@@ -359,6 +360,7 @@ let exportCache: { canvas: HTMLCanvasElement; revision: number; format: ExportFo
 
 let photoBgVisible = true;
 let photoProductVisible = true;
+let inlineProductHidden = false;
 let exportFormat: ExportFormat = initExportFormat();
 let background: BackgroundChoice = initBackground();
 
@@ -366,17 +368,21 @@ const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
   stage: sceneStageEl,
   menus: sceneMenuEls,
-  getProduct: () => lastResultCanvas,
+  getProduct: () => (textModeOpen && textBaseCanvas ? textBaseCanvas : lastResultCanvas),
   getPhotoBackground: () => ({
     background,
     bgVisible: photoBgVisible,
     productVisible: photoProductVisible,
+    hideProduct: inlineProductHidden,
   }),
   onStateChange: () => {
     syncUnifiedLayersUi();
     syncUnifiedStage();
     socialPanel.refreshSource();
     scheduleEditStateSave();
+  },
+  onRender: () => {
+    if (resultCompareOn) renderResultPreview();
   },
   onExit: () => {
     syncUnifiedLayersUi();
@@ -589,6 +595,7 @@ const RETOUCH_DEFAULT_FEATHER = 40; // percent
 // Read by updateRetouchUi() during the first render, so declared here too.
 let resultCompareFigure: HTMLElement | null = null;
 let resultCompareOn = false;
+let suppressCompareRefresh = false;
 // The button whose download menu is open (declared before the first render).
 let downloadMenuTrigger: HTMLButtonElement | null = null;
 
@@ -625,6 +632,9 @@ interface PhotoHistorySnapshot {
   background: BackgroundChoice;
   scene: ScenePresetSettings;
   sceneEnabled: boolean;
+  sceneVisible: boolean;
+  shadowVisible: boolean;
+  effectsVisible: boolean;
   bgVisible: boolean;
   productVisible: boolean;
   productOffset: { x: number; y: number };
@@ -706,16 +716,16 @@ function updateLibraryAddControls(): void {
 }
 
 function syncUnifiedStage(): void {
-  const inlineToolOpen =
-    (photoToolPanelEl ? !photoToolPanelEl.hidden : false) ||
-    (photoTextPanelEl ? !photoTextPanelEl.hidden : false);
-  const showComposite =
+  // Crop/resize paint their own product preview over the scene. The text tool
+  // relies on the scene's product base, so keep that layer visible behind the
+  // DOM glyphs (and feed it the pre-text canvas through `getProduct`).
+  inlineProductHidden = photoToolPanelEl ? !photoToolPanelEl.hidden : false;
+  const sceneActive =
     studioView.tab === 'step' &&
     studioView.hasResult &&
     scenePanel.isCompositeActive() &&
-    !retouchModeOpen &&
-    !resultCompareOn &&
-    !inlineToolOpen;
+    !retouchModeOpen;
+  const showComposite = sceneActive && !resultCompareOn;
   outputBox.dataset.bgVisible = String(photoBgVisible);
   outputBox.dataset.composite = String(showComposite);
   if (showComposite) {
@@ -724,10 +734,34 @@ function syncUnifiedStage(): void {
     else scenePanel.refreshProduct();
     if (resultCompareFigure) resultCompareFigure.hidden = true;
   } else {
-    if (scenePanel.isOpen()) scenePanel.close();
+    if (sceneActive && resultCompareOn) {
+      // Keep the hidden scene renderer alive so the compare slider can show the
+      // current composite instead of the bare cut-out.
+      if (!scenePanel.isOpen()) scenePanel.open();
+      else scenePanel.refreshProduct();
+    } else if (scenePanel.isOpen()) {
+      scenePanel.close();
+    }
     sceneStageEl.hidden = true;
     if (resultCompareFigure) resultCompareFigure.hidden = false;
   }
+}
+
+function sceneProductDisplayRect(): { left: number; top: number; width: number; height: number } | null {
+  if (!scenePanel.isCompositeActive() || sceneStageEl.hidden || !sceneCanvasEl) return null;
+  const rect = scenePanel.getProductRect();
+  if (!rect) return null;
+  const stage = sceneStageEl.getBoundingClientRect();
+  const canvas = sceneCanvasEl.getBoundingClientRect();
+  if (canvas.width <= 0 || canvas.height <= 0) return null;
+  const sx = canvas.width / Math.max(1, sceneCanvasEl.width);
+  const sy = canvas.height / Math.max(1, sceneCanvasEl.height);
+  return {
+    left: canvas.left - stage.left + rect.x * sx,
+    top: canvas.top - stage.top + rect.y * sy,
+    width: rect.width * sx,
+    height: rect.height * sy,
+  };
 }
 
 function renderStudioView(): void {
@@ -1486,6 +1520,7 @@ function setResultCompare(on: boolean): void {
     resultCompareToggleBtn.setAttribute('title', label);
   }
   syncUnifiedStage();
+  if (!on && !suppressCompareRefresh && resultCompareFigure) renderResultPreview();
 }
 
 function toggleResultCompare(): void {
@@ -1713,9 +1748,19 @@ function renderResultPreview(): void {
   const display = lastPreviewCanvas ?? lastResultCanvas;
   if (!display) return;
 
+  // In compare mode the "after" side is the current composite, so a Scene
+  // backdrop survives the before/after slider instead of falling back to the
+  // bare cut-out's dimensions.
+  const sceneSnapshot =
+    resultCompareOn && scenePanel.isCompositeActive() ? scenePanel.getSnapshot() : null;
+  const stageWidth = sceneSnapshot?.width ?? display.width;
+  const stageHeight = sceneSnapshot?.height ?? display.height;
+
   // The product layer stays transparent; the chosen background is painted on
   // the stage behind it, so dragging the product never drags a background.
-  const afterSrc = canvasToDataUrl(display, 'png', DEFAULT_BACKGROUND);
+  const afterSrc = sceneSnapshot
+    ? sceneSnapshot.toDataURL('image/png')
+    : canvasToDataUrl(display, 'png', DEFAULT_BACKGROUND);
   // Build the slider once per result. Rebuilding it on every background change
   // would re-register its window listeners on each alpha-slider tick.
   let figure = resultCompareFigure;
@@ -1742,12 +1787,14 @@ function renderResultPreview(): void {
     initCompareSliders(outputBox);
     initProductDrag(figure);
     resultCompareFigure = figure;
+    suppressCompareRefresh = true;
     setResultCompare(resultCompareOn);
+    suppressCompareRefresh = false;
     if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = false;
   }
   // Size the stage to the photo instead of the full panel, so the checkerboard
   // is only behind the image and the cut-out uses the available height.
-  figure.style.aspectRatio = `${display.width} / ${display.height}`;
+  figure.style.aspectRatio = `${stageWidth} / ${stageHeight}`;
   const colored = background.kind === 'color' && !isTransparent(background);
   figure.dataset.bgKind = colored ? 'color' : 'transparent';
   figure.style.setProperty('--result-bg', colored ? toRgba(background) : 'transparent');
@@ -1758,7 +1805,8 @@ function renderResultPreview(): void {
   applyProductOffset(figure);
   applyPhotoLayers();
   if (photoLayerThumbEl) photoLayerThumbEl.src = display.toDataURL('image/png');
-  renderPhotoRulers();
+  if (sceneSnapshot) renderPhotoRulers(stageWidth, stageHeight);
+  else renderPhotoRulers();
 }
 
 function applyProductOffset(figure: HTMLElement | null = resultCompareFigure): void {
@@ -2038,7 +2086,11 @@ function openResizeDialog(): void {
 
 const imageEditor = createImageEditorDialog({
   root: photoToolPanelEl ?? document.getElementById('photoToolPanel')!,
-  getStage: () => resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  getStage: () =>
+    scenePanel.isCompositeActive() && !sceneStageEl.hidden
+      ? sceneStageEl
+      : resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  displayRect: sceneProductDisplayRect,
   onApplyCrop: applyCropEdit,
   onApplyResize: applyResizeEdit,
   onPreview: (size) => renderPhotoRulers(size?.width, size?.height),
@@ -2112,6 +2164,9 @@ function capturePhotoHistory(label: string): PhotoHistorySnapshot | null {
     background: { ...background },
     scene: scenePanel.getPresetSettings(),
     sceneEnabled: scenePanel.isSceneEnabled(),
+    sceneVisible: scenePanel.isSceneVisible(),
+    shadowVisible: scenePanel.isShadowVisible(),
+    effectsVisible: scenePanel.isEffectsVisible(),
     bgVisible: photoBgVisible,
     productVisible: photoProductVisible,
     productOffset: { ...productOffset },
@@ -2179,6 +2234,9 @@ async function applyPhotoHistorySnapshot(snapshot: PhotoHistorySnapshot): Promis
     photoProductVisible = snapshot.productVisible;
     productOffset = { ...snapshot.productOffset };
     scenePanel.applyPresetSettings(snapshot.scene, snapshot.sceneEnabled);
+    scenePanel.setSceneVisible(snapshot.sceneVisible);
+    scenePanel.setShadowVisible(snapshot.shadowVisible);
+    scenePanel.setEffectsVisible(snapshot.effectsVisible);
     resultRevision += 1;
     outputSection.hidden = false;
     renderResultPreview();
@@ -2322,7 +2380,16 @@ function openTextTool(): void {
 
 textTool = createTextTool({
   root: photoTextPanelEl ?? document.getElementById('photoTextPanel')!,
-  getStage: () => resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  getStage: () =>
+    scenePanel.isCompositeActive() && !sceneStageEl.hidden
+      ? sceneStageEl
+      : resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  getDisplayRect: () => {
+    const rect = sceneProductDisplayRect();
+    if (!rect) return null;
+    const stage = sceneStageEl.getBoundingClientRect();
+    return { ...rect, stageLeft: stage.left, stageTop: stage.top };
+  },
   getSize: () =>
     lastResultCanvas ? { width: lastResultCanvas.width, height: lastResultCanvas.height } : null,
   onChange: (overlays) => {
@@ -2385,11 +2452,11 @@ function syncUnifiedLayersUi(): void {
     },
     {
       name: 'effects',
-      visible: summary.effectsEnabled,
+      visible: summary.effectsVisible,
       enabled: summary.effectsEnabled,
       button: layerEffectsToggleBtn,
-      showLabel: 'Enable photography effect layer',
-      hideLabel: 'Disable photography effect layer',
+      showLabel: 'Show photography effect layer',
+      hideLabel: 'Hide photography effect layer',
     },
     {
       name: 'product',
@@ -2401,19 +2468,19 @@ function syncUnifiedLayersUi(): void {
     },
     {
       name: 'shadow',
-      visible: summary.shadowEnabled,
+      visible: summary.shadowVisible,
       enabled: summary.shadowEnabled,
       button: layerShadowToggleBtn,
-      showLabel: 'Enable shadow layer',
-      hideLabel: 'Disable shadow layer',
+      showLabel: 'Show shadow layer',
+      hideLabel: 'Hide shadow layer',
     },
     {
       name: 'scene',
-      visible: summary.sceneEnabled,
+      visible: summary.sceneVisible,
       enabled: summary.sceneEnabled,
       button: layerSceneToggleBtn,
-      showLabel: 'Enable scene layer',
-      hideLabel: 'Disable scene layer',
+      showLabel: 'Show scene layer',
+      hideLabel: 'Hide scene layer',
     },
     {
       name: 'background',
@@ -2444,16 +2511,28 @@ function syncUnifiedLayersUi(): void {
   }
   if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${enabledCount}`;
   if (sidebarSceneStateEl) {
-    sidebarSceneStateEl.textContent = summary.sceneEnabled ? summary.sceneLabel : 'Off';
-    sidebarSceneStateEl.dataset.active = String(summary.sceneEnabled);
+    sidebarSceneStateEl.textContent = summary.sceneEnabled
+      ? summary.sceneVisible
+        ? summary.sceneLabel
+        : 'Hidden'
+      : 'Off';
+    sidebarSceneStateEl.dataset.active = String(summary.sceneEnabled && summary.sceneVisible);
   }
   if (sidebarShadowStateEl) {
-    sidebarShadowStateEl.textContent = summary.shadowEnabled ? 'On' : 'Off';
-    sidebarShadowStateEl.dataset.active = String(summary.shadowEnabled);
+    sidebarShadowStateEl.textContent = summary.shadowEnabled
+      ? summary.shadowVisible
+        ? 'On'
+        : 'Hidden'
+      : 'Off';
+    sidebarShadowStateEl.dataset.active = String(summary.shadowEnabled && summary.shadowVisible);
   }
   if (sidebarEffectsStateEl) {
-    sidebarEffectsStateEl.textContent = summary.effectsEnabled ? summary.lookLabel : 'Off';
-    sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled);
+    sidebarEffectsStateEl.textContent = summary.effectsEnabled
+      ? summary.effectsVisible
+        ? summary.lookLabel
+        : 'Hidden'
+      : 'Off';
+    sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled && summary.effectsVisible);
   }
 }
 
@@ -2463,6 +2542,7 @@ function applyPhotoLayers(): void {
     resultCompareFigure.dataset.productVisible = String(photoProductVisible);
   }
   outputBox.dataset.bgVisible = String(photoBgVisible);
+  outputBox.dataset.productVisible = String(photoProductVisible);
   const bgSwatch = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerSwatchBg');
   if (bgSwatch) {
     const colored = background.kind === 'color' && !isTransparent(background);
@@ -2490,22 +2570,24 @@ function setPhotoLayer(layer: 'background' | 'product' | 'text', visible: boolea
     } else {
       applyPhotoLayers();
     }
+    scheduleEditStateSave();
     return;
   }
   if (layer === 'background') photoBgVisible = visible;
   else photoProductVisible = visible;
   applyPhotoLayers();
   if (scenePanel.isCompositeActive()) scenePanel.refreshProduct(true);
+  scheduleEditStateSave();
 }
 
 layerEffectsToggleBtn?.addEventListener('click', () => {
-  scenePanel.setEffectsEnabled(!scenePanel.isEffectsEnabled());
+  scenePanel.setEffectsVisible(!scenePanel.isEffectsVisible());
 });
 layerShadowToggleBtn?.addEventListener('click', () => {
-  scenePanel.setShadowEnabled(!scenePanel.isShadowEnabled());
+  scenePanel.setShadowVisible(!scenePanel.isShadowVisible());
 });
 layerSceneToggleBtn?.addEventListener('click', () => {
-  scenePanel.setSceneEnabled(!scenePanel.isSceneEnabled());
+  scenePanel.setSceneVisible(!scenePanel.isSceneVisible());
 });
 photoLayerBgToggleBtn?.addEventListener('click', () => setPhotoLayer('background', !photoBgVisible));
 photoLayerProductToggleBtn?.addEventListener('click', () => setPhotoLayer('product', !photoProductVisible));
@@ -2562,6 +2644,7 @@ function updatePhotoActionDock(): void {
     (photoToolPanelEl ? !photoToolPanelEl.hidden : false) ||
     (photoTextPanelEl ? !photoTextPanelEl.hidden : false);
   photoActionDockEl.hidden = !open;
+  if (photoSidebarReloadBtn) photoSidebarReloadBtn.hidden = open;
   photoWorkspaceEl.dataset.actionDock = open ? 'open' : 'closed';
   if (!open) {
     delete photoWorkspaceEl.dataset.actionDockMode;
@@ -4566,6 +4649,9 @@ async function captureEditState(): Promise<ProjectEditState | undefined> {
     textBaseBlob,
     scene: scenePanel.getPresetSettings(),
     sceneEnabled: scenePanel.isSceneEnabled(),
+    sceneVisible: scenePanel.isSceneVisible(),
+    shadowVisible: scenePanel.isShadowVisible(),
+    effectsVisible: scenePanel.isEffectsVisible(),
     bgVisible: photoBgVisible,
     productVisible: photoProductVisible,
     productOffset: { ...productOffset },
@@ -4589,6 +4675,9 @@ function scheduleEditStateSave(): void {
 async function applyEditState(state: ProjectEditState | undefined): Promise<void> {
   if (!state) return;
   if (state.scene) scenePanel.applyPresetSettings(state.scene, state.sceneEnabled);
+  scenePanel.setSceneVisible(state.sceneVisible ?? true);
+  scenePanel.setShadowVisible(state.shadowVisible ?? true);
+  scenePanel.setEffectsVisible(state.effectsVisible ?? true);
   const overlays = state.textOverlays ?? [];
   if (overlays.length > 0 && state.textBaseBlob) {
     const url = URL.createObjectURL(state.textBaseBlob);

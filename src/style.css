@@ -59,7 +59,7 @@
 
   /* Brand gradient sampled from public/assets/brand/smartcutai-mark.png:
      cyan → blue → purple. Used for the active studio-tab underline. */
-  --brand-gradient: linear-gradient(90deg, #50d6e4 0%, #559dfa 52%, #a174f9 100%);
+  --brand-gradient: linear-gradient(90deg, #50d0e0 0%, #5090f0 52%, #a070f0 100%);
 
   /* Ultra-soft ambient shadow reserved for floating overlays/modals/header */
   --shadow-float: light-dark(
@@ -3837,6 +3837,10 @@
     height: 0.95rem;
     flex: none;
   }
+  #tabAutomation .editorTabIcon {
+    width: calc(0.95rem + 2px);
+    height: calc(0.95rem + 2px);
+  }
   .editorTab[aria-selected='true'] {
     color: var(--color-blue-700);
     background: var(--color-blue-50);
@@ -6188,6 +6192,9 @@ button {
 .photoSidebarReload:hover {
   color: var(--color-blue-600);
 }
+.photoSidebarReload[hidden] {
+  display: none;
+}
 /* Resize handle on the panel's TOP edge (same pattern as the Console). */
 .photoSidebarResize {
   order: -1;
@@ -6612,6 +6619,14 @@ body.photo-sidebar-resizing * {
   border: 0;
   outline: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
   outline-offset: -1px;
+}
+.imageEditOverlayScene .imageEditStage {
+  outline: none;
+}
+.imageEditOverlayScene .imageEditImage {
+  max-width: none;
+  max-height: none;
+  transform-origin: center;
 }
 .imageEditStage {
   position: relative;
@@ -7152,8 +7167,8 @@ body.photo-sidebar-resizing * {
     color: var(--color-slate-500);
   }
   .librarySendBtn svg {
-    width: 0.9rem;
-    height: 0.9rem;
+    width: calc(0.9rem + 2px);
+    height: calc(0.9rem + 2px);
     flex: none;
   }
   .libraryMenuWrap {

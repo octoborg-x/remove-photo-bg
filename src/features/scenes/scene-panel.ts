@@ -20,7 +20,7 @@ import {
 import { SceneAssetCache } from './assets';
 import { composeScene, type SceneImage } from './compositor';
 import { createCanvasSurface, drawScene, type SceneDrawInput } from './scene-render';
-import { clampAdjustments, resolveOutputSize, sizePresetById } from './placement';
+import { clampAdjustments, productRect, resolveOutputSize, sizePresetById } from './placement';
 import type { ScenePresetSettings } from '../automation/preset-types';
 import {
   applyEffectsLook,
@@ -59,12 +59,18 @@ export interface PhotoBackgroundContext {
   background: BackgroundChoice;
   bgVisible: boolean;
   productVisible: boolean;
+  /** True while an inline product tool owns the visible cut-out. */
+  hideProduct?: boolean;
 }
 
 export interface SceneCompositeSummary {
   sceneEnabled: boolean;
   shadowEnabled: boolean;
   effectsEnabled: boolean;
+  /** Layer-eye state; hidden layers keep their tool enabled. */
+  sceneVisible: boolean;
+  shadowVisible: boolean;
+  effectsVisible: boolean;
   sceneLabel: string;
   lookLabel: string;
 }
@@ -88,6 +94,8 @@ export interface ScenePanelOptions {
   getPhotoBackground?: () => PhotoBackgroundContext;
   /** Fires whenever composite layer flags or selections change. */
   onStateChange?: (summary: SceneCompositeSummary) => void;
+  /** Called after a successful composite draw (including hidden compare renders). */
+  onRender?: () => void;
   /** Optional legacy callback kept for caller compatibility. */
   onCloseDrawer?: () => void;
   /** Triggered by "Remove scene". */
@@ -104,10 +112,20 @@ export interface ScenePanel {
   isSceneEnabled(): boolean;
   isShadowEnabled(): boolean;
   isEffectsEnabled(): boolean;
+  isSceneVisible(): boolean;
+  isShadowVisible(): boolean;
+  isEffectsVisible(): boolean;
   setSceneEnabled(enabled: boolean): void;
   setShadowEnabled(enabled: boolean): void;
   setEffectsEnabled(enabled: boolean): void;
+  setSceneVisible(visible: boolean): void;
+  setShadowVisible(visible: boolean): void;
+  setEffectsVisible(visible: boolean): void;
   getSummary(): SceneCompositeSummary;
+  /** Product rect inside the current preview frame, for inline editor overlays. */
+  getProductRect(): { x: number; y: number; width: number; height: number } | null;
+  /** Last rendered composite canvas, even while the stage is hidden for compare. */
+  getSnapshot(): HTMLCanvasElement | null;
   /** True once a composite has rendered for the current product. */
   hasScene(): boolean;
   /** Re-reads the scene thumbnails and backgrounds (e.g. after an offline load). */
@@ -446,6 +464,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     },
   };
   let sceneEnabled = false;
+  let sceneVisible = true;
+  let shadowVisible = true;
+  let effectsVisible = true;
   let open = false;
   let disposed = false;
   let galleryBuilt = false;
@@ -482,9 +503,26 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       sceneEnabled,
       shadowEnabled: state.adjustments.shadow.enabled,
       effectsEnabled: state.effects.enabled,
+      sceneVisible,
+      shadowVisible,
+      effectsVisible,
       sceneLabel: customBackground ? (customBackgroundName ?? 'Custom') : scene.name,
       lookLabel: effectsLookLabel(state.effects),
     };
+  }
+
+  function getProductRect(): { x: number; y: number; width: number; height: number } | null {
+    const product = productSource;
+    if (!product || product.width <= 0 || product.height <= 0) return null;
+    const size = previewSize();
+    const layerCtx = resolveLayerComposeContext(options.getPhotoBackground?.());
+    return productRect(
+      layerCtx.placement,
+      state.adjustments,
+      size.width,
+      size.height,
+      product.width / product.height,
+    );
   }
 
   function notifyStateChange(): void {
@@ -536,6 +574,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       customBackgroundName = file.name;
       customBackgroundSessionId = `custom-${Date.now().toString(36)}`;
       sceneEnabled = true;
+      sceneVisible = true;
       lastKey = '';
       updateCustomUi();
       syncControls();
@@ -555,7 +594,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   }
 
   function resolvedFrameDimensions(): { width: number; height: number } {
-    if (sceneEnabled) return resolveOutputSize(state.sizePresetId);
+    if (sceneEnabled && sceneVisible) return resolveOutputSize(state.sizePresetId);
     const p = productSource;
     if (p && p.width > 0 && p.height > 0) {
       return { width: p.width, height: p.height };
@@ -677,6 +716,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   function updateRootData(): void {
     root.dataset.sceneId = state.sceneId;
     root.dataset.sceneEnabled = String(sceneEnabled);
+    root.dataset.sceneVisible = String(sceneVisible);
+    root.dataset.shadowVisible = String(shadowVisible);
+    root.dataset.effectsVisible = String(effectsVisible);
     root.dataset.category = state.category;
     root.dataset.format = state.format;
     root.dataset.size = state.sizePresetId;
@@ -709,6 +751,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   function setSceneEnabled(enabled: boolean): void {
     if (sceneEnabled === enabled) return;
     sceneEnabled = enabled;
+    if (enabled) sceneVisible = true;
     lastKey = '';
     updateRootData();
     syncControls();
@@ -716,14 +759,44 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     if (open && isCompositeActive()) scheduleRender(true);
   }
 
+  function setSceneVisible(visible: boolean): void {
+    if (sceneVisible === visible) return;
+    sceneVisible = visible;
+    lastKey = '';
+    updateRootData();
+    updateStageMeta();
+    notifyStateChange();
+    if (open && isCompositeActive()) scheduleRender(true);
+  }
+
+  function setShadowVisible(visible: boolean): void {
+    if (shadowVisible === visible) return;
+    shadowVisible = visible;
+    lastKey = '';
+    updateRootData();
+    notifyStateChange();
+    if (open && isCompositeActive()) scheduleRender(true);
+  }
+
+  function setEffectsVisible(visible: boolean): void {
+    if (effectsVisible === visible) return;
+    effectsVisible = visible;
+    lastKey = '';
+    updateRootData();
+    notifyStateChange();
+    if (open && isCompositeActive()) scheduleRender(true);
+  }
+
   function setShadowEnabled(enabled: boolean): void {
     if (state.adjustments.shadow.enabled === enabled) return;
+    if (enabled) shadowVisible = true;
     lastKey = '';
     applyState(updateShadow(state, { enabled }), { sync: true, force: true });
   }
 
   function setEffectsEnabled(enabled: boolean): void {
     if (state.effects.enabled === enabled) return;
+    if (enabled) effectsVisible = true;
     lastKey = '';
     applyState(updateEffectsEnabled(state, enabled), { sync: true, force: true });
   }
@@ -819,6 +892,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     const next = selectScene(state, sceneId);
     const enabling = !sceneEnabled;
     sceneEnabled = true;
+    sceneVisible = true;
     if (customBackground) {
       clearCustomBackground();
       lastKey = '';
@@ -885,13 +959,13 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     placement: ScenePlacement;
     shadow: SceneShadow;
   } {
-    if (sceneEnabled) {
+    if (sceneEnabled && sceneVisible) {
       const scene = currentScene();
       return {
         transparent: false,
         backdrop: state.backdrop,
         placement: scene.placement,
-        shadow: scene.shadow,
+        shadow: shadowVisible ? scene.shadow : { ...scene.shadow, enabled: false },
       };
     }
     const bgVisible = photoBg?.bgVisible ?? true;
@@ -901,15 +975,15 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       transparent: !hasSolidColor,
       backdrop: hasSolidColor ? toRgba(choice) : state.backdrop,
       placement: PHOTO_STANDALONE_PLACEMENT,
-      shadow: PHOTO_STANDALONE_SHADOW,
+      shadow: shadowVisible ? PHOTO_STANDALONE_SHADOW : { ...PHOTO_STANDALONE_SHADOW, enabled: false },
     };
   }
 
   function compositeKey(renderState: SceneEditorState, width: number, height: number, photoBg?: PhotoBackgroundContext): string {
     const bgKey = photoBg
-      ? `${photoBg.bgVisible ? 1 : 0}:${photoBg.productVisible ? 1 : 0}:${photoBg.background.kind}:${photoBg.background.hex}:${photoBg.background.alpha}`
+      ? `${photoBg.bgVisible ? 1 : 0}:${photoBg.productVisible ? 1 : 0}:${photoBg.hideProduct ? 1 : 0}:${photoBg.background.kind}:${photoBg.background.hex}:${photoBg.background.alpha}`
       : 'default';
-    return `${sceneEnabled ? 'scene' : 'photo'}|${bgKey}|${customBackgroundSessionId ?? ''}|${sceneRenderKey(renderState, width, height, productRevision)}`;
+    return `${sceneEnabled ? 'scene' : 'photo'}|${sceneVisible ? 1 : 0}|${shadowVisible ? 1 : 0}|${effectsVisible ? 1 : 0}|${bgKey}|${customBackgroundSessionId ?? ''}|${sceneRenderKey(renderState, width, height, productRevision)}`;
   }
 
   async function renderPreview(force: boolean): Promise<void> {
@@ -923,7 +997,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     const size = previewSize();
     const renderState = comparing
       ? { ...state, effects: { ...state.effects, enabled: false } }
-      : state;
+      : effectsVisible
+        ? state
+        : { ...state, effects: { ...state.effects, enabled: false } };
     const photoBg = options.getPhotoBackground?.();
     const key = compositeKey(renderState, size.width, size.height, photoBg);
     if (!force && key === lastKey) return;
@@ -931,11 +1007,11 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     setLoading(true);
 
     const scene = currentScene();
-    const background = sceneEnabled
+    const background = sceneEnabled && sceneVisible
       ? (customBackground ?? (await assets.get(scene.background)))
       : null;
     if (token !== renderToken || disposed) return;
-    if (sceneEnabled && !background) {
+    if (sceneEnabled && sceneVisible && !background) {
       setLoading(false);
       showStageMessage('This scene image is unavailable. Pick another scene.');
       setStatus(`${scene.name} could not be loaded.`);
@@ -966,6 +1042,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
         backdrop: layerCtx.backdrop,
         transparent: layerCtx.transparent,
         effects: renderState.effects,
+        hideProduct: photoBg?.hideProduct === true || photoBg?.productVisible === false,
       });
       if (token !== renderToken || disposed) return;
       canvas.width = size.width;
@@ -973,7 +1050,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Could not create a 2D canvas context');
       ctx.clearRect(0, 0, size.width, size.height);
-      if (photoBg?.productVisible !== false || sceneEnabled) {
+      if (photoBg?.productVisible !== false || (sceneEnabled && sceneVisible)) {
         ctx.drawImage(scratch, 0, 0);
       } else if (!layerCtx.transparent) {
         ctx.fillStyle = layerCtx.backdrop;
@@ -985,12 +1062,16 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       root.dataset.renderMs = result.ms.toFixed(1);
       updateRootData();
       const output = resolvedFrameDimensions();
-      const modeLabel = sceneEnabled
+      const modeLabel = sceneEnabled && sceneVisible
         ? (customBackground ? 'Custom background' : scene.name)
-        : [state.adjustments.shadow.enabled ? 'Shadow' : '', state.effects.enabled ? effectsLookLabel(state.effects) : '']
+        : [
+            shadowVisible && state.adjustments.shadow.enabled ? 'Shadow' : '',
+            effectsVisible && state.effects.enabled ? effectsLookLabel(state.effects) : '',
+          ]
             .filter(Boolean)
             .join(' + ');
       setStatus(`${modeLabel || 'Photo'} · ${output.width} × ${output.height}`);
+      options.onRender?.();
     } catch (err) {
       showStageMessage('The preview could not be rendered.');
       setStatus(err instanceof Error ? err.message : 'Composite failed.');
@@ -1004,8 +1085,10 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     const product = productSource;
     if (!product) return;
     const scene = currentScene();
-    const background = sceneEnabled ? (customBackground ?? assets.peek(scene.background)) : null;
-    if (sceneEnabled && !background) {
+    const background = sceneEnabled && sceneVisible
+      ? (customBackground ?? assets.peek(scene.background))
+      : null;
+    if (sceneEnabled && sceneVisible && !background) {
       scheduleRender(true);
       return;
     }
@@ -1016,7 +1099,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     const size = previewSize();
     const renderState = comparing
       ? { ...state, effects: { ...state.effects, enabled: false } }
-      : state;
+      : effectsVisible
+        ? state
+        : { ...state, effects: { ...state.effects, enabled: false } };
     const photoBg = options.getPhotoBackground?.();
     const layerCtx = resolveLayerComposeContext(photoBg);
     const key = compositeKey(renderState, size.width, size.height, photoBg);
@@ -1040,6 +1125,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
         backdrop: layerCtx.backdrop,
         transparent: layerCtx.transparent,
         effects: renderState.effects,
+        hideProduct: photoBg?.hideProduct === true || photoBg?.productVisible === false,
       };
       drawScene(ctx, input, createCanvasSurface);
       lastKey = key;
@@ -1047,6 +1133,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       root.dataset.renderMode = 'interactive';
       root.dataset.renderMs = '0.0';
       updateRootData();
+      options.onRender?.();
     } catch {
       scheduleRender(true);
     }
@@ -1120,8 +1207,10 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     const product = productSource;
     if (!product) return null;
     const scene = currentScene();
-    const background = sceneEnabled ? (customBackground ?? (await assets.get(scene.background))) : null;
-    if (sceneEnabled && !background) return null;
+    const background = sceneEnabled && sceneVisible
+      ? (customBackground ?? (await assets.get(scene.background)))
+      : null;
+    if (sceneEnabled && sceneVisible && !background) return null;
     const photoBg = options.getPhotoBackground?.();
     const layerCtx = resolveLayerComposeContext(photoBg);
 
@@ -1141,7 +1230,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
         shadow: layerCtx.shadow,
         backdrop: layerCtx.backdrop,
         transparent: layerCtx.transparent,
-        effects: state.effects,
+        effects: effectsVisible ? state.effects : { ...state.effects, enabled: false },
+        hideProduct: photoBg?.hideProduct === true || photoBg?.productVisible === false,
       });
       return target;
     } finally {
@@ -1368,6 +1458,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       effects: clampEffects(settings.effects),
     };
     sceneEnabled = enableScene;
+    if (enableScene) sceneVisible = true;
+    if (next.adjustments.shadow.enabled) shadowVisible = true;
+    if (next.effects.enabled) effectsVisible = true;
     let customNotice = '';
     if (settings.customBackground) {
       if (!customBackground || customBackgroundSessionId !== settings.customBackground.sessionId) {
@@ -1413,10 +1506,18 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     isSceneEnabled: () => sceneEnabled,
     isShadowEnabled: () => state.adjustments.shadow.enabled,
     isEffectsEnabled: () => state.effects.enabled,
+    isSceneVisible: () => sceneVisible,
+    isShadowVisible: () => shadowVisible,
+    isEffectsVisible: () => effectsVisible,
     setSceneEnabled,
     setShadowEnabled,
     setEffectsEnabled,
+    setSceneVisible,
+    setShadowVisible,
+    setEffectsVisible,
     getSummary,
+    getProductRect,
+    getSnapshot: () => (renderCount > 0 ? canvas : null),
     hasScene: () => Boolean(productSource) && renderCount > 0 && isCompositeActive(),
     reloadAssets,
     refreshProduct,

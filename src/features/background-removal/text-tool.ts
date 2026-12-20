@@ -18,6 +18,8 @@ export interface TextToolOptions {
   root: HTMLElement;
   /** The product stage the draggable text boxes are placed on. */
   getStage: () => HTMLElement | null;
+  /** Product rectangle when the scene stage hosts the overlay. */
+  getDisplayRect?: () => DisplayedRect | null;
   /** Full-resolution result size, used for the pixel hint only. */
   getSize: () => { width: number; height: number } | null;
   onChange: (overlays: TextOverlay[]) => void;
@@ -53,7 +55,7 @@ interface DragState {
   startRotation: number;
 }
 
-interface DisplayedRect {
+export interface DisplayedRect {
   left: number;
   top: number;
   width: number;
@@ -261,6 +263,8 @@ export function createTextTool(options: TextToolOptions): TextTool {
   }
 
   function displayedRect(): DisplayedRect | null {
+    const custom = options.getDisplayRect?.();
+    if (custom) return custom;
     const stage = options.getStage();
     const img = stage?.querySelector<HTMLImageElement>('.compareAfter');
     if (!stage || !img) return null;

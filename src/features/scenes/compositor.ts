@@ -24,6 +24,7 @@ export interface SceneComposeRequest {
   backdrop: string;
   transparent: boolean;
   effects: SceneEffectsState;
+  hideProduct?: boolean;
 }
 
 export interface SceneComposeResult {
@@ -45,6 +46,7 @@ export interface SceneWorkerRequest {
   backdrop: string;
   transparent: boolean;
   effects: SceneEffectsState;
+  hideProduct?: boolean;
 }
 
 /** How long a worker render gets before the main thread takes over. */
@@ -203,6 +205,7 @@ export async function composeScene(
         backdrop: request.backdrop,
         transparent: request.transparent,
         effects: request.effects,
+        hideProduct: request.hideProduct === true,
       });
       const ctx = target.getContext('2d');
       if (!ctx) throw new Error('Could not create a 2D canvas context');
@@ -237,6 +240,7 @@ export async function composeScene(
       backdrop: request.backdrop,
       transparent: request.transparent,
       effects: request.effects,
+      hideProduct: request.hideProduct === true,
     },
     createCanvasSurface,
   );

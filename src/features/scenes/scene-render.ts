@@ -51,6 +51,8 @@ export interface SceneDrawInput {
   transparent: boolean;
   /** Non-destructive photography effects applied to the product and frame. */
   effects: SceneEffectsState;
+  /** Keep shadows/background but skip the product, for an inline editor overlay. */
+  hideProduct?: boolean;
 }
 
 export function createCanvasSurface(width: number, height: number): SceneSurface {
@@ -223,7 +225,7 @@ export function drawScene(
     drawShadowLayer(ctx, makeSurface, input, rect, plan.ambient);
     drawShadowLayer(ctx, makeSurface, input, rect, plan.contact);
   }
-  drawProduct(ctx, makeSurface, input, rect);
+  if (!input.hideProduct) drawProduct(ctx, makeSurface, input, rect);
   drawFinishing(ctx, width, height, input.effects);
 }
 

@@ -28,6 +28,8 @@ export interface ImageEditorDialogOptions {
   root: HTMLElement;
   /** Returns the product stage the crop/resize overlay is drawn on. */
   getStage: () => HTMLElement | null;
+  /** Product rectangle inside the stage when the scene stage hosts the overlay. */
+  displayRect?: () => { left: number; top: number; width: number; height: number } | null;
   onApplyCrop: (rect: CropRect) => void;
   onApplyResize: (size: Size) => void;
   onClose?: () => void;
@@ -186,8 +188,29 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     }
   }
 
+  function scaledDisplayRect(rect: { left: number; top: number; width: number; height: number }): {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } {
+    if (mode !== 'resize') return rect;
+    const scale = Math.max(0.01, Math.min(target.width / sourceWidth, target.height / sourceHeight));
+    if (Math.abs(scale - 1) <= 0.001) return rect;
+    const width = rect.width * scale;
+    const height = rect.height * scale;
+    return {
+      left: rect.left + (rect.width - width) / 2,
+      top: rect.top + (rect.height - height) / 2,
+      width,
+      height,
+    };
+  }
+
   function displayedImageRect(): { left: number; top: number; width: number; height: number } {
     if (!wrapEl || !imageEl) return { left: 0, top: 0, width: 0, height: 0 };
+    const custom = options.displayRect?.();
+    if (custom) return scaledDisplayRect(custom);
     const wrap = wrapEl.getBoundingClientRect();
     const img = imageEl.getBoundingClientRect();
     return {
@@ -249,8 +272,29 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     layoutResizeFrame();
   }
 
+  function applySceneImageRect(): void {
+    if (!imageEl || !overlay) return;
+    const rect = options.displayRect?.();
+    if (!rect) {
+      overlay.classList.remove('imageEditOverlayScene');
+      imageEl.style.position = '';
+      imageEl.style.left = '';
+      imageEl.style.top = '';
+      imageEl.style.width = '';
+      imageEl.style.height = '';
+      return;
+    }
+    overlay.classList.add('imageEditOverlayScene');
+    imageEl.style.position = 'absolute';
+    imageEl.style.left = `${rect.left}px`;
+    imageEl.style.top = `${rect.top}px`;
+    imageEl.style.width = `${rect.width}px`;
+    imageEl.style.height = `${rect.height}px`;
+  }
+
   function relayout(): void {
     if (!open) return;
+    applySceneImageRect();
     if (mode === 'crop') layoutCropBox();
     else applyResizePreview();
   }
@@ -540,8 +584,14 @@ export function createImageEditorDialog(options: ImageEditorDialogOptions): Imag
     root.hidden = true;
     if (overlay) overlay.hidden = true;
     drag = null;
+    if (overlay) overlay.classList.remove('imageEditOverlayScene');
     if (imageEl) {
       imageEl.style.transform = '';
+      imageEl.style.position = '';
+      imageEl.style.left = '';
+      imageEl.style.top = '';
+      imageEl.style.width = '';
+      imageEl.style.height = '';
       imageEl.removeAttribute('src');
     }
     window.removeEventListener('resize', relayout);

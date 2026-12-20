@@ -12,7 +12,7 @@ const STORE_PROJECTS = 'projects';
 const STORE_ARTIFACTS = 'artifacts';
 export const MAX_STORED_PROJECTS = 60;
 /** Soft byte budget; the newest project is always kept even if it alone is larger. */
-export const MAX_STORED_BYTES = 256 * 1024 * 1024;
+export const MAX_STORED_BYTES = 1024 * 1024 * 1024;
 
 export interface ProjectRecord {
   id: string;
@@ -46,6 +46,10 @@ export interface ProjectEditState {
   textBaseBlob?: Blob;
   scene: ScenePresetSettings;
   sceneEnabled: boolean;
+  /** Layer-eye state for the composite layers; hidden layers stay enabled. */
+  sceneVisible?: boolean;
+  shadowVisible?: boolean;
+  effectsVisible?: boolean;
   /** Layer eyes for the Photo background and the product. */
   bgVisible: boolean;
   productVisible: boolean;

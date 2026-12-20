@@ -1,7 +1,7 @@
 // Main thread: orchestrates the Phase 2 product workflow.
 // - loads a local test image
-// - auto-loads the default model on page start (selectable, per-model + per-
-//   provider buckets/persistence)
+// - starts the engine (worker + ORT + the default model) on the first Studio
+//   open, not at boot, so the landing page never pays the model's memory
 // - sends images to the worker for inference
 // - composites the mask and renders/downloads a transparent PNG (and JPG)
 import './fonts.css';
@@ -938,6 +938,9 @@ function openStudio(): void {
   closeMenu();
   // A saved edit is shown even if the manifest/model is still unavailable.
   void ensureWorkspaceRestored();
+  // The engine (worker, ORT and the model) starts here, not at boot, so a
+  // visitor who only reads the landing page never pays its download or memory.
+  void ensureEngineStarted();
   studioEl.classList.add('is-open');
   studioEl.setAttribute('aria-hidden', 'false');
   document.body.classList.add('studio-open');
@@ -7480,9 +7483,10 @@ setInterval(() => {
 }, 250);
 
 // ——— Boot ———
-// Order: build the provider gate (cheap), load the manifest (source of truth
-// for models), then start the worker + asset cache, resolve defaults, and
-// auto-load the default model. The page needs no manual step for a first run.
+// Order: build the provider gate (cheap) and load the manifest (source of truth
+// for models). The worker, asset cache and default model start on the first
+// Studio open (`openStudio` → `ensureEngineStarted`), so a landing-page visitor
+// never downloads the model or reserves its ~1 GB of transient memory.
 // No model binary is committed; npm run fetch-models downloads them and writes
 // the manifest.
 setStage('Starting…');
@@ -7708,7 +7712,9 @@ function scheduleManifestRetry(): void {
       if (!(await tryLoadManifest())) return;
       stopManifestRetry();
       clearDeferredNotice();
-      await startEngine();
+      // The retry only fetches the manifest; the engine stays cold until the
+      // Studio is opened, so a landing-page visitor never loads the model.
+      if (document.body.classList.contains('studio-open')) await ensureEngineStarted();
     })();
   }, 5000);
 }
@@ -7738,6 +7744,7 @@ async function startEngine(): Promise<void> {
   log(`Model default: ${selectedModel.id}`);
 
   await initWorker();
+  setStage('Select a photo to download the model and remove its background.');
   log('Select a photo to download the model and remove its background.');
 
   // Offline with no model on this device: wait instead of hammering a dead
@@ -7763,6 +7770,40 @@ async function startEngine(): Promise<void> {
   // connection (or the download failed), the model still downloads in the
   // background as soon as Wi-Fi is available.
   startModelFetchLoop();
+}
+
+// The engine is cold until the Studio opens or a photo action needs it. Loading
+// the 58 MB model and its ORT session at boot would spend the landing page's
+// memory (the model needs ~1 GB of transient tensors) before the visitor has
+// asked for anything, which is what made desktop tabs run out of memory.
+let engineStartPromise: Promise<void> | null = null;
+
+function ensureEngineStarted(): Promise<void> {
+  // Await an in-flight start even though `startEngine` has already flipped
+  // `engineStarted`: a photo action can arrive while the worker is still being
+  // created, and returning early would make it see a null worker and abort.
+  if (engineStartPromise) return engineStartPromise;
+  if (engineStarted) return Promise.resolve();
+  engineStartPromise = (async () => {
+    if (!models.length) {
+      if (!(await tryLoadManifest())) {
+        scheduleManifestRetry();
+        return;
+      }
+      stopManifestRetry();
+      clearDeferredNotice();
+    }
+    await startEngine();
+  })()
+    .catch((e) => {
+      // `openStudio` fires this without awaiting it, so surface a failure here
+      // instead of leaving an unhandled rejection in the console.
+      error(e instanceof Error ? e.message : String(e), 'generic');
+    })
+    .finally(() => {
+      engineStartPromise = null;
+    });
+  return engineStartPromise;
 }
 
 async function boot(): Promise<void> {
@@ -7795,8 +7836,15 @@ async function boot(): Promise<void> {
     .catch(() => {});
   void ensureWorkspaceRestored();
 
+  // The manifest is small and cached, so it loads at boot; the engine itself
+  // stays cold until the Studio opens (see `ensureEngineStarted`). A landing
+  // page visit must not download the model or reserve its memory.
   if (await tryLoadManifest()) {
-    await startEngine();
+    setStage('Ready — open the Studio to process a photo.');
+    // Automation drives `window.runSmoke` without opening the Studio and waits
+    // on `smokeModelReady`, so it keeps the eager engine it had before. A real
+    // visitor's landing page stays cold.
+    if (navigator.webdriver) void ensureEngineStarted();
   } else {
     scheduleManifestRetry();
   }
@@ -7853,7 +7901,9 @@ async function handleOnline(): Promise<void> {
     if (!(await tryLoadManifest())) return;
     stopManifestRetry();
     clearDeferredNotice();
-    await startEngine();
+    // A landing-page visitor only needs the manifest refreshed; the engine
+    // starts on the first Studio open, not because the network came back.
+    if (document.body.classList.contains('studio-open')) await ensureEngineStarted();
     return;
   }
   // A cold offline launch can reach the manifest and model setup but fail to
@@ -8044,6 +8094,10 @@ function settleDownloadPrompt(confirmed: boolean): void {
  * one is already ready (a provider change).
  */
 async function ensureModelLoaded(force = false): Promise<boolean> {
+  // Any caller that needs the model starts the engine first: this covers a photo
+  // action that races the Studio opening, and a direct `runSmoke` call.
+  await ensureEngineStarted();
+  if (!selectedModel || !worker) return false;
   if (!force && (modelLoadInFlight || modelReady)) return true;
   if (modelLoadInFlight) return true;
   flushDeferredNotice();

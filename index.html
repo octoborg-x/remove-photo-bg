@@ -1870,6 +1870,169 @@
                 </aside>
 
                 <div class="studioTabBody">
+                  <div id="stepResultHead" class="stepResultHead" hidden>
+                    <div class="resultActionsShell" data-overflow-left="false" data-overflow-right="false">
+                      <div class="resultActions" role="group" aria-label="Photo actions">
+                      <button
+                        id="newPhotoBtn"
+                        type="button"
+                        class="newPhotoBtn resultIconBtn"
+                        aria-label="Choose another photo"
+                        title="Choose another photo"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="3" y="3" width="18" height="18" rx="3" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <path d="m21 15-5-5L5 21" />
+                        </svg>
+                      </button>
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="photoUndoBtn"
+                        type="button"
+                        class="resultIconBtn photoHistoryBtn"
+                        aria-label="Undo the last photo edit"
+                        title="Undo"
+                        hidden
+                        disabled
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+                        </svg>
+                      </button>
+                      <button
+                        id="photoRedoBtn"
+                        type="button"
+                        class="resultIconBtn photoHistoryBtn"
+                        aria-label="Redo the last photo edit"
+                        title="Redo"
+                        hidden
+                        disabled
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="m15 14 5-5-5-5" /><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
+                        </svg>
+                      </button>
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="resultEditToggle"
+                        type="button"
+                        class="resultEditToggle resultIconBtn"
+                        aria-label="Retouch the cut-out"
+                        title="Retouch the cut-out"
+                        hidden
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M9.06 16.06 15 10" />
+                          <path d="M4.12 20.88 18 7" />
+                          <path d="M16.93 15.57A3 3 0 0 0 19 13.5a3 3 0 0 0-3-3c-.66 0-1.27.17-1.82.47l-1.13-1.13a5 5 0 0 1 0-7.07 5 5 0 0 1 7.07 0l2.12 2.12a5 5 0 0 1 0 7.07l-4.24 4.24a5 5 0 0 1-7.07 0l-2.12-2.12a3 3 0 0 0-.48-1.82" />
+                          <path d="M9 11l1 1" />
+                        </svg>
+                      </button>
+                      <button
+                        id="cropButton"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-label="Crop the cut-out"
+                        title="Crop"
+                        hidden
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+                          <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+                        </svg>
+                      </button>
+                      <button
+                        id="resizeButton"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-label="Resize the cut-out"
+                        title="Resize"
+                        hidden
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <polyline points="15 3 21 3 21 9" />
+                          <polyline points="9 21 3 21 3 15" />
+                          <line x1="21" x2="14" y1="3" y2="10" />
+                          <line x1="3" x2="10" y1="21" y2="14" />
+                        </svg>
+                      </button>
+                      <button
+                        id="textButton"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-label="Add text to the cut-out"
+                        title="Add text"
+                        hidden
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M5 6V4h14v2" />
+                          <path d="M12 4v16" />
+                          <path d="M9 20h6" />
+                        </svg>
+                      </button>
+                      <button
+                        id="resultCompareToggle"
+                        type="button"
+                        class="resultCompareToggle resultIconBtn"
+                        aria-label="Compare with the original photo"
+                        aria-pressed="false"
+                        title="Compare with the original photo"
+                        hidden
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="3" y="5" width="18" height="14" rx="2" />
+                          <line x1="12" y1="5" x2="12" y2="19" />
+                          <polyline points="7 10 5 12 7 14" />
+                          <polyline points="17 10 19 12 17 14" />
+                        </svg>
+                      </button>
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="bgColorButton"
+                        type="button"
+                        class="bgColorButton resultIconBtn"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        aria-label="Background colour"
+                        title="Background colour"
+                      >
+                        <span id="bgColorSwatch" class="colorButtonSwatch" aria-hidden="true"></span>
+                      </button>
+                      <button
+                        id="downloadMenuBtn"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        aria-controls="downloadMenu"
+                        aria-label="Download options"
+                        title="Download"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M4 16v1a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1" />
+                          <path d="m8 11 4 4 4-4" />
+                          <path d="M12 4v11" />
+                        </svg>
+                      </button>
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="photoSidebarToggle"
+                        type="button"
+                        class="resultIconBtn photoSidebarToggle"
+                        aria-label="Show or hide the photo tools"
+                        aria-pressed="true"
+                        aria-controls="photoSidebar"
+                        title="Show or hide the photo tools"
+                      >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="3" y="4" width="18" height="16" rx="2" />
+                          <path d="M15 4v16" />
+                        </svg>
+                      </button>
+                      </div>
+                    </div>
+                  </div>
                   <div id="panelStep" class="editorPanel stepPanel" role="tabpanel" aria-labelledby="tabStep">
                     <div id="stepInput" class="stepView">
                       <div
@@ -1928,169 +2091,6 @@
                     </div>
 
                     <div id="stepResult" class="stepView" hidden>
-                      <div class="stepResultHead">
-                        <div class="resultActionsShell" data-overflow-left="false" data-overflow-right="false">
-                          <div class="resultActions" role="group" aria-label="Photo actions">
-                          <button
-                            id="newPhotoBtn"
-                            type="button"
-                            class="newPhotoBtn resultIconBtn"
-                            aria-label="Choose another photo"
-                            title="Choose another photo"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <rect x="3" y="3" width="18" height="18" rx="3" />
-                              <circle cx="8.5" cy="8.5" r="1.5" />
-                              <path d="m21 15-5-5L5 21" />
-                            </svg>
-                          </button>
-                          <span class="toolbarSep" aria-hidden="true"></span>
-                          <button
-                            id="photoUndoBtn"
-                            type="button"
-                            class="resultIconBtn photoHistoryBtn"
-                            aria-label="Undo the last photo edit"
-                            title="Undo"
-                            hidden
-                            disabled
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
-                            </svg>
-                          </button>
-                          <button
-                            id="photoRedoBtn"
-                            type="button"
-                            class="resultIconBtn photoHistoryBtn"
-                            aria-label="Redo the last photo edit"
-                            title="Redo"
-                            hidden
-                            disabled
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="m15 14 5-5-5-5" /><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
-                            </svg>
-                          </button>
-                          <span class="toolbarSep" aria-hidden="true"></span>
-                          <button
-                            id="resultEditToggle"
-                            type="button"
-                            class="resultEditToggle resultIconBtn"
-                            aria-label="Retouch the cut-out"
-                            title="Retouch the cut-out"
-                            hidden
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M9.06 16.06 15 10" />
-                              <path d="M4.12 20.88 18 7" />
-                              <path d="M16.93 15.57A3 3 0 0 0 19 13.5a3 3 0 0 0-3-3c-.66 0-1.27.17-1.82.47l-1.13-1.13a5 5 0 0 1 0-7.07 5 5 0 0 1 7.07 0l2.12 2.12a5 5 0 0 1 0 7.07l-4.24 4.24a5 5 0 0 1-7.07 0l-2.12-2.12a3 3 0 0 0-.48-1.82" />
-                              <path d="M9 11l1 1" />
-                            </svg>
-                          </button>
-                          <button
-                            id="cropButton"
-                            type="button"
-                            class="resultIconBtn"
-                            aria-label="Crop the cut-out"
-                            title="Crop"
-                            hidden
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M6 2v14a2 2 0 0 0 2 2h14" />
-                              <path d="M18 22V8a2 2 0 0 0-2-2H2" />
-                            </svg>
-                          </button>
-                          <button
-                            id="resizeButton"
-                            type="button"
-                            class="resultIconBtn"
-                            aria-label="Resize the cut-out"
-                            title="Resize"
-                            hidden
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <polyline points="15 3 21 3 21 9" />
-                              <polyline points="9 21 3 21 3 15" />
-                              <line x1="21" x2="14" y1="3" y2="10" />
-                              <line x1="3" x2="10" y1="21" y2="14" />
-                            </svg>
-                          </button>
-                          <button
-                            id="textButton"
-                            type="button"
-                            class="resultIconBtn"
-                            aria-label="Add text to the cut-out"
-                            title="Add text"
-                            hidden
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M5 6V4h14v2" />
-                              <path d="M12 4v16" />
-                              <path d="M9 20h6" />
-                            </svg>
-                          </button>
-                          <button
-                            id="resultCompareToggle"
-                            type="button"
-                            class="resultCompareToggle resultIconBtn"
-                            aria-label="Compare with the original photo"
-                            aria-pressed="false"
-                            title="Compare with the original photo"
-                            hidden
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <rect x="3" y="5" width="18" height="14" rx="2" />
-                              <line x1="12" y1="5" x2="12" y2="19" />
-                              <polyline points="7 10 5 12 7 14" />
-                              <polyline points="17 10 19 12 17 14" />
-                            </svg>
-                          </button>
-                          <span class="toolbarSep" aria-hidden="true"></span>
-                          <button
-                            id="bgColorButton"
-                            type="button"
-                            class="bgColorButton resultIconBtn"
-                            aria-haspopup="dialog"
-                            aria-expanded="false"
-                            aria-label="Background colour"
-                            title="Background colour"
-                          >
-                            <span id="bgColorSwatch" class="colorButtonSwatch" aria-hidden="true"></span>
-                          </button>
-                          <button
-                            id="downloadMenuBtn"
-                            type="button"
-                            class="resultIconBtn"
-                            aria-haspopup="menu"
-                            aria-expanded="false"
-                            aria-controls="downloadMenu"
-                            aria-label="Download options"
-                            title="Download"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M4 16v1a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1" />
-                              <path d="m8 11 4 4 4-4" />
-                              <path d="M12 4v11" />
-                            </svg>
-                          </button>
-                          <span class="toolbarSep" aria-hidden="true"></span>
-                          <button
-                            id="photoSidebarToggle"
-                            type="button"
-                            class="resultIconBtn photoSidebarToggle"
-                            aria-label="Show or hide the photo tools"
-                            aria-pressed="true"
-                            aria-controls="photoSidebar"
-                            title="Show or hide the photo tools"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <rect x="3" y="4" width="18" height="16" rx="2" />
-                              <path d="M15 4v16" />
-                            </svg>
-                          </button>
-                          </div>
-                        </div>
-                      </div>
                       <div id="photoWorkspace" class="photoWorkspace" data-sidebar-open="true">
                         <div class="photoPreviewCol">
                           <div class="photoStageShell">

@@ -446,6 +446,7 @@ const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as
 const stepInputEl = document.getElementById('stepInput')!;
 const stepProcessingEl = document.getElementById('stepProcessing')!;
 const stepResultEl = document.getElementById('stepResult')!;
+const stepResultHeadEl = document.getElementById('stepResultHead')!;
 const newPhotoBtn = document.getElementById('newPhotoBtn') as HTMLButtonElement | null;
 const inputPreviewEl = document.getElementById('inputPreview')!;
 const inputPreviewImg = document.getElementById('inputPreviewImg')! as HTMLImageElement;
@@ -807,6 +808,7 @@ function renderStudioView(): void {
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
+  stepResultHeadEl.hidden = phase !== 'result' || studioView.tab !== 'step';
   if (inputProcessBtn) {
     inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
     inputProcessBtn.disabled = rmBusy;

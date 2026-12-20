@@ -628,9 +628,9 @@ try {
       automationStartPresent: !!document.querySelector('.automationStartBtn'),
       automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
       automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
-      actionsInResult: !!document
-        .getElementById('stepResult')
-        ?.querySelector('.resultActions #downloadMenuBtn'),
+      actionsInResult: !!document.querySelector(
+        '#stepResultHead .resultActions #downloadMenuBtn',
+      ),
     }));
     record(
       'the Library tab is back and export controls stay in the result actions',
@@ -4579,13 +4579,17 @@ try {
       const headRect = head.getBoundingClientRect();
       const tabsRect = document.querySelector('.studioTabs')?.getBoundingClientRect();
       const bodyRect = document.querySelector('.studioTabBody')?.getBoundingClientRect();
+      const body = document.querySelector('.studioTabBody');
+      const panel = document.getElementById('panelStep');
       const headStyle = getComputedStyle(head);
       const layout = {
-        direct: head.parentElement?.id === 'stepResult',
+        direct: head.parentElement?.classList.contains('studioTabBody') === true,
         fullWidth: bodyRect ? Math.abs(headRect.width - bodyRect.width) <= 2 : false,
         flush: tabsRect ? Math.abs(headRect.top - tabsRect.bottom) <= 1 : false,
         flat: headStyle.boxShadow === 'none' && headStyle.borderRadius === '0px',
         solid: headStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+        bodyOverflow: body ? body.scrollWidth - body.clientWidth : 0,
+        panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
         headWidth: Math.round(headRect.width),
         bodyWidth: bodyRect ? Math.round(bodyRect.width) : -1,
       };
@@ -4609,7 +4613,9 @@ try {
         toolbar.layout.fullWidth &&
         toolbar.layout.flush &&
         toolbar.layout.flat &&
-        toolbar.layout.solid,
+        toolbar.layout.solid &&
+        toolbar.layout.bodyOverflow <= 1 &&
+        toolbar.layout.panelOverflow <= 1,
       JSON.stringify(toolbar.layout),
     );
     record(

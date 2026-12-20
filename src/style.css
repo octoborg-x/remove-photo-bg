@@ -2387,10 +2387,13 @@
     align-items: center;
     justify-content: flex-end;
     min-width: 0;
-    margin: -0.5rem -0.5rem 0.5rem;
+    margin: -0.5rem -0.5rem 0;
     padding: 0.3rem 0.5rem;
     background: var(--studio-rail, var(--color-slate-50));
     border-bottom: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  }
+  .stepResultHead[hidden] {
+    display: none;
   }
   /* The row scrolls on narrow screens instead of widening the studio page.
      The shell paints an edge gradient only on the side that hides tools. */

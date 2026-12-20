@@ -152,7 +152,7 @@ describe('studio shell wiring (main.ts + index.html)', () => {
   });
 
   it('offers manual and numeric crop and resize on the Photo result', () => {
-    const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelLibrary"'));
+    const resultPanel = HTML.slice(HTML.indexOf('id="stepResultHead"'), HTML.indexOf('id="panelLibrary"'));
     expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
     // The overlay is created by the inline editor module over the product stage;
     // the sidebar panel that receives the fields is part of the Photo tab.
@@ -432,7 +432,7 @@ describe('studio UI refinements', () => {
   });
 
   it('puts choose-image, colour and download in the result action row', () => {
-    const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelLibrary"'));
+    const resultPanel = HTML.slice(HTML.indexOf('id="stepResultHead"'), HTML.indexOf('id="panelLibrary"'));
     expect(resultPanel).toMatch(
       /class="resultActions"[\s\S]*id="newPhotoBtn"[\s\S]*id="bgColorButton"[\s\S]*id="downloadMenuBtn"/,
     );

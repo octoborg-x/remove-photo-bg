@@ -2838,7 +2838,7 @@
   /* Compare and retouch sit in the result action row beside "choose another
      photo". Both use the shared round icon-button shell; only the pressed state
      differs. */
-  #studio .resultCompareToggle[aria-pressed='true'] {
+  #studio .resultActions .resultIconBtn[aria-pressed='true'] {
     background: color-mix(in oklab, var(--color-blue-500) 22%, transparent);
     border-color: color-mix(in oklab, var(--color-blue-400) 40%, transparent);
     color: #ffffff;
@@ -4069,11 +4069,11 @@
     padding: 0.5rem 0.9rem 0.7rem;
     border-top: 1px solid var(--color-slate-100);
     font-family: var(--font-mono);
-    line-height: 1.55;
+    line-height: 1.37;
   }
   .consoleStatusText {
     font-size: 0.7rem;
-    font-weight: 600;
+    font-weight: 400;
   }
   .consoleStatusText.working {
     animation: workingText 1.6s ease-in-out infinite;
@@ -4105,7 +4105,7 @@
     gap: 0.1rem;
     font-family: var(--font-mono);
     font-size: 0.7rem;
-    line-height: 1.55;
+    line-height: 1.37;
   }
   .consoleLine {
     display: flex;
@@ -4120,8 +4120,9 @@
     /* Match the log text's type scale: the status line inherits a larger font
        from the card, which used to sit the chevron lower than the text. */
     font-size: 0.7rem;
-    line-height: 1.55;
-    color: var(--color-blue-600);
+    font-weight: 400;
+    line-height: 1.37;
+    color: var(--color-slate-500);
     user-select: none;
   }
   .consoleLineText {
@@ -5963,6 +5964,12 @@ button {
 .photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoActionDock {
   grid-area: action;
 }
+/* A tool's content sets the height of the right-hand dock; stretching it to the
+   full column left a tall empty panel under the compact text controls. */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side']:not([data-editor-side='right']) .photoActionDock {
+  align-self: start;
+  max-height: 100%;
+}
 .photoActionDock {
   min-width: 0;
   min-height: 0;
@@ -6495,6 +6502,17 @@ body.photo-sidebar-resizing * {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+/* The text tool has the most controls, so it runs on a tighter rhythm on every
+   screen size; its drag hint is repeated by the on-photo handles. */
+#photoTextPanel .photoToolBody {
+  gap: 0.4rem;
+}
+#photoTextPanel .imageEditHint {
+  display: none;
+}
+#photoTextPanel .textToolField textarea {
+  min-height: 2rem;
 }
 .photoToolActions {
   display: flex;
@@ -8716,9 +8734,10 @@ body.photo-sidebar-resizing * {
   outline-offset: 1px;
 }
 .textToolSliders {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0.6rem;
+  row-gap: 0.3rem;
 }
 .textToolSlider {
   display: flex;

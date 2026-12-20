@@ -33,10 +33,10 @@ export const COMMAND_ITEMS: readonly CommandItem[] = [
   {
     id: 'studio-library',
     label: 'Open Session Library',
-    description: 'Manage up to five photos and send any image to the editor',
+    description: 'Your local product-photo workspace — open any image in the editor',
     category: 'Studio',
     shortcut: 'L',
-    keywords: ['library', 'photos', 'five', 'session', 'images'],
+    keywords: ['library', 'photos', 'session', 'images', 'workspace'],
     action: { type: 'open-studio', tab: 'library' },
   },
   {

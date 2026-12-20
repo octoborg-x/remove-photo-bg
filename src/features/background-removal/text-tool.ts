@@ -400,11 +400,11 @@ export function createTextTool(options: TextToolOptions): TextTool {
       box.dataset.id = overlay.id;
       box.tabIndex = 0;
       box.setAttribute('role', 'button');
-      box.innerHTML = `
-        <span class="textToolGlyph"></span>
-        <span class="textToolHandle textToolHandleSize" data-handle="size" aria-hidden="true"></span>
-        <span class="textToolHandle textToolHandleRotate" data-handle="rotate" aria-hidden="true"></span>
-      `;
+      // Keep the markup on one line: the box preserves whitespace, so template
+      // indentation becomes extra line boxes and makes the selection taller
+      // than the glyph it wraps.
+      box.innerHTML =
+        '<span class="textToolGlyph"></span><span class="textToolHandle textToolHandleSize" data-handle="size" aria-hidden="true"></span><span class="textToolHandle textToolHandleRotate" data-handle="rotate" aria-hidden="true"></span>';
       box.addEventListener('pointerdown', onBoxPointerDown);
       box.addEventListener('pointermove', onBoxPointerMove);
       box.addEventListener('pointerup', endDrag);

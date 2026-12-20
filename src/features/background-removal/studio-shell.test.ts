@@ -144,6 +144,12 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).toMatch(/\.consoleLinePrompt\s*\{[^}]*font-size:\s*0\.7rem/s);
   });
 
+  it('renders the console chevron as a quiet grey mark on a tighter row', () => {
+    expect(CSS).toMatch(/\.consoleLinePrompt\s*\{[^}]*font-weight:\s*400/s);
+    expect(CSS).toMatch(/\.consoleLinePrompt\s*\{[^}]*color:\s*var\(--color-slate-500\)/s);
+    expect(CSS).toMatch(/\.consoleOutput\s*\{[^}]*line-height:\s*1\.37/s);
+  });
+
   it('offers manual and numeric crop and resize on the Photo result', () => {
     const resultPanel = HTML.slice(HTML.indexOf('id="stepResult"'), HTML.indexOf('id="panelLibrary"'));
     expect(resultPanel).toMatch(/id="cropButton"[\s\S]*id="resizeButton"/);
@@ -350,7 +356,7 @@ describe('studio UI refinements', () => {
     expect(HTML).toContain('id="resultCompareToggle"');
     expect(HTML).toMatch(/id="resultCompareToggle"[\s\S]*?hidden/);
     expect(MAIN).toMatch(/let resultCompareOn = false/);
-    expect(MAIN).toMatch(/resultCompareToggleBtn\?\.addEventListener\('click', \(\) => setResultCompare\(!resultCompareOn\)\)/);
+    expect(MAIN).toMatch(/resultCompareToggleBtn\?\.addEventListener\('click', \(\) => \{[\s\S]*?setResultCompare\(next\)/);
     expect(CSS).toMatch(/\.resultCompare\[data-compare-on='false'\] \.compareRange\s*\{[^}]*display:\s*none/s);
   });
 
@@ -508,9 +514,9 @@ describe('floating notifications', () => {
 });
 
 describe('result toolbar, compare, and quality report', () => {
-  it('puts compare and retouch beside choose-another-photo, without a Compare label', () => {
+  it('puts retouch beside choose-another-photo and compare after the edit tools, without a Compare label', () => {
     expect(HTML).toMatch(
-      /class="resultActions"[\s\S]*?id="newPhotoBtn"[\s\S]*?id="resultCompareToggle"[\s\S]*?id="resultEditToggle"/,
+      /class="resultActions"[\s\S]*?id="newPhotoBtn"[\s\S]*?id="resultEditToggle"[\s\S]*?id="textButton"[\s\S]*?id="resultCompareToggle"/,
     );
     expect(HTML).not.toMatch(/<span>Compare<\/span>/);
     // The old floating corner buttons are gone.
@@ -520,6 +526,23 @@ describe('result toolbar, compare, and quality report', () => {
 
   it('drops the horizontal slider in the result editor', () => {
     expect(CSS).toMatch(/\.resultCompare \.compareRange\s*\{[^}]*clip-path:\s*inset\(50%\)/s);
+  });
+
+  it('sizes the resize tool from the product alpha bbox, not the whole canvas', () => {
+    expect(MAIN).toMatch(
+      /computeAlphaBBox\(alphaBytesFromCanvas\(source\), source\.width, source\.height\)/,
+    );
+    expect(MAIN).toMatch(/resizeBase\?\.canvas \?\? lastResultCanvas/);
+    expect(MAIN).toMatch(/onApplyResize: applyResizeEdit/);
+  });
+
+  it('keeps exactly one result tool active and closes compare for an edit tool', () => {
+    expect(MAIN).toMatch(/function updatePhotoToolState\(\): void \{/);
+    expect(MAIN).toMatch(/cropButton\?\.setAttribute\('aria-pressed'/);
+    expect(MAIN).toMatch(/closeOtherActionTools\('compare'\)/);
+    expect(CSS).toMatch(
+      /#studio \.resultActions \.resultIconBtn\[aria-pressed='true'\]/,
+    );
   });
 
   it('strengthens the divider and fades the grip when the pointer leaves', () => {
@@ -585,6 +608,9 @@ describe('result toolbar, compare, and quality report', () => {
       /\.textToolSliders\s*\{[^}]*grid-template-columns:\s*repeat\(2/s,
     );
     expect(CSS).toMatch(/#photoTextPanel \.imageEditHint\s*\{[^}]*display:\s*none/s);
+    // Whitespace between the box children would add line boxes under
+    // `white-space: pre` and make the selection taller than the text.
+    expect(TEXT_TOOL).not.toMatch(/textToolGlyph"><\/span>\s*\n\s*<span class="textToolHandle/);
   });
 
   it('keeps the Library add-image controls active during background removal', () => {

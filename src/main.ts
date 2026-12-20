@@ -198,6 +198,8 @@ import { createFilenamePrompt } from './features/background-removal/filename-pro
 import { createImageEditorDialog } from './features/background-removal/image-editor-dialog';
 import {
   cropCanvasToAlphaBBox,
+  computeAlphaBBox,
+  PRODUCT_BBOX_ALPHA_THRESHOLD,
   alphaBytesFromCanvas,
   canvasFromImageData,
   clampProductOffset,
@@ -273,7 +275,7 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
   automation: document.getElementById('panelAutomation')!,
 };
 
-// Session library controls (max 5 images; click edit icon to open in Photo).
+// Session library controls (click edit icon to open in Photo).
 const libraryFileInput = document.getElementById('libraryFileInput') as HTMLInputElement | null;
 const libraryAddImagesBtn = document.getElementById('libraryAddImages') as HTMLButtonElement | null;
 const libraryEmptyPickBtn = document.getElementById('libraryEmptyPick') as HTMLButtonElement | null;
@@ -598,8 +600,6 @@ let photoTextVisible = true;
 let textVisibleSnapshot = true;
 let textSessionSnapshot: TextOverlay[] = [];
 let textTool: TextTool | null = null;
-
-// (Removed Bulk queue: Library holds up to 5 images without auto-inference)
 
 // ——— Session library ———
 // The images processed during this browser session. Pure state lives in
@@ -1452,7 +1452,11 @@ function setResultCompare(on: boolean): void {
   syncUnifiedStage();
 }
 
-resultCompareToggleBtn?.addEventListener('click', () => setResultCompare(!resultCompareOn));
+resultCompareToggleBtn?.addEventListener('click', () => {
+  const next = !resultCompareOn;
+  if (next) closeOtherActionTools('compare');
+  setResultCompare(next);
+});
 
 function initExportFormat(): ExportFormat {
   const fromUrl = urlParams.get('format');
@@ -1837,8 +1841,29 @@ function applyCropEdit(rect: CropRect): void {
   );
 }
 
+/** The cut-out without its transparent margins, so the resize tool reports the
+ *  product's own width and height rather than a crop frame or a washed ghost. */
+let resizeBase: { canvas: HTMLCanvasElement; preview: HTMLCanvasElement } | null = null;
+
+function scaleBBox(
+  bbox: { x: number; y: number; width: number; height: number },
+  fromWidth: number,
+  fromHeight: number,
+  toWidth: number,
+  toHeight: number,
+): { x: number; y: number; width: number; height: number } {
+  const x = Math.min(Math.round((bbox.x / fromWidth) * toWidth), toWidth - 1);
+  const y = Math.min(Math.round((bbox.y / fromHeight) * toHeight), toHeight - 1);
+  return {
+    x,
+    y,
+    width: Math.min(Math.max(1, Math.round((bbox.width / fromWidth) * toWidth)), toWidth - x),
+    height: Math.min(Math.max(1, Math.round((bbox.height / fromHeight) * toHeight)), toHeight - y),
+  };
+}
+
 function applyResizeEdit(size: Size): void {
-  const source = lastResultCanvas;
+  const source = resizeBase?.canvas ?? lastResultCanvas;
   if (!source) return;
   const resized = resizeCanvas(source, size.width, size.height);
   const imageData = lastResultImageData
@@ -1850,16 +1875,18 @@ function applyResizeEdit(size: Size): void {
     imageData,
     `Resize: ${source.width} × ${source.height} → ${resized.width} × ${resized.height}.`,
   );
+  resizeBase = null;
 }
 
 /** Closes every action tool except the one about to open. */
-function closeOtherActionTools(keep: 'crop' | 'resize' | 'text' | 'retouch'): void {
+function closeOtherActionTools(keep: 'crop' | 'resize' | 'text' | 'retouch' | 'compare'): void {
   if (keep !== 'crop' && keep !== 'resize' && imageEditor.isOpen()) imageEditor.close();
   else if ((keep === 'crop' || keep === 'resize') && imageEditor.activeMode() !== keep) {
     imageEditor.close();
   }
   if (keep !== 'text' && textTool?.isOpen()) textTool.close();
   if (keep !== 'retouch' && retouchModeOpen) cancelRetouchMode(true);
+  updatePhotoToolState();
 }
 
 function openCropDialog(): void {
@@ -1880,10 +1907,24 @@ function openResizeDialog(): void {
   if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
   closeOtherActionTools('resize');
   setResultCompare(false);
+  const source = lastResultCanvas;
+  const bbox = computeAlphaBBox(alphaBytesFromCanvas(source), source.width, source.height);
+  // A one-pixel transparent edge is just anti-aliasing; only trim a real
+  // background margin, so a tight cut-out keeps its exact canvas size.
+  const margin = bbox ? Math.max(source.width - bbox.width, source.height - bbox.height) : 0;
+  if (bbox && margin > 2) {
+    const previewBBox = scaleBBox(bbox, source.width, source.height, lastPreviewCanvas.width, lastPreviewCanvas.height);
+    resizeBase = {
+      canvas: cropCanvas(source, bbox),
+      preview: cropCanvas(lastPreviewCanvas, previewBBox),
+    };
+  } else {
+    resizeBase = { canvas: source, preview: lastPreviewCanvas };
+  }
   imageEditor.openResize({
-    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
-    width: lastResultCanvas.width,
-    height: lastResultCanvas.height,
+    imageUrl: resizeBase.preview.toDataURL('image/png'),
+    width: resizeBase.canvas.width,
+    height: resizeBase.canvas.height,
   });
   updatePhotoActionDock();
   syncUnifiedStage();
@@ -1896,6 +1937,7 @@ const imageEditor = createImageEditorDialog({
   onApplyResize: applyResizeEdit,
   onPreview: (size) => renderPhotoRulers(size?.width, size?.height),
   onClose: () => {
+    resizeBase = null;
     updatePhotoActionDock();
     renderPhotoRulers();
     syncUnifiedStage();
@@ -1910,6 +1952,16 @@ resizeButton?.addEventListener('click', () => {
   if (imageEditor.activeMode() === 'resize') imageEditor.close();
   else openResizeDialog();
 });
+
+/** Mirrors the open tool onto its icon so exactly one action reads as active. */
+function updatePhotoToolState(): void {
+  const editorMode = imageEditor.isOpen() ? imageEditor.activeMode() : null;
+  cropButton?.setAttribute('aria-pressed', String(editorMode === 'crop'));
+  resizeButton?.setAttribute('aria-pressed', String(editorMode === 'resize'));
+  textButton?.setAttribute('aria-pressed', String(Boolean(textTool?.isOpen())));
+  resultEditToggleBtn?.setAttribute('aria-pressed', String(retouchModeOpen));
+  resultCompareToggleBtn?.setAttribute('aria-pressed', String(resultCompareOn));
+}
 
 // ——— Text overlay (Photo result) ———
 // Text is a vector layer over the result: the tool edits plain `TextOverlay`
@@ -2253,6 +2305,7 @@ function updatePhotoActionDock(): void {
   if (!open) {
     delete photoWorkspaceEl.dataset.actionDockMode;
     placePhotoActionDock(null);
+    updatePhotoToolState();
     return;
   }
   let editorSide: 'bottom' | 'right' = 'bottom';
@@ -2270,6 +2323,7 @@ function updatePhotoActionDock(): void {
   photoWorkspaceEl.dataset.editorSide = editorSide;
   photoWorkspaceEl.dataset.actionDockMode = mode;
   placePhotoActionDock(mode);
+  updatePhotoToolState();
 }
 
 /** Name of the tool currently open in the dock, or null when none is. */
@@ -2620,6 +2674,7 @@ function updateRetouchUi(): void {
     resultCompareToggleBtn.disabled = retouchModeOpen;
   }
   updateRetouchHistoryUi();
+  updatePhotoToolState();
 }
 
 function setRetouchMode(open: boolean): void {
@@ -2819,6 +2874,7 @@ function enterRetouchMode(): void {
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
   if (!lastResultAlpha || !lastPreviewCanvas || !lastResultCanvas) return;
   closeOtherActionTools('retouch');
+  setResultCompare(false);
   // The retouch session must use the same cropped cut-out as the result view.
   // `lastResultImageData` is the uncropped source; using it would shift the
   // product against the cropped mask and expose the original background.
@@ -5337,10 +5393,17 @@ function finishResult(
   // A fresh inference replaces the pixels, so the editable text layer is gone
   // (the user can add text again to the new cut-out).
   clearTextSession();
+  const ctx = canvas.getContext('2d')!;
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const alpha = outputAlphaStats(data, 4, 3);
+  const verdict = classifyOutputAlpha(alpha);
   // Crop the result canvas to the tight bounding box of the alpha channel
-  // so the product layer dimensions match the product contour, not the original image.
-  const { canvas: croppedCanvas } = cropCanvasToAlphaBBox(canvas);
-  const { canvas: croppedPreview } = cropCanvasToAlphaBBox(preview);
+  // so the product layer dimensions match the product contour, not the original
+  // image. A washed result carries a faint whole-frame ghost; a stricter floor
+  // keeps that haze out of the product bounds the resize tool reports.
+  const bboxThreshold = verdict === 'washed' ? PRODUCT_BBOX_ALPHA_THRESHOLD : 1;
+  const { canvas: croppedCanvas } = cropCanvasToAlphaBBox(canvas, bboxThreshold);
+  const { canvas: croppedPreview } = cropCanvasToAlphaBBox(preview, bboxThreshold);
   
   lastResultCanvas = croppedCanvas;
   productOffset = { x: 0, y: 0 };
@@ -5354,11 +5417,6 @@ function finishResult(
   scenePanel.refreshProduct(true);
   // Add (or update) this run's session-library entry with the pixels shown.
   storeLibraryResult(croppedCanvas);
-
-  const ctx = canvas.getContext('2d')!;
-  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const alpha = outputAlphaStats(data, 4, 3);
-  const verdict = classifyOutputAlpha(alpha);
 
   // The compare view pairs the original photo with the current composite.
   // Preview + compare "after" are painted from the stored cut-out onto the chosen
@@ -6344,6 +6402,7 @@ type RangeGesture = {
   startValue: string;
   startX: number;
   startY: number;
+  lastX: number;
   pointerId: number;
   pointerType: string;
   axis: 'none' | 'x' | 'y';
@@ -6362,6 +6421,30 @@ function restoreRangeValue(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+/** Maps a horizontal pointer position onto the slider's min/max/step. */
+function rangeValueFromX(input: HTMLInputElement, clientX: number): string {
+  const rect = input.getBoundingClientRect();
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const step = Number(input.step) || 1;
+  // The thumb is about as wide as the track is tall; inset by half a thumb so
+  // both ends are reachable without leaving the control.
+  const inset = Math.min(rect.height, 20) / 2;
+  const usable = Math.max(1, rect.width - inset * 2);
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left - inset) / usable));
+  const raw = min + ratio * (max - min);
+  const snapped = Math.round((raw - min) / step) * step + min;
+  return String(Math.min(max, Math.max(min, snapped)));
+}
+
+function setRangeFromPointer(gesture: RangeGesture, clientX: number): void {
+  gesture.lastX = clientX;
+  const value = rangeValueFromX(gesture.input, clientX);
+  if (gesture.input.value === value) return;
+  gesture.input.value = value;
+  gesture.input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 document.addEventListener(
   'pointerdown',
   (event) => {
@@ -6374,10 +6457,22 @@ document.addEventListener(
       startValue: input.value,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
       pointerId: event.pointerId,
       pointerType: event.pointerType,
       axis: 'none',
     };
+    if (event.pointerType !== 'mouse') {
+      // Touch and pen must not jump the thumb to the touch point. Suppress the
+      // native jump and drive the value from the horizontal drag instead.
+      event.preventDefault();
+      input.focus({ preventScroll: true });
+      try {
+        input.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is best-effort.
+      }
+    }
   },
   true,
 );
@@ -6389,6 +6484,11 @@ document.addEventListener(
   (event) => {
     const gesture = rangeGesture;
     if (!gesture || event.target !== gesture.input) return;
+    if (gesture.axis === 'x' && gesture.pointerType !== 'mouse') {
+      const value = rangeValueFromX(gesture.input, gesture.lastX);
+      if (gesture.input.value !== value) gesture.input.value = value;
+      return;
+    }
     if (gesture.axis === 'x') return;
     if (gesture.axis === 'none' && gesture.pointerType === 'mouse') return;
     resetRangeValue(gesture);
@@ -6406,7 +6506,14 @@ document.addEventListener(
     if (gesture.axis === 'none' && Math.max(dx, dy) >= 4) {
       gesture.axis = dx >= dy ? 'x' : 'y';
     }
-    if (gesture.axis === 'y') resetRangeValue(gesture);
+    if (gesture.axis === 'y') {
+      resetRangeValue(gesture);
+      return;
+    }
+    if (gesture.axis === 'x' && gesture.pointerType !== 'mouse') {
+      event.preventDefault();
+      setRangeFromPointer(gesture, event.clientX);
+    }
   },
   true,
 );
@@ -6418,6 +6525,12 @@ function endRangeGesture(event: PointerEvent, cancelled: boolean): void {
     gesture.axis === 'y' ||
     (gesture.axis === 'none' && (cancelled || gesture.pointerType !== 'mouse'));
   if (nonHorizontal) restoreRangeValue(gesture.input, gesture.startValue);
+  else if (gesture.axis === 'x' && gesture.pointerType !== 'mouse') {
+    gesture.input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  if (gesture.input.hasPointerCapture(event.pointerId)) {
+    gesture.input.releasePointerCapture(event.pointerId);
+  }
   rangeGesture = null;
 }
 

@@ -311,15 +311,23 @@ export function previewCanvas(source: HTMLCanvasElement, maxSide = PREVIEW_MAX_S
 /** Crops a canvas to the tight bounding box of its alpha channel.
  *  Returns the cropped canvas and the bounding box used.
  *  If the canvas is fully transparent, returns the original canvas and null. */
-export function cropCanvasToAlphaBBox(source: HTMLCanvasElement): { canvas: HTMLCanvasElement; bbox: BoundingBox | null } {
+export function cropCanvasToAlphaBBox(
+  source: HTMLCanvasElement,
+  threshold = 1,
+): { canvas: HTMLCanvasElement; bbox: BoundingBox | null } {
   const alpha = alphaBytesFromCanvas(source);
-  const bbox = computeAlphaBBox(alpha, source.width, source.height);
+  const bbox = computeAlphaBBox(alpha, source.width, source.height, threshold);
   if (!bbox) {
     return { canvas: source, bbox: null };
   }
   const cropped = cropCanvas(source, bbox);
   return { canvas: cropped, bbox };
 }
+
+/** Alpha floor used to ignore a washed whole-frame ghost when sizing the
+ *  product layer. The ghost mask sits around 0.5–0.73, while the product core
+ *  is near opaque, so 0.8 keeps the contour and drops the background haze. */
+export const PRODUCT_BBOX_ALPHA_THRESHOLD = 204;
 
 /** The alpha channel as one byte per pixel, the shape retouch/mask code uses. */
 export function alphaBytesFromCanvas(canvas: HTMLCanvasElement): Uint8ClampedArray {

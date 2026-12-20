@@ -2379,18 +2379,25 @@
   #stepInput {
     gap: 0.75rem;
   }
+  /* The Photo result actions are a flat, full-width strip directly under the
+     studio tab row: solid surface, one hairline, no floating card or shadow. */
   .stepResultHead {
     flex: none;
     display: flex;
+    align-items: center;
     justify-content: flex-end;
-    margin-bottom: 0.6rem;
     min-width: 0;
+    margin: -0.5rem -0.5rem 0.5rem;
+    padding: 0.3rem 0.5rem;
+    background: var(--studio-rail, var(--color-slate-50));
+    border-bottom: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
   }
-  /* The action row scrolls inside a pill instead of widening the studio page on
-     a phone. The shell paints the edges so the remaining tools stay obvious. */
+  /* The row scrolls on narrow screens instead of widening the studio page.
+     The shell paints an edge gradient only on the side that hides tools. */
   .resultActionsShell {
     position: relative;
-    display: inline-flex;
+    display: flex;
+    flex: 1 1 auto;
     min-width: 0;
     max-width: 100%;
   }
@@ -2405,7 +2412,6 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity 0.15s ease;
-    border-radius: 9999px;
   }
   .resultActionsShell::before {
     left: 0;
@@ -2428,7 +2434,8 @@
     opacity: 1;
   }
   .resultActions {
-    display: inline-flex;
+    display: flex;
+    flex: 1 1 auto;
     align-items: center;
     gap: 0.35rem;
     min-width: 0;
@@ -2438,6 +2445,11 @@
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
+  /* Right-align when the tools fit; the auto margin collapses to zero once the
+     row overflows, so the first tool is still reachable by scrolling left. */
+  .resultActions > :first-child {
+    margin-left: auto;
+  }
   /* Keep every tool at its full touch size; the row scrolls instead of
      squeezing buttons into unusable targets. */
   .resultActions > * {
@@ -2445,6 +2457,23 @@
   }
   .resultActions::-webkit-scrollbar {
     display: none;
+  }
+  /* Flat tools on the solid strip: no raised button boxes. */
+  .resultActions .resultIconBtn {
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+  }
+  .resultActions .resultIconBtn:hover {
+    border-color: transparent;
+    background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
+    color: light-dark(#09090b, #ffffff);
+  }
+  .resultActions .resultIconBtn[aria-pressed='true'],
+  .resultActions .resultIconBtn[aria-expanded='true'] {
+    border-color: transparent;
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
   }
   .toolbarSep {
     width: 1px;

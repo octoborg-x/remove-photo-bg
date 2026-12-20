@@ -3338,6 +3338,105 @@ try {
     await page.close();
   }
 
+  // ——— Scenario 1e: a damaged saved cut-out falls back to the input stage ———
+  {
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    const page = await browser.newPage();
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    const chooserPromise = page.waitForFileChooser({ timeout: 15000 });
+    await page.evaluate(() => document.getElementById('libraryAddImages')?.click());
+    const chooser = await chooserPromise;
+    await chooser.accept([resolve(ROOT, 'test-images/glass-wine.jpg')]);
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 1,
+      { timeout: 60000 },
+    );
+    // The first IndexedDB write must finish before the card carries a project.
+    await page.waitForFunction(
+      () => (document.getElementById('consoleOutput')?.textContent ?? '').includes('Library: added 1 image(s)'),
+      { timeout: 120000 },
+    );
+    await page.evaluate(() => document.querySelector('#libraryGrid .libraryCard .cardEditBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('inputProcessBtn')?.hidden === false, {
+      timeout: 20000,
+    });
+    await page.evaluate(() => document.getElementById('inputProcessBtn')?.click());
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, { timeout: 600000 });
+    await page.waitForFunction(
+      () => (document.getElementById('consoleOutput')?.textContent ?? '').includes('Workspace saved on this device'),
+      { timeout: 120000 },
+    );
+    const projectId = await page.evaluate(() => localStorage.getItem('remove-bg:activeProjectId'));
+    // Replace the stored result with bytes that cannot decode, keeping the
+    // source intact: the source must still reopen on the input stage.
+    await page.evaluate(async (id) => {
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.open('remove-bg-workspace');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('artifacts', 'readwrite');
+          const store = tx.objectStore('artifacts');
+          const get = store.get(id);
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            const record = get.result;
+            record.resultBlob = new Blob(['not an image'], { type: 'image/png' });
+            store.put(record);
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+    }, projectId);
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 1,
+      { timeout: 60000 },
+    );
+    await page.evaluate(() => document.querySelector('#libraryGrid .libraryCard .cardEditBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('stepInput')?.hidden === false, { timeout: 30000 });
+    const fallback = await page.evaluate(() => ({
+      inputVisible: document.getElementById('stepInput')?.hidden === false,
+      resultHidden: document.getElementById('stepResult')?.hidden !== false,
+      playVisible: document.getElementById('inputProcessBtn')?.hidden === false,
+      previewVisible: document.getElementById('inputPreview')?.hidden === false,
+      warning: /could not be rebuilt; press play/.test(document.getElementById('consoleOutput')?.textContent ?? ''),
+      cards: document.querySelectorAll('#libraryGrid .libraryCard').length,
+    }));
+    record(
+      'a damaged saved cut-out reopens on the input stage with the play button',
+      fallback.inputVisible &&
+        fallback.resultHidden &&
+        fallback.playVisible &&
+        fallback.previewVisible &&
+        fallback.warning &&
+        fallback.cards >= 1,
+      JSON.stringify(fallback),
+    );
+    await page.evaluate(() => document.getElementById('inputProcessBtn')?.click());
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, { timeout: 600000 });
+    const recovered = await page.evaluate(() => ({
+      resultVisible: document.getElementById('stepResult')?.hidden === false,
+      output: document.querySelector('#outputBox img') !== null,
+    }));
+    record(
+      'the recovered photo runs inference again',
+      recovered.resultVisible && recovered.output,
+      JSON.stringify(recovered),
+    );
+    await page.close();
+  }
+
   // ——— Scenario 2: PNG upload → inference ———
   {
     const page = await browser.newPage();
@@ -4448,15 +4547,16 @@ try {
       state.stage.replace(/\s+/g, ' ').slice(0, 60),
     );
 
-    // The Photo action toolbar must scroll inside its pill on a narrow phone:
-    // the page itself never gains a horizontal scrollbar, and the edge shadow
-    // only appears on the side that still hides tools.
+    // The Photo action toolbar is a flat full-width strip directly under the
+    // tab row: it scrolls on a narrow phone instead of widening the page, and
+    // the edge shadow only appears on the side that still hides tools.
     await page.setViewport({ width: 320, height: 700, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await sleep(1200);
     const toolbar = await page.evaluate(async () => {
       const scroller = document.querySelector('.resultActions');
       const shell = document.querySelector('.resultActionsShell');
-      if (!scroller || !shell) return { missing: true };
+      const head = document.querySelector('.stepResultHead');
+      if (!scroller || !shell || !head) return { missing: true };
       const read = () => ({
         left: shell.dataset.overflowLeft,
         right: shell.dataset.overflowRight,
@@ -4476,6 +4576,19 @@ try {
       const pageOverflow = document.documentElement.scrollWidth - window.innerWidth;
       const overflow = scroller.scrollWidth - scroller.clientWidth;
       const barHeight = scroller.offsetHeight - scroller.clientHeight;
+      const headRect = head.getBoundingClientRect();
+      const tabsRect = document.querySelector('.studioTabs')?.getBoundingClientRect();
+      const bodyRect = document.querySelector('.studioTabBody')?.getBoundingClientRect();
+      const headStyle = getComputedStyle(head);
+      const layout = {
+        direct: head.parentElement?.id === 'stepResult',
+        fullWidth: bodyRect ? Math.abs(headRect.width - bodyRect.width) <= 2 : false,
+        flush: tabsRect ? Math.abs(headRect.top - tabsRect.bottom) <= 1 : false,
+        flat: headStyle.boxShadow === 'none' && headStyle.borderRadius === '0px',
+        solid: headStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+        headWidth: Math.round(headRect.width),
+        bodyWidth: bodyRect ? Math.round(bodyRect.width) : -1,
+      };
       // Pin to the end until the right edge reports no more tools, then let the
       // shadow transition finish.
       const deadline = performance.now() + 2000;
@@ -4487,10 +4600,20 @@ try {
       }
       await new Promise((r) => setTimeout(r, 250));
       const scrolled = read();
-      return { pageOverflow, overflow, barHeight, initial, scrolled };
+      return { pageOverflow, overflow, barHeight, initial, scrolled, layout };
     });
     record(
-      'on a narrow phone the Photo action toolbar scrolls inside its pill without widening the page',
+      'the Photo action toolbar is a flat full-width strip under the tabs',
+      toolbar.missing !== true &&
+        toolbar.layout.direct &&
+        toolbar.layout.fullWidth &&
+        toolbar.layout.flush &&
+        toolbar.layout.flat &&
+        toolbar.layout.solid,
+      JSON.stringify(toolbar.layout),
+    );
+    record(
+      'on a narrow phone the Photo action toolbar scrolls inside its strip without widening the page',
       toolbar.missing !== true &&
         toolbar.pageOverflow <= 1 &&
         toolbar.overflow > 1 &&

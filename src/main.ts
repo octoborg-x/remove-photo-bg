@@ -1280,6 +1280,9 @@ let activeProjectId: string | null = null;
 let projectCreatedAt = 0;
 /** Session-library entry -> persisted project id (versions share the source). */
 const libraryProjectIds = new Map<number, string>();
+/** Library cards can be opened before their first IndexedDB write finishes;
+ *  the open path waits on this so the card never loses its project id. */
+const libraryPersistPromises = new Map<number, Promise<void>>();
 /** The model-input mask of the current run, quantized to 512 × 512 bytes. */
 let lastRawMask: { bytes: Uint8Array; width: number; height: number; inputSize: number } | null =
   null;
@@ -3947,6 +3950,28 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+/**
+ * IndexedDB writes a File through its backing store. A mobile picker can
+ * invalidate that handle before the write, which surfaces as
+ * "Failed to write blobs (InvalidBlob)". Snapshot the bytes into a constructed
+ * Blob first; if the handle is already gone, re-encode the decoded pixels.
+ */
+async function durableSourceBlob(
+  blob: Blob,
+  fallbackCanvas?: HTMLCanvasElement | null,
+): Promise<Blob> {
+  if (!(blob instanceof File)) return blob;
+  try {
+    return new Blob([await blob.arrayBuffer()], { type: blob.type || 'image/png' });
+  } catch {
+    if (fallbackCanvas) {
+      const reencoded = await canvasToPngBlob(fallbackCanvas);
+      if (reencoded) return reencoded;
+    }
+    return blob;
+  }
+}
+
 
 
 // ——— Session library (render + entry points) ———
@@ -4104,13 +4129,19 @@ async function addLibraryFiles(files: File[]): Promise<void> {
       originalUrl: displayUrl,
       createdAt: Date.now(),
     });
-    await persistLibraryAddition(
+    const persist = persistLibraryAddition(
       entryId,
       entryName,
       sourceBlob,
       sourceScale.width,
       sourceScale.height,
     ).catch((e) => log(`Library: could not save ${entryName} (${e instanceof Error ? e.message : String(e)}).`));
+    libraryPersistPromises.set(entryId, persist);
+    try {
+      await persist;
+    } finally {
+      if (libraryPersistPromises.get(entryId) === persist) libraryPersistPromises.delete(entryId);
+    }
     addedCount += 1;
   }
   if (addedCount > 0) {
@@ -4366,6 +4397,9 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
 async function reopenEntry(id: number): Promise<void> {
   const entry = session.entries.find((e) => e.id === id);
   if (!entry) return;
+  // A card added a moment ago may still be writing its first project record.
+  const pendingPersist = libraryPersistPromises.get(id);
+  if (pendingPersist) await pendingPersist;
   const projectId = libraryProjectIds.get(id);
   if (projectId) {
     if (await restoreWorkspaceProject(projectId, { entryId: id })) {
@@ -4379,6 +4413,11 @@ async function reopenEntry(id: number): Promise<void> {
   }
   const blob = libraryBlobs.get(id);
   if (!blob) return;
+  if (!libraryProjectIds.has(id) && workspacePersistenceEnabled()) {
+    // The first write failed (or was skipped): give the card a project id so a
+    // run from this session can still persist.
+    libraryProjectIds.set(id, newProjectId());
+  }
   pendingLibraryEntryId = id;
   applySession({ type: 'activate', id });
   const file = new File([blob], entry.name, { type: blob.type });
@@ -4552,8 +4591,9 @@ async function persistActiveProject(
   fullResMask: Uint8ClampedArray | null,
 ): Promise<void> {
   if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
-  const sourceBlob = await sourceBlobForProject();
-  if (!sourceBlob) return;
+  const source = await sourceBlobForProject();
+  if (!source) return;
+  const sourceBlob = await durableSourceBlob(source, canvasFromImageData(currentImageData));
   const thumbnail = await thumbnailFromCanvas(resultCanvas);
   if (!thumbnail) return;
   const meta = projectMeta(thumbnail);
@@ -4587,12 +4627,13 @@ async function persistActiveProject(
 
 async function persistEditedProject(resultCanvas: HTMLCanvasElement): Promise<void> {
   if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
-  const [sourceBlob, resultBlob, thumbnail] = await Promise.all([
+  const [source, resultBlob, thumbnail] = await Promise.all([
     sourceBlobForProject(),
     canvasToPngBlob(resultCanvas),
     thumbnailFromCanvas(resultCanvas),
   ]);
-  if (!sourceBlob || !resultBlob || !thumbnail) return;
+  if (!source || !resultBlob || !thumbnail) return;
+  const sourceBlob = await durableSourceBlob(source, canvasFromImageData(currentImageData));
   const meta = projectMeta(thumbnail);
   if (!meta) return;
   // The raw mask no longer matches the edited geometry, so the result itself is
@@ -4643,8 +4684,10 @@ async function persistLibraryAddition(
   const url = URL.createObjectURL(sourceBlob);
   try {
     const img = await loadImageElement(url);
-    const thumbnail = await thumbnailFromCanvas(canvasFromImage(img));
+    const sourceCanvas = canvasFromImage(img);
+    const thumbnail = await thumbnailFromCanvas(sourceCanvas);
     if (!thumbnail) return;
+    const durableSource = await durableSourceBlob(sourceBlob, sourceCanvas);
     const projectId = newProjectId();
     const now = Date.now();
     const meta: ProjectRecord = {
@@ -4664,7 +4707,7 @@ async function persistLibraryAddition(
     };
     await saveWorkspaceItem(meta, {
       id: projectId,
-      sourceBlob,
+      sourceBlob: durableSource,
       maskBuffer: new ArrayBuffer(0),
       maskWidth: 0,
       maskHeight: 0,
@@ -4796,28 +4839,84 @@ function showRestoredResult(canvas: HTMLCanvasElement): void {
   storeLibraryResult(canvas);
 }
 
+/** A stored project that cannot be read would otherwise leave the previous
+ *  result on screen and silently ignore the click. Drop the broken card and
+ *  leave the studio usable for another photo. */
+async function discardBrokenProject(
+  id: string,
+  options: RestoreProjectOptions,
+  reason: string,
+): Promise<void> {
+  await deleteProject(id).catch(() => {});
+  const entryId = options.entryId;
+  if (entryId != null) {
+    libraryProjectIds.delete(entryId);
+    libraryBlobs.delete(entryId);
+    libraryResultBlobs.delete(entryId);
+    libraryChecked.delete(entryId);
+    if (currentPhotoLibraryId === entryId) currentPhotoLibraryId = null;
+    if (currentRunStoredEntryId === entryId) currentRunStoredEntryId = null;
+    applySession({ type: 'remove', id: entryId });
+  } else if (activeProjectId === id) {
+    setActiveProjectId(null);
+  }
+  log(`ERROR: could not reopen the saved photo (${reason}). Add the photo again.`);
+}
+
+async function imageFromBlob(blob: Blob): Promise<{ img: HTMLImageElement; url: string }> {
+  const url = URL.createObjectURL(blob);
+  try {
+    return { img: await loadImageElement(url), url };
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+}
+
 /** Rebuilds one stored project: source photo, result pixels and edit layers. */
 async function restoreWorkspaceProject(
   id: string,
   options: RestoreProjectOptions = {},
 ): Promise<boolean> {
   if (!workspacePersistenceEnabled()) return false;
-  const artifacts = await loadProjectArtifacts(id).catch(() => null);
-  if (!artifacts) return false;
+  let artifacts = await loadProjectArtifacts(id).catch(() => null);
+  if (!artifacts) {
+    // A transient database error should not cost the user the project.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    artifacts = await loadProjectArtifacts(id).catch(() => null);
+  }
+  if (!artifacts) {
+    await discardBrokenProject(id, options, 'the saved data is missing');
+    return false;
+  }
   const meta = (await listProjects().catch(() => [])).find((p) => p.id === id) ?? null;
 
-  const sourceUrl = URL.createObjectURL(artifacts.sourceBlob);
+  let sourceBlob = artifacts.sourceBlob;
+  let sourceUrl = '';
   let img: HTMLImageElement;
   try {
-    img = await loadImageElement(sourceUrl);
+    ({ img, url: sourceUrl } = await imageFromBlob(sourceBlob));
   } catch {
-    URL.revokeObjectURL(sourceUrl);
-    return false;
+    // A same-session card still has its picked File in memory; prefer it over
+    // dropping a card whose stored source went stale.
+    const fallback = options.entryId != null ? libraryBlobs.get(options.entryId) : null;
+    if (!fallback) {
+      await discardBrokenProject(id, options, 'the saved photo could not be read');
+      return false;
+    }
+    try {
+      ({ img, url: sourceUrl } = await imageFromBlob(fallback));
+      sourceBlob = fallback;
+    } catch {
+      await discardBrokenProject(id, options, 'the saved photo could not be read');
+      return false;
+    }
   }
   const sourceCanvas = canvasFromImage(img);
   const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     URL.revokeObjectURL(sourceUrl);
+    await discardBrokenProject(id, options, 'the saved photo could not be read');
     return false;
   }
   const image = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
@@ -4842,7 +4941,7 @@ async function restoreWorkspaceProject(
 
   const entryId = options.entryId ?? session.nextId;
   currentPhotoLibraryId = entryId;
-  libraryBlobs.set(entryId, artifacts.sourceBlob);
+  libraryBlobs.set(entryId, sourceBlob);
   libraryProjectIds.set(entryId, id);
   if (options.entryId != null) {
     applySession({ type: 'activate', id: entryId });
@@ -4852,7 +4951,7 @@ async function restoreWorkspaceProject(
       name: currentImageName,
       width: image.width,
       height: image.height,
-      originalUrl: URL.createObjectURL(artifacts.sourceBlob),
+      originalUrl: URL.createObjectURL(sourceBlob),
       createdAt: meta?.createdAt ?? Date.now(),
     });
   }
@@ -4878,39 +4977,58 @@ async function restoreWorkspaceProject(
     try {
       resultCanvas = canvasFromImage(await loadImageElement(resultUrl));
       resultPreview = previewCanvas(resultCanvas);
+    } catch {
+      resultCanvas = null;
+      resultPreview = null;
     } finally {
       URL.revokeObjectURL(resultUrl);
     }
   } else if (artifacts.maskBuffer.byteLength > 0) {
-    const inputSize =
-      artifacts.inputSize || Math.round(Math.sqrt(artifacts.maskWidth * artifacts.maskHeight)) || MODEL_SIZE;
-    if (artifacts.maskFullRes) {
-      // Tiled runs store the already-adjusted full-resolution mask, so it must
-      // not go through recovery/thresholding a second time.
-      resultMask = new Uint8ClampedArray(artifacts.maskBuffer);
-    } else {
-      const raw = new Uint8Array(artifacts.maskBuffer);
-      const probabilities = new Float32Array(raw.length);
-      for (let i = 0; i < raw.length; i++) probabilities[i] = raw[i] / 255;
-      const rect = letterboxRect(image.width, image.height, inputSize);
-      const cropped = cropLetterboxMask(probabilityToMask(probabilities), inputSize, rect);
-      const fullMask = upscaleMask(cropped, rect.width, rect.height, image.width, image.height);
-      const { mask: recovered } = recoverForegroundMask(image, fullMask, {
-        minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
-      });
-      resultMask = applyMaskAdjust(
-        sharpenAlphaTransition(recovered),
-        image.width,
-        image.height,
-        maskAdjust,
-      );
+    try {
+      const inputSize =
+        artifacts.inputSize || Math.round(Math.sqrt(artifacts.maskWidth * artifacts.maskHeight)) || MODEL_SIZE;
+      if (artifacts.maskFullRes) {
+        // Tiled runs store the already-adjusted full-resolution mask, so it must
+        // not go through recovery/thresholding a second time.
+        resultMask = new Uint8ClampedArray(artifacts.maskBuffer);
+      } else {
+        const raw = new Uint8Array(artifacts.maskBuffer);
+        const probabilities = new Float32Array(raw.length);
+        for (let i = 0; i < raw.length; i++) probabilities[i] = raw[i] / 255;
+        const rect = letterboxRect(image.width, image.height, inputSize);
+        const cropped = cropLetterboxMask(probabilityToMask(probabilities), inputSize, rect);
+        const fullMask = upscaleMask(cropped, rect.width, rect.height, image.width, image.height);
+        const { mask: recovered } = recoverForegroundMask(image, fullMask, {
+          minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
+        });
+        resultMask = applyMaskAdjust(
+          sharpenAlphaTransition(recovered),
+          image.width,
+          image.height,
+          maskAdjust,
+        );
+      }
+      const composed = await composeResult(image, resultMask);
+      resultCanvas = composed.canvas;
+      resultPreview = composed.preview;
+    } catch {
+      resultCanvas = null;
+      resultPreview = null;
+      resultMask = null;
     }
-    const composed = await composeResult(image, resultMask);
-    resultCanvas = composed.canvas;
-    resultPreview = composed.preview;
   }
 
-  if (!resultCanvas || !resultPreview) return false;
+  if (!resultCanvas || !resultPreview) {
+    // The source is valid, so keep the photo on the input stage and let the
+    // user rebuild the cut-out instead of leaving the previous result.
+    currentRunStoredEntryId = null;
+    studioSelectImage();
+    setStudioTab('step', true);
+    log(
+      `WARNING: the saved cut-out for "${currentImageName}" could not be rebuilt; press play to run it again.`,
+    );
+    return true;
+  }
   beginLibraryRun();
   restoringWorkspace = true;
   try {
@@ -4938,7 +5056,8 @@ async function restorePersistedProject(): Promise<void> {
   if (!workspacePersistenceEnabled()) return;
   const id = readActiveProjectId();
   if (!id) return;
-  await restoreWorkspaceProject(id);
+  const restored = await restoreWorkspaceProject(id);
+  if (!restored) setActiveProjectId(null);
 }
 
 /** Lists the stored projects in the Library. Pixels load lazily when a card is

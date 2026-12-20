@@ -445,37 +445,8 @@
       display: none;
     }
 
-    /* The result actions become a floating pill dock that stays in reach while
-       the result scrolls. */
-    #studio .stepResultHead {
-      position: sticky;
-      top: 0;
-      z-index: 5;
-      justify-content: center;
-      margin-bottom: 0.5rem;
-    }
-
-    #studio .resultActionsShell {
-      padding: 0.4rem 0.55rem;
-      border-radius: 9999px;
-      border: 1px solid var(--studio-hairline);
-      background: color-mix(in oklab, var(--studio-surface-raised) 96%, transparent);
-      box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.8);
-      backdrop-filter: blur(12px);
-      overflow: hidden;
-    }
-
-    #studio .resultIconBtn {
-      border-radius: 9999px;
-      border-color: transparent;
-      background: transparent;
-    }
-
-    #studio .resultIconBtn:hover {
-      background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
-      border-color: var(--studio-hairline);
-      color: light-dark(#09090b, #ffffff);
-    }
+    /* The result actions are a flat strip under the tab row (styled in
+       style.css); nothing floats over the result on a phone. */
   }
 
   /* ——— Motion ——— */

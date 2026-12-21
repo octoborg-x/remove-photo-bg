@@ -2398,7 +2398,8 @@
     display: none;
   }
   /* The row scrolls on narrow screens instead of widening the studio page.
-     The shell paints an edge gradient only on the side that hides tools. */
+     Only the brush → compare tools live in the scroll box; the history and the
+     export/sidebar controls stay pinned at the two ends. */
   .resultActionsShell {
     position: relative;
     display: flex;
@@ -2406,62 +2407,54 @@
     min-width: 0;
     max-width: 100%;
   }
-  .resultActionsShell::before,
-  .resultActionsShell::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 1.35rem;
-    z-index: 2;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-  }
-  .resultActionsShell::before {
-    left: 0;
-    background: linear-gradient(
-      to right,
-      light-dark(rgb(15 23 42 / 0.24), rgb(0 0 0 / 0.62)),
-      transparent
-    );
-  }
-  .resultActionsShell::after {
-    right: 0;
-    background: linear-gradient(
-      to left,
-      light-dark(rgb(15 23 42 / 0.24), rgb(0 0 0 / 0.62)),
-      transparent
-    );
-  }
-  .resultActionsShell[data-overflow-left='true']::before,
-  .resultActionsShell[data-overflow-right='true']::after {
-    opacity: 1;
-  }
   .resultActions {
     display: flex;
     flex: 1 1 auto;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.35rem;
     min-width: 0;
     max-width: 100%;
+  }
+  .resultActionsFixed {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .resultActionsScroll {
+    position: relative;
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
     -ms-overflow-style: none;
+    transition: box-shadow 0.15s ease;
   }
-  /* Right-align when the tools fit; the auto margin collapses to zero once the
-     row overflows, so the first tool is still reachable by scrolling left. */
-  .resultActions > :first-child {
-    margin-left: auto;
-  }
-  /* Keep every tool at its full touch size; the row scrolls instead of
+  /* Keep every tool at its full touch size; the box scrolls instead of
      squeezing buttons into unusable targets. */
-  .resultActions > * {
+  .resultActionsScroll > * {
     flex: none;
   }
-  .resultActions::-webkit-scrollbar {
+  .resultActionsScroll::-webkit-scrollbar {
     display: none;
+  }
+  /* Inset shadow only on the side that still hides a tool, stronger in dark
+     mode where the strip's surface is nearly black. */
+  .resultActionsScroll[data-overflow-left='true'] {
+    box-shadow: inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75));
+  }
+  .resultActionsScroll[data-overflow-right='true'] {
+    box-shadow: inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75));
+  }
+  .resultActionsScroll[data-overflow-left='true'][data-overflow-right='true'] {
+    box-shadow:
+      inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75)),
+      inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75));
   }
   /* Flat tools on the solid strip: no raised button boxes. */
   .resultActions .resultIconBtn {
@@ -7372,6 +7365,11 @@ body.photo-sidebar-resizing * {
     font-size: 0.65rem;
     font-weight: 700;
     color: var(--color-slate-500);
+  }
+  .libraryMenuDivider {
+    height: 1px;
+    margin: 0.3rem 0.3rem;
+    background: var(--color-slate-100);
   }
   .libraryMenuItem[data-off='true'] .libraryMenuState {
     color: var(--color-slate-400);

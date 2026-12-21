@@ -52,6 +52,15 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(HTML).not.toContain('id="newPhotoBtn"');
     expect(HTML).toMatch(/id="photoMenuBtn"[\s\S]*?id="photoMenuNew"[\s\S]*?New image/);
     expect(MAIN).toMatch(/photoMenuNewEl\?\.addEventListener\('click', \(\) => \{[\s\S]*?chooseFile\(\)/);
+    const photoMenu = HTML.slice(
+      HTML.indexOf('id="photoMenu"'),
+      HTML.indexOf('id="libraryMenuWrap"'),
+    );
+    // A separator divides New image from the two display switches.
+    expect(photoMenu).toMatch(
+      /id="photoMenuNew"[\s\S]*?libraryMenuDivider[\s\S]*?id="photoEditorModeToggle"/,
+    );
+    expect(photoMenu.match(/class="saveSwitchTrack"/g)?.length).toBe(2);
   });
 
   it('shows the engine controls sidebar only on the Photo tab', () => {
@@ -618,32 +627,43 @@ describe('result toolbar, compare, and quality report', () => {
     expect(CSS).toMatch(/\.stepView\.stepFadeIn\s*\{[^}]*animation:\s*stepMediaFadeIn/s);
   });
 
-  it('keeps the mobile result toolbar in a hidden-scrollbar shell with edge shadows', () => {
-    expect(HTML).toMatch(/class="resultActionsShell"[\s\S]*?class="resultActions"/);
-    expect(CSS).toMatch(/\.resultActions\s*\{[^}]*overflow-x:\s*auto/s);
-    expect(CSS).toMatch(/\.resultActions\s*\{[^}]*scrollbar-width:\s*none/s);
-    expect(CSS).toMatch(/\.resultActions::-webkit-scrollbar\s*\{[^}]*display:\s*none/s);
+  it('keeps only the brush-to-compare tools scrollable inside the result toolbar', () => {
+    expect(HTML).toMatch(
+      /class="resultActions"[\s\S]*?class="resultActionsFixed"[\s\S]*?class="resultActionsScroll"/,
+    );
+    const scrollBlock =
+      HTML.match(/class="resultActionsScroll"[\s\S]*?(?=<div class="resultActionsFixed">)/)?.[0] ??
+      '';
+    expect(scrollBlock).toContain('id="resultEditToggle"');
+    expect(scrollBlock).toContain('id="resultCompareToggle"');
+    expect(scrollBlock).not.toContain('id="photoSidebarToggle"');
+    expect(scrollBlock).not.toContain('id="downloadMenuBtn"');
+    expect(scrollBlock).not.toContain('id="bgColorButton"');
+    expect(CSS).toMatch(/\.resultActionsScroll\s*\{[^}]*overflow-x:\s*auto/s);
+    expect(CSS).toMatch(/\.resultActionsScroll\s*\{[^}]*scrollbar-width:\s*none/s);
+    expect(CSS).toMatch(/\.resultActionsScroll::-webkit-scrollbar\s*\{[^}]*display:\s*none/s);
     expect(CSS).toMatch(
-      /\.resultActionsShell\[data-overflow-left='true'\]::before,[\s\S]*?opacity:\s*1/s,
+      /\.resultActionsScroll\[data-overflow-left='true'\]\s*\{[^}]*box-shadow:\s*inset/s,
     );
     expect(CSS).toMatch(
-      /\.resultActionsShell\[data-overflow-right='true'\]::after[\s\S]*?opacity:\s*1/s,
+      /\.resultActionsScroll\[data-overflow-right='true'\]\s*\{[^}]*box-shadow:\s*inset/s,
     );
-    expect(MAIN).toMatch(/resultActionsShellEl\.dataset\.overflowLeft = String\(hasLeft\)/);
-    expect(MAIN).toMatch(/resultActionsShellEl\.dataset\.overflowRight = String\(hasRight\)/);
+    expect(MAIN).toMatch(/resultActionsEl\.dataset\.overflowLeft = String\(hasLeft\)/);
+    expect(MAIN).toMatch(/resultActionsEl\.dataset\.overflowRight = String\(hasRight\)/);
     // The strip cancels the tab body's bottom gap so it sits flush on the stage.
     expect(CSS).toMatch(
       /\.stepResultHead\s*\{[^}]*margin:\s*-0\.5rem -0\.5rem -0\.75rem/s,
     );
   });
 
-  it('keeps the runtime chip borderless and shows live CPU/GPU usage', () => {
+  it('keeps the runtime chip borderless and toggles CPU/GPU with live usage', () => {
     expect(AI_CSS).toMatch(/\.aiModelPill\s*\{[^}]*border:\s*0/s);
-    expect(MAIN).toMatch(
-      /const usageKey = enginePillEl\?\.dataset\.runtime === 'webgpu' \? 'GPU usage' : 'CPU usage'/,
-    );
     expect(MAIN).toMatch(/sampleRuntimeLoad\(engineLoad, busy\)/);
-    expect(MAIN).toMatch(/enginePopoverUsageFill/);
+    expect(MAIN).toMatch(/enginePillShowsPercent = !enginePillShowsPercent/);
+    expect(MAIN).toContain('enginePillShowsPercent ?');
+    expect(MAIN).toContain('Math.round(engineLoadPercent)');
+    expect(HTML).not.toMatch(/id="enginePopover"/);
+    expect(MAIN).not.toMatch(/enginePopover/);
   });
 
   it('tints the top-bar console glyph for unseen warnings and errors', () => {

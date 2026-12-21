@@ -477,8 +477,6 @@ const sidebarResizeEl = document.getElementById('sidebarResize');
 // Header chip: read-only status of the active execution runtime.
 const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
-const enginePopoverEl = document.getElementById('enginePopover') as HTMLElement | null;
-let enginePopoverOpen = false;
 // Rolling estimate of how much of the last few seconds the selected engine ran.
 const engineLoad = createRuntimeLoadTracker();
 let engineLoadPercent = 0;
@@ -1698,21 +1696,20 @@ function updateDownloadUi(): void {
   if (hasPhoto) refreshExportActions();
 }
 
-// The result toolbar scrolls on narrow screens. The shell only shows its edge
-// shadow on a side that still hides tools, so the affordance never lies.
-const resultActionsEl = document.querySelector<HTMLElement>('.resultActions');
-const resultActionsShellEl = document.querySelector<HTMLElement>('.resultActionsShell');
+// Only the brush → compare box scrolls; its inset shadow appears on a side
+// that still hides a tool, so the affordance never lies.
+const resultActionsEl = document.querySelector<HTMLElement>('.resultActionsScroll');
 
 function updateResultActionsOverflow(): void {
-  if (!resultActionsEl || !resultActionsShellEl) return;
+  if (!resultActionsEl) return;
   const maxScroll = resultActionsEl.scrollWidth - resultActionsEl.clientWidth;
   const hasLeft = resultActionsEl.scrollLeft > 1;
   const hasRight = maxScroll > 1 && resultActionsEl.scrollLeft < maxScroll - 1;
-  resultActionsShellEl.dataset.overflowLeft = String(hasLeft);
-  resultActionsShellEl.dataset.overflowRight = String(hasRight);
+  resultActionsEl.dataset.overflowLeft = String(hasLeft);
+  resultActionsEl.dataset.overflowRight = String(hasRight);
 }
 
-if (resultActionsEl && resultActionsShellEl) {
+if (resultActionsEl) {
   resultActionsEl.addEventListener('scroll', updateResultActionsOverflow, { passive: true });
   const refreshToolbarOverflow = () => requestAnimationFrame(updateResultActionsOverflow);
   new ResizeObserver(refreshToolbarOverflow).observe(resultActionsEl);
@@ -6352,166 +6349,20 @@ function updateEnginePill(): void {
     : studioView.running
       ? `Running on ${runtimeLabel}`
       : `Active execution runtime: ${runtimeLabel}`;
-  if (enginePopoverOpen) renderEnginePopover();
-}
-
-function formatMemory(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
-  const mb = bytes / 1048576;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
-}
-
-function readHeapUsage(): { used: number; limit: number } | null {
-  const memory = (
-    performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }
-  ).memory;
-  if (!memory || !memory.jsHeapSizeLimit) return null;
-  return { used: memory.usedJSHeapSize, limit: memory.jsHeapSizeLimit };
-}
-
-function engineRuntimeLabel(): string {
-  return enginePillEl?.dataset.runtime === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WASM)';
-}
-
-// The chip is a status control, not a settings menu: it opens a small card with
-// what the engine is doing and how much memory the tab is using.
-function renderEnginePopover(): void {
-  if (!enginePopoverEl) return;
-  const rows: Array<[string, string]> = [];
-  const status = studioView.running
-    ? studioView.percent === null
-      ? 'Working'
-      : `Working · ${studioView.percent}%`
-    : studioView.refining
-      ? 'Refining edges'
-      : 'Idle';
-  rows.push(['Status', status]);
-  rows.push(['Runtime', engineRuntimeLabel()]);
-  const usageKey = enginePillEl?.dataset.runtime === 'webgpu' ? 'GPU usage' : 'CPU usage';
-  rows.push([usageKey, `${engineLoadPercent}% · last 5s`]);
-  rows.push([
-    'Model',
-    selectedModel ? `${selectedModel.label} · ${formatMemory(selectedModel.size)}` : 'Not loaded yet',
-  ]);
-  if (gpuState?.adapter) rows.push(['GPU adapter', gpuState.adapter]);
-  if (navigator.hardwareConcurrency) rows.push(['CPU threads', String(navigator.hardwareConcurrency)]);
-  const heap = readHeapUsage();
-  if (heap) rows.push(['JS heap', `${formatMemory(heap.used)} / ${formatMemory(heap.limit)}`]);
-
-  enginePopoverEl.replaceChildren();
-  const title = document.createElement('div');
-  title.className = 'enginePopoverTitle';
-  title.append(document.createTextNode('Runtime status'));
-  const badge = document.createElement('span');
-  badge.className = 'enginePopoverBadge';
-  badge.textContent = engineRuntimeLabel();
-  title.append(badge);
-  enginePopoverEl.append(title);
-
-  const list = document.createElement('dl');
-  list.className = 'enginePopoverRows';
-  for (const [key, value] of rows) {
-    const dt = document.createElement('dt');
-    dt.textContent = key;
-    const dd = document.createElement('dd');
-    dd.textContent = value;
-    dd.title = value;
-    if (key === usageKey) dd.id = 'enginePopoverUsage';
-    list.append(dt, dd);
-  }
-  enginePopoverEl.append(list);
-
-  const usageBar = document.createElement('div');
-  usageBar.className = 'enginePopoverBar enginePopoverUsageBar';
-  const usageFill = document.createElement('span');
-  usageFill.id = 'enginePopoverUsageFill';
-  usageFill.className = 'enginePopoverBarFill';
-  usageFill.style.width = `${engineLoadPercent}%`;
-  usageBar.append(usageFill);
-  enginePopoverEl.append(usageBar);
-
-  if (heap) {
-    const bar = document.createElement('div');
-    bar.className = 'enginePopoverBar';
-    const fill = document.createElement('span');
-    fill.className = 'enginePopoverBarFill';
-    fill.style.width = `${Math.min(100, Math.round((heap.used / heap.limit) * 100))}%`;
-    bar.append(fill);
-    enginePopoverEl.append(bar);
-  }
-}
-
-// Updates the live usage row in place so the open popover does not rebuild its
-// DOM on every sample.
-function updateEngineUsageUi(): void {
-  const usageEl = document.getElementById('enginePopoverUsage');
-  const usageFill = document.getElementById('enginePopoverUsageFill');
-  if (usageEl) usageEl.textContent = `${engineLoadPercent}% · last 5s`;
-  if (usageFill) usageFill.style.width = `${engineLoadPercent}%`;
 }
 
 window.setInterval(() => {
   const busy = studioView.running || studioView.refining || modelLoadInFlight;
   engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
-  updateEngineUsageUi();
   if (enginePillShowsPercent) updateEnginePill();
 }, RUNTIME_LOAD_SAMPLE_MS);
 
-function positionEnginePopover(): void {
-  if (!enginePopoverEl || !enginePillEl) return;
-  const margin = 8;
-  const width = Math.min(304, window.innerWidth - margin * 2);
-  enginePopoverEl.style.width = `${width}px`;
-  const height = enginePopoverEl.offsetHeight;
-  const rect = enginePillEl.getBoundingClientRect();
-  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
-  let top = rect.bottom + 8;
-  if (top + height > window.innerHeight - margin) {
-    top = Math.max(margin, rect.top - height - 8);
-  }
-  enginePopoverEl.style.left = `${left}px`;
-  enginePopoverEl.style.top = `${top}px`;
-}
-
-function setEnginePopoverOpen(open: boolean): void {
-  if (!enginePopoverEl || !enginePillEl) return;
-  enginePopoverOpen = open;
-  if (open) {
-    renderEnginePopover();
-    enginePopoverEl.hidden = false;
-    enginePillEl.setAttribute('aria-expanded', 'true');
-    positionEnginePopover();
-  } else {
-    enginePopoverEl.hidden = true;
-    enginePillEl.setAttribute('aria-expanded', 'false');
-  }
-}
-
+// The chip is a status toggle, not a menu: each click swaps the runtime name
+// for the live usage percentage and back.
 enginePillEl?.addEventListener('click', (event) => {
   event.stopPropagation();
   enginePillShowsPercent = !enginePillShowsPercent;
   updateEnginePill();
-  setEnginePopoverOpen(!enginePopoverOpen);
-});
-document.addEventListener('pointerdown', (event) => {
-  if (!enginePopoverOpen) return;
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (enginePopoverEl?.contains(target) || enginePillEl?.contains(target)) return;
-  setEnginePopoverOpen(false);
-});
-document.addEventListener(
-  'keydown',
-  (event) => {
-    if (event.key !== 'Escape' || !enginePopoverOpen) return;
-    event.stopPropagation();
-    setEnginePopoverOpen(false);
-    enginePillEl?.focus();
-  },
-  true,
-);
-window.addEventListener('resize', () => {
-  if (enginePopoverOpen) positionEnginePopover();
 });
 
 function announceModel(): void {

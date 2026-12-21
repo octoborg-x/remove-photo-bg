@@ -325,7 +325,9 @@ Photo) holds **New image** (`#photoMenuNew`, the old result-bar image input),
 (`#photoRulersToggle`). Editor mode is one switch for the editing chrome: off
 hides the result action strip and closes the tool sidebar together, on restores
 both. Rulers writes `data-rulers="on|off"` on `#photoStageShell`, which drops the
-two ruler tracks so the stage takes the freed space. Both toggles persist under
+two ruler tracks so the stage takes the freed space. A hairline divider separates
+New image from the switches, and both switches reuse the Library kebab's
+`saveSwitchTrack` / `saveSwitchKnob` design. Both toggles persist under
 `remove-bg:photo-editor-mode` and `remove-bg:photo-rulers`.
 
 `#photoUndoBtn` / `#photoRedoBtn` in the result actions are one Photo-tab history
@@ -335,6 +337,11 @@ preview, the shared `imageData`/alpha references, the text layer and the
 scene/background/layer settings. Undo and redo reload the snapshot, so they
 restore pixels and non-destructive layers together. The snapshot stores PNG
 data URLs rather than full-resolution canvases to keep a long history affordable.
+
+The result action strip pins its history controls and its background/download/
+sidebar controls at the two ends; only the brush-to-compare tool box
+(`.resultActionsScroll`) scrolls on narrow screens. Its inset shadow appears on
+the side that still hides a tool, with a stronger shadow in dark mode.
 
 The Text and Scene layer rows carry an edit button (`#photoLayerTextEdit`,
 `#photoLayerSceneEdit`) beside the eye. Text reopens the text tool with its
@@ -400,8 +407,8 @@ true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
 disabled on Scene, Library and Social; on Photo and Bulk they toggle
 independently, and the console keeps streaming a bulk batch's log lines. The
 header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
-that label for the live engine-usage percentage (and back on the next click)
-while also opening the usage popover.
+that label for the live engine-usage percentage (and back on the next click).
+The pill opens no panel.
 
 ## Photo result stage
 

@@ -3140,9 +3140,10 @@ try {
         librarySize: document.querySelector('#librarySendAutomation svg')
           ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
           : '',
-        halfReload: automation.includes('M12.6 5.2a6.8'),
+        halfGear: automation.includes('M12 3.5a8.5'),
+        halfReload: automation.includes('M15 19a5.5 7'),
         noAiLetters: !automation.includes('M13.4 17.5'),
-        photoMagicPen: photo.includes('m13.2 10.8'),
+        photoMagicPen: photo.includes('M17.5 10.3'),
         libraryFolder: library.includes('M3 7.5A2.5'),
       };
     });
@@ -3152,6 +3153,7 @@ try {
         automationIcon.libraryUse === '#icon-automation' &&
         Math.abs(Number.parseFloat(automationIcon.tabSize) - 17.2) < 0.05 &&
         Math.abs(Number.parseFloat(automationIcon.librarySize) - 16.4) < 0.05 &&
+        automationIcon.halfGear &&
         automationIcon.halfReload &&
         automationIcon.noAiLetters &&
         automationIcon.photoMagicPen &&
@@ -4499,9 +4501,9 @@ try {
       `collapsed ${Math.round(barToggle.collapsedW)} → expanded ${Math.round(barToggle.expandedW)} → collapsed ${Math.round(barToggle.collapsedAgainW)}`,
     );
 
-    // The header runtime chip is a low-key status control: it reports the
-    // provider actually in use and opens a usage popover without touching the
-    // settings sidebar.
+    // The header runtime chip is a low-key status toggle: it reports the
+    // provider actually in use, then swaps that name for the live usage
+    // percentage on click. It must not open a panel.
     const pill = await page.evaluate(async () => {
       const sb = document.getElementById('settingsSidebar');
       const pillEl = document.getElementById('enginePill');
@@ -4517,10 +4519,8 @@ try {
       const opacity = Number(style.opacity);
       pillEl.click();
       await wait(220);
-      const pop = document.getElementById('enginePopover');
       const labelAfterClick = document.getElementById('enginePillLabel')?.textContent?.trim();
-      const popOpen = pop?.hidden === false;
-      const popText = pop?.innerText ?? '';
+      const hasPopover = document.getElementById('enginePopover') !== null;
       pillEl.click();
       await wait(220);
       const labelAfterSecondClick = document.getElementById('enginePillLabel')?.textContent?.trim();
@@ -4532,20 +4532,13 @@ try {
         cursor: style.cursor,
         opacity,
         expanded: pillEl.getAttribute('aria-expanded'),
-        popOpen,
-        popText,
+        hasPopover,
         collapsedW,
         afterClickW: sb.getBoundingClientRect().width,
       };
     });
-    await page.keyboard.press('Escape');
-    const pillClosed = await page.evaluate(
-      () =>
-        document.getElementById('enginePopover')?.hidden === true &&
-        document.getElementById('enginePill')?.getAttribute('aria-expanded') === 'false',
-    );
     record(
-      'the header runtime chip is a faded CPU/GPU status chip that opens a usage popover',
+      'the header runtime chip toggles CPU/GPU and live usage without opening a panel',
       pill.missing !== true &&
         /^(GPU|CPU)$/.test(pill.label || '') &&
         /^\d+%$/.test(pill.labelAfterClick || '') &&
@@ -4554,14 +4547,10 @@ try {
         pill.cursor === 'pointer' &&
         pill.opacity > 0 &&
         pill.opacity <= 0.9 &&
-        pill.expanded === 'false' &&
-        pill.popOpen &&
-        /runtime status/i.test(pill.popText) &&
-        /status/i.test(pill.popText) &&
-        /(threads|heap|model)/i.test(pill.popText) &&
-        pillClosed &&
+        pill.expanded === null &&
+        pill.hasPopover === false &&
         Math.abs((pill.afterClickW ?? 0) - (pill.collapsedW ?? 0)) < 1,
-      `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.popOpen} closed ${pillClosed} width ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
+      `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.hasPopover} width ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
     );
 
     // Expand + collapse via the in-sidebar close button.
@@ -4741,18 +4730,20 @@ try {
     await page.setViewport({ width: 320, height: 700, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await sleep(1200);
     const toolbar = await page.evaluate(async () => {
-      const scroller = document.querySelector('.resultActions');
-      const shell = document.querySelector('.resultActionsShell');
+      const scroller = document.querySelector('.resultActionsScroll');
       const head = document.querySelector('.stepResultHead');
-      if (!scroller || !shell || !head) return { missing: true };
-      const read = () => ({
-        left: shell.dataset.overflowLeft,
-        right: shell.dataset.overflowRight,
-        leftShadow: getComputedStyle(shell, '::before').opacity,
-        rightShadow: getComputedStyle(shell, '::after').opacity,
-        scrollLeft: Math.round(scroller.scrollLeft),
-        maxScroll: scroller.scrollWidth - scroller.clientWidth,
-      });
+      if (!scroller || !head) return { missing: true };
+      const read = () => {
+        const shadow = getComputedStyle(scroller).boxShadow;
+        return {
+          left: scroller.dataset.overflowLeft,
+          right: scroller.dataset.overflowRight,
+          leftShadow: /(?:^|[\s,])(?!-)[\d.]+px\s+0px/.test(shadow) ? '1' : '0',
+          rightShadow: /(?:^|[\s,])-[\d.]+px\s+0px/.test(shadow) ? '1' : '0',
+          scrollLeft: Math.round(scroller.scrollLeft),
+          maxScroll: scroller.scrollWidth - scroller.clientWidth,
+        };
+      };
       // The result can reveal a late tool (undo/redo) after the viewport change;
       // wait until the row's content width has been stable for a beat.
       let lastWidth = -1;
@@ -4790,7 +4781,7 @@ try {
       while (performance.now() < deadline) {
         scroller.scrollLeft = scroller.scrollWidth;
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        if (shell.dataset.overflowRight === 'false' && shell.dataset.overflowLeft === 'true') break;
+        if (scroller.dataset.overflowRight === 'false' && scroller.dataset.overflowLeft === 'true') break;
         await new Promise((r) => setTimeout(r, 100));
       }
       await new Promise((r) => setTimeout(r, 250));
@@ -4811,7 +4802,7 @@ try {
       JSON.stringify(toolbar.layout),
     );
     record(
-      'on a narrow phone the Photo action toolbar scrolls inside its strip without widening the page',
+      'on a narrow phone only the Photo tool box scrolls, between pinned controls, without widening the page',
       toolbar.missing !== true &&
         toolbar.pageOverflow <= 1 &&
         toolbar.overflow > 1 &&

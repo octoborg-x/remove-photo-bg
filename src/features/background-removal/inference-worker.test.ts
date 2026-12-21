@@ -296,6 +296,31 @@ function clearModelCacheDb(): Promise<void> {
   });
 }
 
+function readStore(storeName: 'models' | 'partial'): Promise<Array<Record<string, unknown>>> {
+  return new Promise((resolve, reject) => {
+    const open = fakeIndexedDb.open('remove-bg-model-cache');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction(storeName, 'readonly');
+        const all = tx.objectStore(storeName).getAll();
+        all.onsuccess = () => {
+          db.close();
+          resolve(all.result as Array<Record<string, unknown>>);
+        };
+        all.onerror = () => {
+          db.close();
+          reject(all.error);
+        };
+      } catch (err) {
+        db.close();
+        reject(err);
+      }
+    };
+  });
+}
+
 describe('inference worker — resumable model download', () => {
   it('keeps partial bytes and resumes with a Range request after a drop', async () => {
     await clearModelCacheDb();
@@ -551,5 +576,116 @@ describe('inference worker — manifest hash and cache revision', () => {
       | (WorkerMessage & { message?: string })
       | undefined;
     expect(err?.message).toMatch(/SHA-256/);
+  });
+});
+
+describe('inference worker — direct asset transport and single IDB writer', () => {
+  it('fetches the direct asset URL first and keys the IDB record by the manifest URL', async () => {
+    await clearModelCacheDb();
+    const w = makeWorker({ hasGpu: false, indexedDBMock: fakeIndexedDb });
+    const direct = 'https://cdn.example.com/models/direct.onnx';
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/direct.onnx',
+      directModelUrl: direct,
+      sha256: ZERO_SHA256,
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'direct',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'load-time');
+    await waitForPersisted(w);
+
+    expect(w.fetchedUrls).toEqual([direct]);
+    const models = await readStore('models');
+    expect(models).toHaveLength(1);
+    expect(models[0].url).toBe(`/models/direct.onnx#${ZERO_SHA256}`);
+    expect(models[0].verified).toBe(true);
+    expect(await readStore('partial')).toHaveLength(0);
+
+    const load = w.posted.find((m) => m.kind === 'load-time') as
+      | (WorkerMessage & { sha256?: string; verified?: boolean })
+      | undefined;
+    expect(load?.sha256).toBe(ZERO_SHA256);
+    expect(load?.verified).toBe(true);
+  });
+
+  it('loads the direct model from IDB on a second visit without a network request', async () => {
+    await clearModelCacheDb();
+    const direct = 'https://cdn.example.com/models/direct.onnx';
+    const first = makeWorker({ hasGpu: false, indexedDBMock: fakeIndexedDb });
+    first.send({
+      kind: 'set-model',
+      modelUrl: '/models/direct.onnx',
+      directModelUrl: direct,
+      sha256: ZERO_SHA256,
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'direct',
+    });
+    await waitForPost(first.posted, (m) => m.kind === 'load-time');
+    await waitForPersisted(first);
+
+    const seen: string[] = [];
+    const second = makeWorker({
+      hasGpu: false,
+      indexedDBMock: fakeIndexedDb,
+      fetchMock: async (url: string) => {
+        seen.push(url);
+        return fakeResponse(MODEL_BYTES);
+      },
+    });
+    second.send({
+      kind: 'set-model',
+      modelUrl: '/models/direct.onnx',
+      directModelUrl: direct,
+      sha256: ZERO_SHA256,
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'direct',
+    });
+    await waitForPost(second.posted, (m) => m.kind === 'load-time');
+
+    expect(seen).toEqual([]);
+    expect(second.posted.some((m) => m.kind === 'loading-progress' && m.stage === 'cache-hit')).toBe(
+      true,
+    );
+    const secondLoad = second.posted.find((m) => m.kind === 'load-time') as
+      | (WorkerMessage & { verified?: boolean })
+      | undefined;
+    expect(secondLoad?.verified).toBe(true);
+  });
+
+  it('falls back to the same-origin URL when the direct fetch fails', async () => {
+    await clearModelCacheDb();
+    const direct = 'https://cdn.example.com/models/fallback.onnx';
+    const seen: string[] = [];
+    const w = makeWorker({
+      hasGpu: false,
+      indexedDBMock: fakeIndexedDb,
+      fetchMock: async (url: string) => {
+        seen.push(url);
+        if (url === direct) throw new TypeError('Failed to fetch');
+        return fakeResponse(MODEL_BYTES);
+      },
+    });
+
+    w.send({
+      kind: 'set-model',
+      modelUrl: '/models/fallback.onnx',
+      directModelUrl: direct,
+      sha256: ZERO_SHA256,
+      inputSize: 512,
+      outputIsProbability: true,
+      modelId: 'fallback',
+    });
+    await waitForPost(w.posted, (m) => m.kind === 'load-time');
+    await waitForPersisted(w);
+
+    expect(seen).toEqual([direct, '/models/fallback.onnx']);
+    const models = await readStore('models');
+    expect(models).toHaveLength(1);
+    expect(models[0].url).toBe(`/models/fallback.onnx#${ZERO_SHA256}`);
   });
 });

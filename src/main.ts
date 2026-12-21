@@ -108,6 +108,7 @@ import {
   cachedAssetCount,
   isUrlCached,
   onAssetCacheMessage,
+  assetUrl,
   ASSET_BASE,
 } from './features/background-removal/asset-cache';
 import { describeProgress, phaseForStage } from './features/background-removal/load-progress';
@@ -5438,21 +5439,29 @@ function startProcessing(): void {
   void runSmoke();
 }
 
+let assetCacheListenerAttached = false;
+
 async function initWorker(): Promise<void> {
-  // Persist the model + WASM runtime before the inference worker starts, so the
-  // worker's own fetches are served from the cache on every visit after the first.
-  const cachedBefore = await cachedAssetCount();
-  const cacheStatus = await ensureAssetCache(log);
-  if (cacheStatus === 'controlling') {
-    log(
-      cachedBefore > 0
-        ? `Asset cache ready (${cachedBefore} artifact(s) already on this device).`
-        : 'Asset cache ready. First visit: the model downloads once and is kept on this device.',
-    );
-  }
-  onAssetCacheMessage((msg) => {
-    if (msg.kind === 'asset-cached') log(`Cached for next visit: ${new URL(msg.url).pathname}`);
+  // Register the asset cache in the background. The model no longer waits for
+  // the service worker to install and claim: the worker fetches the remote asset
+  // URL directly (CORS + Range), and the SW cache is only the fallback path for
+  // the same-origin URL.
+  void ensureAssetCache(log).then((cacheStatus) => {
+    if (cacheStatus !== 'controlling') return;
+    void cachedAssetCount().then((cachedBefore) => {
+      log(
+        cachedBefore > 0
+          ? `Asset cache ready (${cachedBefore} artifact(s) already on this device).`
+          : 'Asset cache ready. First visit: the model downloads once and is kept on this device.',
+      );
+    });
   });
+  if (!assetCacheListenerAttached) {
+    assetCacheListenerAttached = true;
+    onAssetCacheMessage((msg) => {
+      if (msg.kind === 'asset-cached') log(`Cached for next visit: ${new URL(msg.url).pathname}`);
+    });
+  }
   if (ASSET_BASE) log('Heavy assets are served from the configured asset host.');
 
   // The worker owns the runtime and the model; do not import onnxruntime-web on
@@ -5517,6 +5526,9 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     fallbackReason = msg.fallbackReason ?? null;
     window.smokeProvider = msg.provider;
     window.smokeModelId = loadedModelId;
+    window.smokeModelSha256 = msg.sha256 ?? null;
+    window.smokeModelVerified = msg.verified === true;
+    if (msg.verified) log('Model SHA-256 verified.');
     announcedLog.push(msg.provider);
     updateEnginePill();
     // Model loading is done.
@@ -5527,6 +5539,8 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     );
     setSelectorsDisabled(false);
     settleModel(null);
+  } else if (msg.kind === 'model-persisted') {
+    log('Model saved on this device for the next visit.');
   } else if (msg.kind === 'adapter-warning') {
     log(`WARNING: ${msg.message}`);
   } else if (msg.kind === 'provider-restart') {
@@ -6133,11 +6147,23 @@ function loadSelectedModel(): void {
   window.smokeModelPaused = false;
   window.smokeModelId = selectedModel.id;
   window.smokeProvider = selectedProvider;
+  const directModelUrl = /^https?:/i.test(selectedModel.url)
+    ? selectedModel.url
+    : ASSET_BASE
+      ? assetUrl(selectedModel.url)
+      : null;
+  window.smokeModelUrl = selectedModel.url;
+  window.smokeModelDirectUrl = directModelUrl;
+  window.smokeModelSha256 = selectedModel.sha256 ?? null;
+  window.smokeModelVerified = false;
   workerResponded = false;
   resetProgressClock();
   hideRecovery();
   setConsoleStatus(`Loading model ${selectedModel.id}…`, true);
-  log(`Loading model: ${selectedModel.id} (${selectedModel.url})`);
+  log(
+    `Loading model: ${selectedModel.id} (${selectedModel.url})` +
+      (directModelUrl ? ` — direct ${directModelUrl}` : ''),
+  );
   const force = providerForceFor(selectedProvider);
   if (overrideProvider) {
     log(`Provider forced to: ${overrideProvider} (retry after a GPU failure)`);
@@ -6149,6 +6175,9 @@ function loadSelectedModel(): void {
   worker.postMessage({
     kind: 'set-model',
     modelUrl: selectedModel.url,
+    // The worker tries this absolute URL first so the model no longer waits for
+    // the service worker to install/claim; a failure falls back to modelUrl.
+    directModelUrl,
     // Pins the on-device cache to this manifest revision and is verified before
     // the session is built.
     sha256: selectedModel.sha256,
@@ -7392,6 +7421,14 @@ declare global {
     smokeProvider: string;
     /** Manifest id of the currently loaded model, e.g. 'model_512_int8_fp16'. */
     smokeModelId: string;
+    /** Same-origin model URL (the cache key and fallback transport). */
+    smokeModelUrl: string;
+    /** Absolute asset URL tried directly when a remote asset host is configured. */
+    smokeModelDirectUrl: string | null;
+    /** Manifest SHA-256 the worker used for this load, or null. */
+    smokeModelSha256: string | null;
+    /** True when the worker verified the bytes against the manifest SHA-256. */
+    smokeModelVerified: boolean;
     /** True while the model download is stopped because the link became metered. */
     smokeModelPaused: boolean;
     /** Per-run refinement stage timings (upscale/filter/cleanup/total), or null. */
@@ -7558,6 +7595,10 @@ async function automationCutout(
 }
 window.smokeModelReady = false;
 window.smokeModelId = '';
+window.smokeModelUrl = '';
+window.smokeModelDirectUrl = null;
+window.smokeModelSha256 = null;
+window.smokeModelVerified = false;
 window.smokeModelPaused = false;
 // A getter so the harness always reads the current run's stage timings.
 Object.defineProperty(window, 'smokeRefineStages', { get: () => smokeRefineStages });
@@ -7605,6 +7646,7 @@ function refreshProcPercent(downloadPercent = 0): void {
 }
 
 let lastLoadStage: LoadStage | null = null;
+let lastLoadDetail: string | null = null;
 let lastProgress: {
   stage: LoadStage;
   percent: number;
@@ -7619,6 +7661,7 @@ let progressClockOffset = 0;
 function resetProgressClock(): void {
   lastProgress = null;
   lastLoadStage = null;
+  lastLoadDetail = null;
   progressClockOffset = 0;
 }
 
@@ -7655,9 +7698,11 @@ function updateLoadProgress(msg: {
     refreshProcPercent();
   }
 
-  if (msg.stage !== lastLoadStage) {
+  const detail = msg.detail ?? null;
+  if (msg.stage !== lastLoadStage || (detail && detail !== lastLoadDetail)) {
     lastLoadStage = msg.stage;
-    const extra = msg.detail ? ` (${msg.detail})` : '';
+    lastLoadDetail = detail;
+    const extra = detail ? ` (${detail})` : '';
     log(`Load stage: ${msg.stage}${extra}`);
   }
 }
@@ -7952,7 +7997,7 @@ async function startEngine(): Promise<void> {
   // Offline with no model on this device: wait instead of hammering a dead
   // network. The online handler starts the download; partial bytes from an
   // interrupted transfer are resumed by the worker.
-  if (navigator.onLine === false && !(await isUrlCached(selectedModel.url).catch(() => false))) {
+  if (navigator.onLine === false && !(await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false))) {
     // No pending flag: nothing was requested yet, so the online handler still
     // runs the metered-connection gate instead of spending data silently.
     setStage('Offline — the model will download when the connection returns.');
@@ -8119,7 +8164,7 @@ async function handleOnline(): Promise<void> {
     await initWorker();
   }
   if (!selectedModel || modelReady || modelLoadInFlight) return;
-  const cached = await isUrlCached(selectedModel.url).catch(() => false);
+  const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
   const downloadFailed = !!modelError && classifyError(modelError) === 'download';
   const shouldResume = cached || pendingModelResume || downloadFailed;
   pendingModelResume = false;
@@ -8198,7 +8243,7 @@ async function modelFetchTick(): Promise<void> {
   if (modelError) return;
   // The online event owns the resume; a dead link must not start a request.
   if (navigator.onLine === false) return;
-  const cached = await isUrlCached(selectedModel.url).catch(() => false);
+  const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
   if (cached) {
     // The model is already on this device; the loop has nothing left to do.
     stopModelFetchLoop();
@@ -8240,7 +8285,7 @@ async function needsDownloadConfirmation(): Promise<boolean> {
     Boolean(forcedModel || forcedProvider || navigator.webdriver);
   // The model may already be on this device (Cache API), in which case there is
   // nothing to download and no reason to warn about data usage.
-  const cached = await isUrlCached(selectedModel.url).catch(() => false);
+  const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
   if (cached) log('Model already on this device; skipping the download confirmation.');
   return shouldConfirmDownload({
     sizeBytes: selectedModel.size,
@@ -8314,7 +8359,7 @@ async function ensureModelLoaded(force = false): Promise<boolean> {
   // usable, and let the online handler start the download. A model already on
   // this device can still load without the network.
   if (navigator.onLine === false && selectedModel) {
-    const cached = await isUrlCached(selectedModel.url).catch(() => false);
+    const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
     if (!cached) {
       pendingModelResume = true;
       setStage('Offline — the model will download when the connection returns.');

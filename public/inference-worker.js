@@ -96,6 +96,11 @@ let currentModelId = null;
 // Manifest revision for the current model. It is part of the IndexedDB key, so
 // a re-upload at the same URL cannot be served from the previous revision.
 let modelSha256 = null;
+// Absolute CORS URL for the model when it lives on a separate asset host. The
+// worker tries it first so the load does not wait for the service worker to
+// install/claim; modelUrl remains the cache key and the SW fallback.
+let directModelUrl = null;
+let modelVerified = false;
 let lowMemory = false;
 let warmupRequested = false;
 let warmupPromise = null;
@@ -447,7 +452,7 @@ function concatChunks(chunks, total) {
 // One retry on a stall: a proxy that wedged one connection usually serves a
 // fresh request fine, and a second attempt is worth 30 s when the alternative is
 // telling the user the app does not work.
-async function downloadModel(url, onProgress) {
+async function downloadWithRetry(url, onProgress) {
   try {
     return await downloadAttempt(url, onProgress);
   } catch (err) {
@@ -467,6 +472,31 @@ async function downloadModel(url, onProgress) {
   }
 }
 
+/** A direct asset fetch is the fast path; the same-origin URL (and the service
+ *  worker cache behind it) is the fallback. A deliberate cancel or a verified
+ *  hash mismatch must not be retried on another transport. */
+function canFallbackToServiceWorker(err) {
+  return !!err && err.name !== 'CancelError' && err.name !== 'ModelHashError';
+}
+
+async function downloadModel(onProgress) {
+  const primary = directModelUrl || modelUrl;
+  try {
+    return await downloadWithRetry(primary, onProgress);
+  } catch (err) {
+    if (primary === modelUrl || !canFallbackToServiceWorker(err)) throw err;
+    post({
+      kind: 'loading-progress',
+      stage: 'downloading',
+      percent: PCT.CACHE_DONE,
+      elapsedMs: performance.now() - loadStartedAt,
+      bytes: 0,
+      detail: 'direct asset fetch failed; using the service-worker path',
+    });
+    return downloadWithRetry(modelUrl, onProgress);
+  }
+}
+
 /** Validates the assembled model, verifies its manifest hash, and starts the
  *  durable write in the background so session creation is not blocked by it. */
 async function acceptModelBytes(bytes, key) {
@@ -477,15 +507,18 @@ async function acceptModelBytes(bytes, key) {
     if (actual && actual !== modelSha256.toLowerCase()) {
       await clearPartialChunks(key);
       await deleteFullModel(key);
-      throw new Error(
+      const mismatch = new Error(
         'The downloaded model did not match its manifest SHA-256; it was discarded. ' +
           'Check the asset origin, then try again.',
       );
+      mismatch.name = 'ModelHashError';
+      throw mismatch;
     }
     // No crypto.subtle means no runtime check (non-secure context); the record
     // is marked unverified so a later secure read re-checks it.
     verified = !!actual;
   }
+  modelVerified = !!modelSha256 && verified;
   persistFullModel(key, bytes.buffer, modelSha256, verified);
   return bytes.buffer;
 }
@@ -544,7 +577,16 @@ async function downloadAttempt(url, onProgress) {
     }
 
     const headers = received > 0 ? { Range: `bytes=${received}-` } : undefined;
-    const res = await fetch(url, { signal: controller.signal, headers });
+    // CORS/no-store keeps the direct asset-host path independent of the service
+    // worker; the same-origin fallback uses the same options and is still
+    // intercepted by the SW when it is controlling.
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers,
+      mode: 'cors',
+      credentials: 'omit',
+      cache: 'no-store',
+    });
     if (res.status === 416) {
       // The stored prefix already reaches the end of the object. A completed
       // download can leave chunks behind if the page was closed before the
@@ -720,13 +762,18 @@ async function createSession(providers) {
         const stored = await readFullModel(modelCacheKey(), modelSha256);
         if (stored && stored.byteLength >= MIN_MODEL_BYTES) {
           modelBytes = stored;
+          // readFullModel() only returns a record it has verified against the
+          // manifest sha (or an old record with no expected sha). A non-secure
+          // context has no crypto.subtle, so do not claim a runtime check there.
+          modelVerified =
+            !!modelSha256 && typeof crypto !== 'undefined' && !!crypto.subtle;
           modelDownloadMs = 0;
           reportProgress('cache-hit', PCT.DOWNLOAD_DONE, { detail: 'model already on this device' });
         } else {
           if (stored) await deleteFullModel(modelCacheKey());
           reportProgress('downloading', PCT.CACHE_DONE, { bytes: 0 });
           const dl0 = performance.now();
-          modelBytes = await downloadModel(modelUrl, (fraction, bytes, total) => {
+          modelBytes = await downloadModel((fraction, bytes, total) => {
             const complete = fraction >= 1;
             reportProgress(
               complete ? 'downloaded' : 'downloading',
@@ -948,6 +995,7 @@ self.onmessage = async (e) => {
       const prevKey = modelCacheKey();
       if (nextKey !== prevKey) {
         modelBytes = null;
+        modelVerified = false;
         fullWritePromise = null;
       }
       lastProvider = 'none';
@@ -955,6 +1003,8 @@ self.onmessage = async (e) => {
       currentModelId = msg.modelId || null;
       modelUrl = msg.modelUrl;
       modelSha256 = nextSha;
+      directModelUrl =
+        typeof msg.directModelUrl === 'string' && msg.directModelUrl ? msg.directModelUrl : null;
       lowMemory = msg.lowMemory === true;
       warmupRequested = msg.warmup === true;
       warmupPromise = null;
@@ -1028,6 +1078,8 @@ self.onmessage = async (e) => {
         webgpuSessionInitialized,
         fallbackReason: sessionFallbackReason,
         adapterDetails: adapterDetails(),
+        sha256: modelSha256,
+        verified: modelVerified,
       });
       return;
     }

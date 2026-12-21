@@ -81,6 +81,10 @@ export type WorkerProgressMessage =
         maxStorageBufferBindingSize?: number | null;
         maxBufferSize?: number | null;
       } | null;
+      /** Manifest SHA-256 used for this load, or null when the manifest has none. */
+      sha256?: string | null;
+      /** True when the worker checked the bytes against the manifest SHA-256. */
+      verified?: boolean;
     }
   | {
       kind: 'model-persisted';
@@ -117,6 +121,12 @@ export type MainToWorkerMessage =
   | {
       kind: 'set-model';
       modelUrl: string;
+      /**
+       * Absolute CORS URL to try before the same-origin path. Used when the
+       * model lives on a separate asset host; a failure falls back to modelUrl
+       * (which the service worker can proxy/cache).
+       */
+      directModelUrl?: string | null;
       /** Manifest SHA-256; part of the on-device cache key and verified at load. */
       sha256?: string;
       inputSize?: number;

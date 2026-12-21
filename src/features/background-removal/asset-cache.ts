@@ -129,19 +129,26 @@ export async function cachedAssetCount(): Promise<number> {
  * required for the same reason as in the service worker: the dev server sends
  * `Vary: Origin`, and the URL is the only real cache key.
  */
-export async function isUrlCached(url: string): Promise<boolean> {
+export async function isUrlCached(url: string, sha256?: string | null): Promise<boolean> {
   // `typeof` keeps this safe in a non-browser (unit-test) context, where the
   // Cache API and `location` do not exist.
   if (typeof caches === 'undefined' || typeof location === 'undefined') return false;
   const absolute = new URL(url, location.href).toString();
+  const sha = sha256?.trim().toLowerCase() || null;
   const names = await caches.keys();
   for (const name of names) {
     if (!name.startsWith('remove-bg-assets-') && !name.startsWith('remove-bg-model-')) continue;
+    // Per-model buckets carry the revision suffix. The shared asset bucket has
+    // no revision tag, so it cannot prove that a model is the selected one.
+    if (sha && name.startsWith('remove-bg-model-') && !name.endsWith(`-${sha.slice(0, 8)}`)) {
+      continue;
+    }
+    if (sha && name.startsWith('remove-bg-assets-')) continue;
     const cache = await caches.open(name);
     const hit = await cache.match(absolute, { ignoreVary: true });
     if (hit) return true;
   }
-  return isModelStoredInIndexedDb(absolute);
+  return isModelStoredInIndexedDb(absolute, sha);
 }
 
 const MODEL_CACHE_DB = 'remove-bg-model-cache';
@@ -156,7 +163,7 @@ const MODEL_CACHE_DB = 'remove-bg-model-cache';
  * create an empty one, and the worker's `onupgradeneeded` would then never run
  * to create the object stores.
  */
-async function isModelStoredInIndexedDb(url: string): Promise<boolean> {
+async function isModelStoredInIndexedDb(url: string, sha256: string | null): Promise<boolean> {
   if (typeof indexedDB === 'undefined') return false;
   try {
     if (typeof indexedDB.databases !== 'function') return false;
@@ -171,13 +178,24 @@ async function isModelStoredInIndexedDb(url: string): Promise<boolean> {
     if (!db) return false;
     try {
       if (!db.objectStoreNames.contains('models')) return false;
-      const record = await new Promise<{ bytes?: ArrayBuffer } | undefined>((resolve, reject) => {
+      // The worker keys records by the manifest URL plus its sha256
+      // (`/models/x.onnx#<sha>`), while this function receives the absolute
+      // request URL. Match either form (and the old URL-only records) by reading
+      // keys only: reading the value would pull the whole 58 MB model into the
+      // main thread just to answer a boolean.
+      const pathname = new URL(url).pathname;
+      const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
         const tx = db.transaction('models', 'readonly');
-        const get = tx.objectStore('models').get(url);
-        get.onsuccess = () => resolve(get.result);
-        get.onerror = () => reject(get.error);
+        const getAllKeys = tx.objectStore('models').getAllKeys();
+        getAllKeys.onsuccess = () => resolve(getAllKeys.result);
+        getAllKeys.onerror = () => reject(getAllKeys.error);
       });
-      return !!record?.bytes && record.bytes.byteLength > 0;
+      return keys.some((key) => {
+        if (typeof key !== 'string') return false;
+        const [base, revision] = key.split('#');
+        if (base !== url && base !== pathname) return false;
+        return !sha256 || revision === sha256;
+      });
     } finally {
       db.close();
     }

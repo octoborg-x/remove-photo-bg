@@ -125,10 +125,15 @@ const REMOTE_DIRS = ['models/'];
 // Relative path under the app scope for a persistent request, or null if the
 // request is not one we persist (e.g. `models/` -> `model_512_int8_fp16.onnx`).
 function persistentRelativePath(url) {
+  const requestUrl = new URL(url);
+  // Only this origin's /models and /wasm paths are proxied/cached. A direct
+  // fetch to the remote asset host (the inference worker's fast path) must stay
+  // untouched, even when that host's path also contains `models/`.
+  if (requestUrl.origin !== self.location.origin) return null;
   // Derive the base path from the worker's own scope so a sub-path deployment
   // (vite `base: './'`) still matches, rather than assuming a root deployment.
   const base = new URL(self.registration.scope).pathname;
-  const pathname = new URL(url).pathname;
+  const pathname = requestUrl.pathname;
   if (!pathname.startsWith(base)) return null;
   const relative = pathname.slice(base.length);
   return PERSISTENT_DIRS.some((dir) => relative.startsWith(dir)) ? relative : null;
@@ -263,8 +268,10 @@ self.addEventListener('activate', (event) => {
 // from the build-keyed shell cache, which is populated after activation in
 // production and stays empty in dev so HMR is never served stale.
 function isShellRequest(url) {
+  const requestUrl = new URL(url);
+  if (requestUrl.origin !== self.location.origin) return false;
   const scope = new URL(self.registration.scope).pathname;
-  const pathname = new URL(url).pathname;
+  const pathname = requestUrl.pathname;
   if (!pathname.startsWith(scope)) return false;
   const relative = pathname.slice(scope.length);
   return (

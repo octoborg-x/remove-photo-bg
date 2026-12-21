@@ -48,8 +48,10 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/stepInputEl\.hidden = phase !== 'input'/);
     expect(MAIN).toMatch(/stepProcessingEl\.hidden = phase !== 'processing'/);
     expect(MAIN).toMatch(/stepResultEl\.hidden = phase !== 'result'/);
-    expect(HTML).toContain('id="newPhotoBtn"');
-    expect(MAIN).toMatch(/newPhotoBtn\?\.addEventListener\('click', chooseFile\)/);
+    // Choosing another photo lives in the Photo tab's kebab menu, not the tool row.
+    expect(HTML).not.toContain('id="newPhotoBtn"');
+    expect(HTML).toMatch(/id="photoMenuBtn"[\s\S]*?id="photoMenuNew"[\s\S]*?New image/);
+    expect(MAIN).toMatch(/photoMenuNewEl\?\.addEventListener\('click', \(\) => \{[\s\S]*?chooseFile\(\)/);
   });
 
   it('shows the engine controls sidebar only on the Photo tab', () => {
@@ -124,6 +126,12 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(socialPanel).toContain('id="exportCustomHeight"');
     expect(socialPanel).toContain('id="exportCustomLock"');
     expect(socialPanel).toContain('id="exportCustomBtn"');
+    // Custom and platform exports stay active together, and the platform
+    // source follows the canvas instead of a Photo/Scene switch.
+    expect(socialPanel).not.toContain('id="exportCustomEnable"');
+    expect(socialPanel).not.toContain('Enable custom');
+    expect(socialPanel).not.toContain('id="socialSourceSwitch"');
+    expect(socialPanel).toContain('always use what the canvas shows');
   });
 
   it('insets every tab body and drops the Photo tab nested card', () => {
@@ -349,6 +357,12 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(/compareImg compareAfter/);
     expect(MAIN).toMatch(/compareImg compareBefore/);
     expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*clip-path/s);
+    // The stored "before" is the source photo, which can have a different
+    // aspect ratio than a cropped/resized product after a reload. Covering the
+    // stage keeps the split hiding the edited product on the left.
+    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*object-fit:\s*cover/s);
+    // `#outputBox img` must not out-specify that rule with object-fit: contain.
+    expect(CSS).toMatch(/#outputBox img:not\(\.compareImg\)/);
     // Reuses the shared compare wiring rather than duplicating drag logic.
     expect(MAIN).toMatch(/initCompareSliders\(outputBox\)/);
   });
@@ -431,11 +445,12 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(/Object\.assign\(refineConfig, resolveRefinementConfig\(\)\)/);
   });
 
-  it('puts choose-image, colour and download in the result action row', () => {
+  it('puts colour and download in the result action row', () => {
     const resultPanel = HTML.slice(HTML.indexOf('id="stepResultHead"'), HTML.indexOf('id="panelLibrary"'));
     expect(resultPanel).toMatch(
-      /class="resultActions"[\s\S]*id="newPhotoBtn"[\s\S]*id="bgColorButton"[\s\S]*id="downloadMenuBtn"/,
+      /class="resultActions"[\s\S]*id="bgColorButton"[\s\S]*id="downloadMenuBtn"/,
     );
+    expect(resultPanel).not.toContain('id="newPhotoBtn"');
     expect(resultPanel).not.toContain('Choose another photo</button>');
     expect(resultPanel).not.toContain('id="exportBar"');
     expect(HTML).toMatch(/id="downloadMenu"[\s\S]*id="exportFormatSelect"[\s\S]*id="downloadImage"/);
@@ -557,9 +572,9 @@ describe('floating notifications', () => {
 });
 
 describe('result toolbar, compare, and quality report', () => {
-  it('puts retouch beside choose-another-photo and compare after the edit tools, without a Compare label', () => {
+  it('puts retouch first and compare after the edit tools, without a Compare label', () => {
     expect(HTML).toMatch(
-      /class="resultActions"[\s\S]*?id="newPhotoBtn"[\s\S]*?id="resultEditToggle"[\s\S]*?id="textButton"[\s\S]*?id="resultCompareToggle"/,
+      /class="resultActions"[\s\S]*?id="resultEditToggle"[\s\S]*?id="textButton"[\s\S]*?id="resultCompareToggle"/,
     );
     expect(HTML).not.toMatch(/<span>Compare<\/span>/);
     // The old floating corner buttons are gone.
@@ -616,6 +631,10 @@ describe('result toolbar, compare, and quality report', () => {
     );
     expect(MAIN).toMatch(/resultActionsShellEl\.dataset\.overflowLeft = String\(hasLeft\)/);
     expect(MAIN).toMatch(/resultActionsShellEl\.dataset\.overflowRight = String\(hasRight\)/);
+    // The strip cancels the tab body's bottom gap so it sits flush on the stage.
+    expect(CSS).toMatch(
+      /\.stepResultHead\s*\{[^}]*margin:\s*-0\.5rem -0\.5rem -0\.75rem/s,
+    );
   });
 
   it('keeps the runtime chip borderless and shows live CPU/GPU usage', () => {
@@ -671,11 +690,14 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(/type RangeGesture =/);
     expect(MAIN).toMatch(/restoreRangeValue/);
     expect(MAIN).toMatch(/gesture\.axis === 'y'/);
-    // A touch or pen must not jump the thumb to the contact point: the input
-    // value is reset until the gesture is confirmed horizontal.
+    // A touch or pen must not jump the thumb while the gesture could still be a
+    // page scroll; a tap with no movement commits the touched position on up.
     expect(MAIN).toMatch(/document\.addEventListener\(\s*'input'/);
     expect(MAIN).toMatch(/resetRangeValue/);
     expect(MAIN).toMatch(/gesture\.pointerType === 'mouse'/);
+    expect(MAIN).toMatch(
+      /if \(gesture\.axis === 'none'\) \{[\s\S]*?gesture\.axis = 'x';[\s\S]*?setRangeFromPointer\(gesture, event\.clientX\)/,
+    );
   });
 
   it('moves the active tool into the editor tools container on small screens', () => {

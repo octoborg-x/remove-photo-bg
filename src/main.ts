@@ -291,6 +291,15 @@ const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
 const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
 const libraryMenuEl = document.getElementById('libraryMenu');
 const librarySaveToggleEl = document.getElementById('librarySaveToggle') as HTMLButtonElement | null;
+// Photo tab kebab: new image, editor mode (action tools + sidebar), rulers.
+const photoMenuWrapEl = document.getElementById('photoMenuWrap');
+const photoMenuBtn = document.getElementById('photoMenuBtn') as HTMLButtonElement | null;
+const photoMenuEl = document.getElementById('photoMenu');
+const photoMenuNewEl = document.getElementById('photoMenuNew') as HTMLButtonElement | null;
+const photoEditorModeToggleEl = document.getElementById('photoEditorModeToggle') as HTMLButtonElement | null;
+const photoEditorModeStateEl = document.getElementById('photoEditorModeState');
+const photoRulersToggleEl = document.getElementById('photoRulersToggle') as HTMLButtonElement | null;
+const photoRulersStateEl = document.getElementById('photoRulersState');
 const librarySaveStateEl = document.getElementById('librarySaveState');
 const libraryStatUsedEl = document.getElementById('libraryStatUsed');
 const libraryStatLeftEl = document.getElementById('libraryStatLeft');
@@ -446,7 +455,6 @@ const stepInputEl = document.getElementById('stepInput')!;
 const stepProcessingEl = document.getElementById('stepProcessing')!;
 const stepResultEl = document.getElementById('stepResult')!;
 const stepResultHeadEl = document.getElementById('stepResultHead')!;
-const newPhotoBtn = document.getElementById('newPhotoBtn') as HTMLButtonElement | null;
 const inputPreviewEl = document.getElementById('inputPreview')!;
 const inputPreviewImg = document.getElementById('inputPreviewImg')! as HTMLImageElement;
 const bgColorButton = document.getElementById('bgColorButton')! as HTMLButtonElement;
@@ -508,6 +516,7 @@ const sidebarExportAccEl = document.getElementById('sidebarExportAcc') as HTMLDe
 const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImageElement | null;
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
+const photoStageShellEl = document.querySelector<HTMLElement>('.photoStageShell');
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
 const photoTextPanelEl = document.getElementById('photoTextPanel') as HTMLElement | null;
 const photoActionDockEl = document.getElementById('photoActionDock') as HTMLElement | null;
@@ -679,8 +688,16 @@ let libraryRunToken = 0;
 // The preference is kept so a user who turned saving off is not re-enrolled by a
 // reload (the library itself is still session-only and cleared on reload).
 const LS_LIBRARY_SAVE = 'remove-bg:library-save';
+const LS_PHOTO_EDITOR_MODE = 'remove-bg:photo-editor-mode';
+const LS_PHOTO_RULERS = 'remove-bg:photo-rulers';
 let librarySavingEnabled =
   loadPref<boolean>(LS_LIBRARY_SAVE, (v): v is boolean => typeof v === 'boolean') ?? true;
+// Photo workspace display toggles: editor mode shows the action strip and the
+// tool sidebar together; rulers show the pixel rulers around the product.
+let photoEditorMode =
+  loadPref<boolean>(LS_PHOTO_EDITOR_MODE, (v): v is boolean => typeof v === 'boolean') ?? true;
+let photoRulersVisible =
+  loadPref<boolean>(LS_PHOTO_RULERS, (v): v is boolean => typeof v === 'boolean') ?? true;
 // Library view state: the name filter and the entries ticked for export.
 let libraryFilterQuery = '';
 const libraryChecked = new Set<number>();
@@ -788,7 +805,7 @@ function renderStudioView(): void {
   const rmBusy = isRmBgProcessing();
   // Keep every Studio tab interactive while background removal runs, and
   // disable only add-image controls until the current rm-bg run finishes.
-  if (newPhotoBtn) newPhotoBtn.disabled = rmBusy;
+  if (photoMenuNewEl) photoMenuNewEl.disabled = rmBusy;
   dropZone.setAttribute('aria-disabled', String(rmBusy));
   dropZone.dataset.disabled = String(rmBusy);
   inputPreviewEl.setAttribute('aria-disabled', String(rmBusy));
@@ -797,6 +814,10 @@ function renderStudioView(): void {
 
   // Library saving and storage details live in the Library tab's kebab menu,
   // which shares the tab row and only shows while that tab is open.
+  if (photoMenuWrapEl) {
+    photoMenuWrapEl.hidden = studioView.tab !== 'step';
+  }
+  if (studioView.tab !== 'step') closePhotoMenu();
   if (libraryMenuWrapEl) {
     libraryMenuWrapEl.hidden = studioView.tab !== 'library';
   }
@@ -807,7 +828,7 @@ function renderStudioView(): void {
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
-  stepResultHeadEl.hidden = phase !== 'result' || studioView.tab !== 'step';
+  stepResultHeadEl.hidden = phase !== 'result' || studioView.tab !== 'step' || !photoEditorMode;
   if (inputProcessBtn) {
     inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
     inputProcessBtn.disabled = rmBusy;
@@ -2788,7 +2809,8 @@ photoSidebarReloadBtn?.addEventListener('click', () => {
   scenePanel.reloadAssets();
   log('Scene images reloaded.');
 });
-setPhotoSidebarOpen(true);
+setPhotoSidebarOpen(photoEditorMode);
+applyPhotoMenuUi();
 
 /** Repaints the left and bottom rulers in product pixels. `width`/`height`
  *  override the stored result so a live resize target shows on the rulers. */
@@ -5106,6 +5128,69 @@ function applyLibrarySaveUi(): void {
   }
 }
 
+function closePhotoMenu(): void {
+  if (!photoMenuEl || !photoMenuBtn) return;
+  photoMenuEl.hidden = true;
+  photoMenuBtn.setAttribute('aria-expanded', 'false');
+}
+
+/** Reflects the Photo menu's two display toggles and the ruler layout flag. */
+function applyPhotoMenuUi(): void {
+  if (photoEditorModeToggleEl) {
+    photoEditorModeToggleEl.setAttribute('aria-checked', String(photoEditorMode));
+    photoEditorModeToggleEl.dataset.off = String(!photoEditorMode);
+  }
+  if (photoEditorModeStateEl) photoEditorModeStateEl.textContent = photoEditorMode ? 'On' : 'Off';
+  if (photoRulersToggleEl) {
+    photoRulersToggleEl.setAttribute('aria-checked', String(photoRulersVisible));
+    photoRulersToggleEl.dataset.off = String(!photoRulersVisible);
+  }
+  if (photoRulersStateEl) photoRulersStateEl.textContent = photoRulersVisible ? 'On' : 'Off';
+  if (photoStageShellEl) photoStageShellEl.dataset.rulers = photoRulersVisible ? 'on' : 'off';
+}
+
+/** Editor mode is one switch for the whole editing chrome: the action strip and
+ *  the tool sidebar appear and disappear together. */
+function setPhotoEditorMode(on: boolean): void {
+  photoEditorMode = on;
+  savePref(LS_PHOTO_EDITOR_MODE, on);
+  if (!on) closeActivePhotoTool();
+  setPhotoSidebarOpen(on);
+  applyPhotoMenuUi();
+  renderStudioView();
+  log(`Editor mode ${on ? 'enabled' : 'disabled'}.`);
+}
+
+function setPhotoRulersVisible(visible: boolean): void {
+  photoRulersVisible = visible;
+  savePref(LS_PHOTO_RULERS, visible);
+  applyPhotoMenuUi();
+  if (visible) renderPhotoRulers();
+  log(`Rulers ${visible ? 'shown' : 'hidden'}.`);
+}
+
+photoMenuBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!photoMenuEl || !photoMenuBtn) return;
+  const open = photoMenuEl.hidden;
+  photoMenuEl.hidden = !open;
+  photoMenuBtn.setAttribute('aria-expanded', String(open));
+});
+photoMenuEl?.addEventListener('click', (e) => e.stopPropagation());
+photoMenuNewEl?.addEventListener('click', () => {
+  closePhotoMenu();
+  chooseFile();
+});
+photoEditorModeToggleEl?.addEventListener('click', () => setPhotoEditorMode(!photoEditorMode));
+photoRulersToggleEl?.addEventListener('click', () => setPhotoRulersVisible(!photoRulersVisible));
+document.addEventListener('click', () => closePhotoMenu());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && photoMenuEl && !photoMenuEl.hidden) {
+    closePhotoMenu();
+    photoMenuBtn?.focus();
+  }
+});
+
 function closeLibraryMenu(): void {
   if (!libraryMenuEl || !libraryMenuBtn) return;
   libraryMenuEl.hidden = true;
@@ -6238,6 +6323,10 @@ function webGpuSelectable(): boolean {
 
 // The header chip reports the runtime that is actually executing (falling back to
 // the selected one before the worker has reported), in plain CPU/GPU terms.
+// Clicking it swaps that runtime label for the live engine-usage percentage and
+// back, so the chip doubles as a quick CPU/GPU load readout.
+let enginePillShowsPercent = false;
+
 function updateEnginePill(): void {
   if (!enginePillEl) return;
   const reported = window.smokeProvider;
@@ -6247,12 +6336,22 @@ function updateEnginePill(): void {
       : reported === 'webgpu' || reported === 'wasm'
         ? reported
         : selectedProvider;
-  const label = runtime === 'webgpu' ? 'GPU' : 'CPU';
   enginePillEl.dataset.runtime = runtime;
   enginePillEl.dataset.busy = String(studioView.running);
+  const runtimeLabel = runtime === 'webgpu' ? 'GPU' : 'CPU';
+  const label = enginePillShowsPercent ? `${Math.round(engineLoadPercent)}%` : runtimeLabel;
   if (enginePillLabelEl) enginePillLabelEl.textContent = label;
-  enginePillEl.setAttribute('aria-label', `Execution runtime: ${label}`);
-  enginePillEl.title = studioView.running ? `Running on ${label}` : `Active execution runtime: ${label}`;
+  enginePillEl.setAttribute(
+    'aria-label',
+    enginePillShowsPercent
+      ? `Execution runtime: ${runtimeLabel}, usage ${Math.round(engineLoadPercent)}%`
+      : `Execution runtime: ${runtimeLabel}`,
+  );
+  enginePillEl.title = enginePillShowsPercent
+    ? `${Math.round(engineLoadPercent)}% ${runtimeLabel} usage over the last 5s — click to show the runtime`
+    : studioView.running
+      ? `Running on ${runtimeLabel}`
+      : `Active execution runtime: ${runtimeLabel}`;
   if (enginePopoverOpen) renderEnginePopover();
 }
 
@@ -6355,6 +6454,7 @@ window.setInterval(() => {
   const busy = studioView.running || studioView.refining || modelLoadInFlight;
   engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
   updateEngineUsageUi();
+  if (enginePillShowsPercent) updateEnginePill();
 }, RUNTIME_LOAD_SAMPLE_MS);
 
 function positionEnginePopover(): void {
@@ -6389,6 +6489,8 @@ function setEnginePopoverOpen(open: boolean): void {
 
 enginePillEl?.addEventListener('click', (event) => {
   event.stopPropagation();
+  enginePillShowsPercent = !enginePillShowsPercent;
+  updateEnginePill();
   setEnginePopoverOpen(!enginePopoverOpen);
 });
 document.addEventListener('pointerdown', (event) => {
@@ -7183,11 +7285,18 @@ document.addEventListener(
 function endRangeGesture(event: PointerEvent, cancelled: boolean): void {
   const gesture = rangeGesture;
   if (!gesture || gesture.pointerId !== event.pointerId) return;
-  const nonHorizontal =
-    gesture.axis === 'y' ||
-    (gesture.axis === 'none' && (cancelled || gesture.pointerType !== 'mouse'));
-  if (nonHorizontal) restoreRangeValue(gesture.input, gesture.startValue);
-  else if (gesture.axis === 'x' && gesture.pointerType !== 'mouse') {
+  // A vertical drag is a page scroll, and a cancelled gesture is not an edit.
+  if (cancelled || gesture.axis === 'y') {
+    restoreRangeValue(gesture.input, gesture.startValue);
+  } else if (gesture.pointerType !== 'mouse') {
+    // A touch/pen tap without movement still commits the touched position:
+    // nothing moved, so the value is set on finger-up instead of being reverted.
+    if (gesture.axis === 'none') {
+      // Mark the gesture horizontal first, so the document-level input guard
+      // keeps the tap value instead of restoring the start value.
+      gesture.axis = 'x';
+      setRangeFromPointer(gesture, event.clientX);
+    }
     gesture.input.dispatchEvent(new Event('change', { bubbles: true }));
   }
   if (gesture.input.hasPointerCapture(event.pointerId)) {
@@ -7377,7 +7486,6 @@ dropZone.addEventListener('keydown', (e) => {
 // The selected-photo preview replaces the drop zone once a photo exists, so it
 // takes over the "choose another image" job: clicking it re-opens the picker.
 inputPreviewEl.addEventListener('click', chooseFile);
-newPhotoBtn?.addEventListener('click', chooseFile);
 inputPreviewEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();

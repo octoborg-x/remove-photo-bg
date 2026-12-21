@@ -3127,25 +3127,36 @@ try {
     await openStudio(page);
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
 
-    const automationIcon = await page.evaluate(() => ({
-      tab: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
-      library: document.querySelector('#librarySendAutomation use')?.getAttribute('href') ?? '',
-      tabSize: document.querySelector('#tabAutomation .editorTabIcon')
-        ? getComputedStyle(document.querySelector('#tabAutomation .editorTabIcon')).width
-        : '',
-      librarySize: document.querySelector('#librarySendAutomation svg')
-        ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
-        : '',
-      innerGear: (document.getElementById('icon-automation')?.innerHTML ?? '').includes('a2.5'),
-    }));
+    const automationIcon = await page.evaluate(() => {
+      const automation = document.getElementById('icon-automation')?.innerHTML ?? '';
+      const photo = document.getElementById('tabStep')?.innerHTML ?? '';
+      const library = document.getElementById('tabLibrary')?.innerHTML ?? '';
+      return {
+        tab: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
+        libraryUse: document.querySelector('#librarySendAutomation use')?.getAttribute('href') ?? '',
+        tabSize: document.querySelector('#tabAutomation .editorTabIcon')
+          ? getComputedStyle(document.querySelector('#tabAutomation .editorTabIcon')).width
+          : '',
+        librarySize: document.querySelector('#librarySendAutomation svg')
+          ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
+          : '',
+        halfReload: automation.includes('M12.6 5.2a6.8'),
+        noAiLetters: !automation.includes('M13.4 17.5'),
+        photoMagicPen: photo.includes('m13.2 10.8'),
+        libraryFolder: library.includes('M3 7.5A2.5'),
+      };
+    });
     record(
-      'the Automation tab and the Library send action share one half-gear/half-AI icon',
+      'tab icons: Photo has a magic pen, Library a folder, Automation a half gear / half reload',
       automationIcon.tab === '#icon-automation' &&
-        automationIcon.library === '#icon-automation' &&
+        automationIcon.libraryUse === '#icon-automation' &&
         Math.abs(Number.parseFloat(automationIcon.tabSize) - 17.2) < 0.05 &&
         Math.abs(Number.parseFloat(automationIcon.librarySize) - 16.4) < 0.05 &&
-        automationIcon.innerGear === false,
-      `tab ${automationIcon.tab} library ${automationIcon.library} size ${automationIcon.tabSize}/${automationIcon.librarySize} innerGear ${automationIcon.innerGear}`,
+        automationIcon.halfReload &&
+        automationIcon.noAiLetters &&
+        automationIcon.photoMagicPen &&
+        automationIcon.libraryFolder,
+      JSON.stringify(automationIcon),
     );
 
     const activeUnderline = await page.evaluate(() => {
@@ -3273,6 +3284,103 @@ try {
     );
 
     await page.close();
+  }
+
+  // ——— Scenario 1e: a resized product keeps the compare split after reload ———
+  {
+    // Isolated storage: no restored project from the earlier scenarios, so the
+    // upload starts on the input stage and the only stored project is this one.
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(
+      () => {
+        const btn = document.getElementById('resizeButton');
+        return !!btn && !btn.hidden && !btn.disabled;
+      },
+      { timeout: 600000 },
+    );
+
+    // With the aspect lock off, a height-only edit keeps the source width and
+    // produces a product with a different aspect ratio from the original.
+    await page.click('#resizeButton');
+    await page.waitForFunction(
+      () => document.getElementById('imageEditOverlay')?.hidden === false,
+      { timeout: 10000 },
+    );
+    await page.evaluate(() => {
+      const lock = document.getElementById('imageEditLockAspect');
+      if (lock?.checked) lock.click();
+      const height = document.getElementById('imageEditHeight');
+      height.value = '200';
+      height.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#imageEditApply');
+    await page.waitForFunction(
+      () =>
+        (document.getElementById('downloadImage')?.getAttribute('download') ?? '').includes(
+          'x200.',
+        ),
+      { timeout: 30000 },
+    );
+    await sleep(2000);
+
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(
+      () => document.getElementById('resultCompareToggle')?.hidden === false,
+      { timeout: 30000 },
+    );
+    await page.click('#resultCompareToggle');
+    await page.waitForFunction(
+      () => {
+        const before = document.querySelector('.resultCompare .compareBefore');
+        return !!before && before.complete && before.naturalWidth > 0;
+      },
+      { timeout: 10000 },
+    );
+    const compare = await page.evaluate(() => {
+      const figure = document.querySelector('.resultCompare');
+      const stage = figure?.querySelector('.compareStage');
+      const before = figure?.querySelector('.compareBefore');
+      const after = figure?.querySelector('.compareAfter');
+      const stageWidth = stage?.clientWidth ?? 0;
+      const stageHeight = stage?.clientHeight ?? 0;
+      const beforeRect = before?.getBoundingClientRect();
+      return {
+        on: figure?.dataset.compareOn ?? '',
+        objectFit: before ? getComputedStyle(before).objectFit : '',
+        before: `${before?.naturalWidth ?? 0}x${before?.naturalHeight ?? 0}`,
+        after: `${after?.naturalWidth ?? 0}x${after?.naturalHeight ?? 0}`,
+        covers:
+          stageWidth > 0 &&
+          stageHeight > 0 &&
+          !!beforeRect &&
+          Math.abs(beforeRect.width - stageWidth) <= 1 &&
+          Math.abs(beforeRect.height - stageHeight) <= 1,
+      };
+    });
+    record(
+      'a resized product still shows the original across the compare split after a reload',
+      compare.on === 'true' &&
+        compare.objectFit === 'cover' &&
+        compare.covers &&
+        compare.before !== compare.after,
+      JSON.stringify(compare),
+    );
+    await context.close();
   }
 
   // ——— Scenario 1d: ten library photos survive a reload ———
@@ -3542,39 +3650,109 @@ try {
       afterSelect.consoleBusySeen,
     );
 
-    // The Result step offers "Choose another photo" as the picker target.
+    // The Result step no longer carries an image-input tool: "New image" lives
+    // in the Photo tab's three-dot menu, beside Editor mode and Rulers.
     await page.waitForFunction(() => document.getElementById('stepResult') && !document.getElementById('stepResult').hidden, {
       timeout: 600000,
     });
     // Wait for refinement to finish (so isRmBgProcessing() returns false and
-    // the newPhotoBtn is not disabled by rmBusy)
+    // the menu's New image item is not disabled by rmBusy)
     await page.waitForFunction(() => document.getElementById('refineNotice')?.hidden !== false, {
       timeout: 300000,
     }).catch(() => {});
-    // Verify the button exists, is visible, and has correct accessibility attributes
-    const newPhotoBtnState = await page.evaluate(() => {
-      const btn = document.getElementById('newPhotoBtn');
-      if (!btn) return { exists: false };
+    const photoMenuState = await page.evaluate(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wrap = document.getElementById('photoMenuWrap');
+      const btn = document.getElementById('photoMenuBtn');
+      const menu = document.getElementById('photoMenu');
+      if (!wrap || !btn || !menu) return { missing: true };
+      const closed = menu.hidden;
+      btn.click();
+      await wait(120);
+      const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((el) => ({
+        id: el.id,
+        label: el.querySelector('.libraryMenuLabel')?.textContent?.trim() ?? '',
+        icon: !!el.querySelector('svg'),
+        checked: el.getAttribute('aria-checked'),
+      }));
+      const open = !menu.hidden;
+      const newImage = document.getElementById('photoMenuNew');
+      const editorMode = document.getElementById('photoEditorModeToggle');
+      const rulers = document.getElementById('photoRulersToggle');
+      editorMode?.click();
+      await wait(120);
+      const editorOff = {
+        checked: editorMode?.getAttribute('aria-checked'),
+        headHidden: document.getElementById('stepResultHead')?.hidden === true,
+        sidebarCollapsed: document.getElementById('photoSidebar')?.dataset.collapsed === 'true',
+      };
+      editorMode?.click();
+      await wait(120);
+      const editorOn = {
+        checked: editorMode?.getAttribute('aria-checked'),
+        headHidden: document.getElementById('stepResultHead')?.hidden === true,
+        sidebarCollapsed: document.getElementById('photoSidebar')?.dataset.collapsed === 'true',
+      };
+      rulers?.click();
+      await wait(120);
+      const rulersOff = {
+        checked: rulers?.getAttribute('aria-checked'),
+        shell: document.querySelector('.photoStageShell')?.dataset.rulers ?? '',
+      };
+      rulers?.click();
+      await wait(120);
+      const rulersOn = {
+        checked: rulers?.getAttribute('aria-checked'),
+        shell: document.querySelector('.photoStageShell')?.dataset.rulers ?? '',
+      };
+      btn.click();
+      await wait(120);
       return {
-        exists: true,
-        hidden: btn.hidden,
-        disabled: btn.disabled,
-        ariaLabel: btn.getAttribute('aria-label'),
-        title: btn.getAttribute('title'),
-        display: getComputedStyle(btn).display,
-        visibility: getComputedStyle(btn).visibility,
+        missing: false,
+        wrapHidden: wrap.hidden,
+        closed,
+        open,
+        items,
+        newImageDisabled: newImage?.disabled === true,
+        newImageHasIcon: !!newImage?.querySelector('svg'),
+        editorOff,
+        editorOn,
+        rulersOff,
+        rulersOn,
+        noImageTool: !document.getElementById('newPhotoBtn'),
       };
     });
-    // Also verify the persistent file input exists
-    const fileInputExists = await page.evaluate(() => !!document.getElementById('photoFileInput'));
-    record('the Result step offers "Choose another photo"', 
-      newPhotoBtnState.exists &&
-      !newPhotoBtnState.hidden &&
-      !newPhotoBtnState.disabled &&
-      newPhotoBtnState.ariaLabel === 'Choose another photo' &&
-      newPhotoBtnState.title === 'Choose another photo' &&
-      fileInputExists,
-      `exists ${newPhotoBtnState.exists} hidden ${newPhotoBtnState.hidden} disabled ${newPhotoBtnState.disabled} aria ${newPhotoBtnState.ariaLabel} fileInput ${fileInputExists}`,
+    record(
+      'the Photo tab kebab holds New image, Editor mode, and Rulers',
+      photoMenuState.missing !== true &&
+        photoMenuState.wrapHidden === false &&
+        photoMenuState.closed &&
+        photoMenuState.open &&
+        photoMenuState.items.map((i) => i.id).join(',') ===
+          'photoMenuNew,photoEditorModeToggle,photoRulersToggle' &&
+        photoMenuState.items.every((i) => i.label.length > 0 && i.icon) &&
+        photoMenuState.newImageHasIcon &&
+        !photoMenuState.newImageDisabled &&
+        photoMenuState.noImageTool,
+      JSON.stringify(photoMenuState.items),
+    );
+    record(
+      'Editor mode hides the action strip and sidebar together and restores them',
+      photoMenuState.editorOff.checked === 'false' &&
+        photoMenuState.editorOff.headHidden &&
+        photoMenuState.editorOff.sidebarCollapsed &&
+        photoMenuState.editorOn.checked === 'true' &&
+        !photoMenuState.editorOn.headHidden &&
+        !photoMenuState.editorOn.sidebarCollapsed,
+      JSON.stringify({ off: photoMenuState.editorOff, on: photoMenuState.editorOn }),
+    );
+    record(
+      'the Photo menu toggles the rulers off and on',
+      photoMenuState.rulersOff.checked === 'false' &&
+        photoMenuState.rulersOff.shell === 'off' &&
+        photoMenuState.rulersOn.checked === 'true' &&
+        photoMenuState.rulersOn.shell === 'on',
+      JSON.stringify({ off: photoMenuState.rulersOff, on: photoMenuState.rulersOn }),
     );
     await page.close();
   }
@@ -4340,14 +4518,22 @@ try {
       pillEl.click();
       await wait(220);
       const pop = document.getElementById('enginePopover');
+      const labelAfterClick = document.getElementById('enginePillLabel')?.textContent?.trim();
+      const popOpen = pop?.hidden === false;
+      const popText = pop?.innerText ?? '';
+      pillEl.click();
+      await wait(220);
+      const labelAfterSecondClick = document.getElementById('enginePillLabel')?.textContent?.trim();
       return {
         label,
+        labelAfterClick,
+        labelAfterSecondClick,
         runtime: pillEl.dataset.runtime,
         cursor: style.cursor,
         opacity,
         expanded: pillEl.getAttribute('aria-expanded'),
-        popOpen: pop?.hidden === false,
-        popText: pop?.innerText ?? '',
+        popOpen,
+        popText,
         collapsedW,
         afterClickW: sb.getBoundingClientRect().width,
       };
@@ -4362,11 +4548,13 @@ try {
       'the header runtime chip is a faded CPU/GPU status chip that opens a usage popover',
       pill.missing !== true &&
         /^(GPU|CPU)$/.test(pill.label || '') &&
+        /^\d+%$/.test(pill.labelAfterClick || '') &&
+        /^(GPU|CPU)$/.test(pill.labelAfterSecondClick || '') &&
         (pill.runtime === 'webgpu' || pill.runtime === 'wasm') &&
         pill.cursor === 'pointer' &&
         pill.opacity > 0 &&
         pill.opacity <= 0.9 &&
-        pill.expanded === 'true' &&
+        pill.expanded === 'false' &&
         pill.popOpen &&
         /runtime status/i.test(pill.popText) &&
         /status/i.test(pill.popText) &&
@@ -4376,7 +4564,7 @@ try {
       `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.popOpen} closed ${pillClosed} width ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
     );
 
-    // Expand + collapse via the in-sidebar chevron.
+    // Expand + collapse via the in-sidebar close button.
     const collapse = await page.evaluate(async () => {
       const sb = document.getElementById('settingsSidebar');
       const chevron = document.getElementById('sidebarCollapse');
@@ -4390,7 +4578,7 @@ try {
       return { collapsedW, expandedW, pressedExpanded, collapsedAgainW: sb.getBoundingClientRect().width };
     });
     record(
-      'the settings sidebar expands and re-collapses from its chevron',
+      'the settings sidebar expands and re-collapses from its close button',
       collapse.expandedW > collapse.collapsedW && collapse.pressedExpanded === 'true' && collapse.collapsedAgainW < collapse.expandedW,
       `collapsed ${Math.round(collapse.collapsedW)} → expanded ${Math.round(collapse.expandedW)} → collapsed ${Math.round(collapse.collapsedAgainW)}`,
     );
@@ -4592,6 +4780,9 @@ try {
         panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
         headWidth: Math.round(headRect.width),
         bodyWidth: bodyRect ? Math.round(bodyRect.width) : -1,
+        // The strip must sit flush on the result panel: no flex gap or padding
+        // may show as a hairline between the tools and the image stage.
+        stageGap: panel ? Math.round(panel.getBoundingClientRect().top - headRect.bottom) : -1,
       };
       // Pin to the end until the right edge reports no more tools, then let the
       // shadow transition finish.
@@ -4614,6 +4805,7 @@ try {
         toolbar.layout.flush &&
         toolbar.layout.flat &&
         toolbar.layout.solid &&
+        Math.abs(toolbar.layout.stageGap) <= 1 &&
         toolbar.layout.bodyOverflow <= 1 &&
         toolbar.layout.panelOverflow <= 1,
       JSON.stringify(toolbar.layout),

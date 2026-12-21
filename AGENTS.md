@@ -12,8 +12,9 @@ disabled on Library and Automation. Library and Automation remain interactive
 feature surfaces; do not add `data-empty-tab` or otherwise hide them. The Photo
 tab is the default workspace and owns the result sidebar described below. The
 Automation tab and the Library's "send selected" action share one half-gear /
-half-AI icon (`#icon-automation`), so the destination is recognisable in both
-places.
+half-reload icon (`#icon-automation`), so the destination is recognisable in both
+places. The tab strip icons are Photo (a picture with a magic pen), Library (a
+folder) and Automation (that half-gear/half-reload mark).
 
 ## Browser harnesses & the GPU path
 
@@ -176,6 +177,11 @@ worker request carries `effects` as plain data. `#sceneEffectsBtn` opens
 changing stored values. Do not add a model, API, dependency, or claim
 physically accurate relighting / depth-aware blur.
 
+Social exports always use what the canvas shows: the active Scene/Shadow/Effects
+composite when it is on, otherwise the cut-out. There is no Photo/Scene source
+switch, and custom dimensions and platform presets are both active at once (no
+"Enable custom" gate).
+
 There is **no premium tier**: `PREMIUM_PACKS`, `PREMIUM_SCENES`, the locked
 cards and the premium badge are gone. The eight concept scenes that used to be
 locked (Ramadan, Eid, national celebration, seasonal botanical, Moroccan riad,
@@ -306,10 +312,21 @@ style. Product/background visibility is applied through `data-bg-visible` /
 disabled rows despite the row's flex display.
 
 `photo-rulers.ts` is pure and unit-tested (`rulerTicks`, `rulerLabel`); it chooses
-a nice pixel step so labels never collide. `renderPhotoRulers` in `main.ts` paints
-`#photoRulerLeft` / `#photoRulerBottom` in real product pixels, offsets the ticks
-to the centred stage's edges, and is re-run on stage resize, result render and the
-editor's live `onPreview` callback — so the rulers follow a resize as it happens.
+a nice pixel step so labels never collide, keeps only whole steps and drops a
+trailing step whose label would be clipped by the ruler's end. `renderPhotoRulers`
+in `main.ts` paints `#photoRulerLeft` / `#photoRulerBottom` in real product pixels,
+offsets the ticks to the centred stage's edges, and is re-run on stage resize,
+result render and the editor's live `onPreview` callback — so the rulers follow a
+resize as it happens.
+
+The Photo tab's three-dot menu (`#photoMenuWrap` in the tab strip, live only on
+Photo) holds **New image** (`#photoMenuNew`, the old result-bar image input),
+**Editor mode** (`#photoEditorModeToggle`) and **Rulers**
+(`#photoRulersToggle`). Editor mode is one switch for the editing chrome: off
+hides the result action strip and closes the tool sidebar together, on restores
+both. Rulers writes `data-rulers="on|off"` on `#photoStageShell`, which drops the
+two ruler tracks so the stage takes the freed space. Both toggles persist under
+`remove-bg:photo-editor-mode` and `remove-bg:photo-rulers`.
 
 `#photoUndoBtn` / `#photoRedoBtn` in the result actions are one Photo-tab history
 stack (`PHOTO_HISTORY_LIMIT = 10`). Every pixel-changing edit (inference, crop,
@@ -372,7 +389,8 @@ Every horizontal `input[type='range']` is `touch-action: pan-y`, and `main.ts`
 runs a document-level pointer guard (`RangeGesture` / `restoreRangeValue`) that
 restores the start value when a gesture is vertical. A page scroll or a vertical
 drag over a slider therefore cannot move its thumb; a horizontal drag still
-changes the value.
+changes the value. A touch or pen tap that does not move commits the touched
+position on pointer-up, so the thumb lands where the finger touched.
 
 ## Console & engine controls
 
@@ -380,7 +398,10 @@ The terminal (`#consoleToggle`) and the engine-controls sidebar
 (`#sidebarToggle`) belong to the inference editors: `tabHasEngineControls` is
 true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
 disabled on Scene, Library and Social; on Photo and Bulk they toggle
-independently, and the console keeps streaming a bulk batch's log lines.
+independently, and the console keeps streaming a bulk batch's log lines. The
+header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
+that label for the live engine-usage percentage (and back on the next click)
+while also opening the usage popover.
 
 ## Photo result stage
 
@@ -390,6 +411,13 @@ Photo workspace directly and the `.studioTabBody` 0.5rem inset is the only gap,
 so the Photo tab reads like the other tabs instead of nesting a second card.
 The workspace's right sidebar (bottom on phones) is `#photoSidebar`; it is
 independent of the engine-controls sidebar on the left.
+
+The compare split's "before" layer is the original source. It must stay
+`object-fit: cover`: a crop or resize can give the product a different aspect
+ratio, and `contain` would letterbox the original so the edited product shows
+through on the left of the divider. The generic `#outputBox img` rule therefore
+excludes `.compareImg`; its `contain` out-specifies the `.compareBefore` rule
+otherwise.
 
 ## Retouch toolbar placement
 

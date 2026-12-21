@@ -116,7 +116,7 @@ describe('Library edit-to-Photo action and non-blocking rm-bg processing guards'
   it('keeps Library add-image controls active while rm-bg runs and leaves all Studio tabs unlocked', () => {
     expect(MAIN).toMatch(/function isRmBgProcessing\(\)/);
     expect(MAIN).toContain("dropZone.setAttribute('aria-disabled', String(rmBusy))");
-    expect(MAIN).toContain('if (newPhotoBtn) newPhotoBtn.disabled = rmBusy');
+    expect(MAIN).toContain('if (photoMenuNewEl) photoMenuNewEl.disabled = rmBusy');
     expect(MAIN).toMatch(
       /function updateLibraryAddControls\(\): void \{[\s\S]*?btn\.disabled = false/,
     );

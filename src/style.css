@@ -2387,7 +2387,9 @@
     align-items: center;
     justify-content: flex-end;
     min-width: 0;
-    margin: -0.5rem -0.5rem 0;
+    /* Cancel the tab-body inset on three sides and its flex gap below, so the
+       strip sits flush against the image stage with no hairline of air. */
+    margin: -0.5rem -0.5rem -0.75rem;
     padding: 0.3rem 0.5rem;
     background: var(--studio-rail, var(--color-slate-50));
     border-bottom: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
@@ -2720,7 +2722,6 @@
     display: none;
   }
   .inputProcessBtn:disabled,
-  .newPhotoBtn:disabled,
   .resultIconBtn:disabled {
     opacity: 0.42;
     cursor: not-allowed;
@@ -2761,7 +2762,9 @@
     overflow: hidden;
     padding: 0.75rem !important;
   }
-  #outputBox img {
+  /* Compare layers size themselves; `contain` here would override the source
+     layer's cover and letterbox the original beside the edited product. */
+  #outputBox img:not(.compareImg) {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
@@ -2891,6 +2894,10 @@
   }
   .resultCompare .compareBefore {
     clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
+    /* The stored "before" is the source photo; a crop or resize can leave it
+       with a different aspect ratio than the edited product. Covering the stage
+       keeps the split hiding the edited product completely on the left. */
+    object-fit: cover;
   }
   .resultCompare .compareRange {
     /* The vertical divider is the only visible control in the result editor.
@@ -6173,6 +6180,16 @@ button {
   grid-template-areas: "left stage" ". bottom";
   gap: 0.15rem;
 }
+/* Rulers off: drop both ruler tracks so the stage takes the freed space. */
+.photoStageShell[data-rulers='off'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "stage";
+  gap: 0;
+}
+.photoStageShell[data-rulers='off'] .photoRuler {
+  display: none;
+}
 .photoStageWrap {
   grid-area: stage;
   min-width: 0;
@@ -7092,6 +7109,9 @@ body.photo-sidebar-resizing * {
     right: 0.3rem;
     width: 1.2rem;
     height: 1.2rem;
+    /* The × sits 1px right and 1px up inside the circle: 2px of padding on the
+       left and bottom moves the centred glyph by half of that on each axis. */
+    padding: 0 0 2px 2px;
     border-radius: 9999px;
     border: 0;
     background: rgb(15 23 42 / 0.6);
@@ -7342,10 +7362,19 @@ body.photo-sidebar-resizing * {
     font-weight: 600;
     color: var(--color-slate-800);
   }
+  .libraryMenuIcon {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    color: var(--color-slate-500);
+  }
   .libraryMenuState {
     font-size: 0.65rem;
     font-weight: 700;
     color: var(--color-slate-500);
+  }
+  .libraryMenuItem[data-off='true'] .libraryMenuState {
+    color: var(--color-slate-400);
   }
   .libraryStats {
     display: flex;
@@ -7585,34 +7614,6 @@ body.photo-sidebar-resizing * {
     gap: 0.6rem;
     flex-wrap: wrap;
   }
-  .socialSourceSwitch {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.15rem;
-    gap: 0.15rem;
-    border: 1px solid var(--color-slate-200);
-    border-radius: 0.55rem;
-    background: var(--color-slate-100);
-  }
-  .socialSourceOption {
-    padding: 0.3rem 0.7rem;
-    border: 0;
-    border-radius: 0.4rem;
-    background: transparent;
-    font-size: 0.7rem;
-    font-weight: 650;
-    color: var(--color-slate-500);
-    cursor: pointer;
-  }
-  .socialSourceOption[aria-pressed='true'] {
-    background: var(--color-white);
-    color: var(--color-blue-700);
-    box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
-  }
-  .socialSourceOption:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
   .socialStatus {
     margin: 0;
     min-height: 1em;
@@ -7844,19 +7845,6 @@ body.photo-sidebar-resizing * {
     cursor: pointer;
   }
   .exportCustomLockLabel input[type='checkbox'] {
-    accent-color: var(--color-blue-600);
-  }
-  .exportCustomEnableLabel {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    font-size: 0.64rem;
-    font-weight: 600;
-    color: var(--color-slate-600);
-    cursor: pointer;
-    margin-left: 0.5rem;
-  }
-  .exportCustomEnableLabel input[type='checkbox'] {
     accent-color: var(--color-blue-600);
   }
   .exportCustomDimsRow {

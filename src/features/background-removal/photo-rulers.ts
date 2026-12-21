@@ -13,10 +13,17 @@ export interface RulerTick {
 /** Steps that read naturally on a pixel ruler. */
 const NICE_STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000];
 
+/** Screen room the final label needs before the ruler's end. */
+const EDGE_LABEL_ROOM = 26;
+
 /**
  * Major ticks for a ruler of `length` screen pixels representing `source`
  * product pixels. The step is the smallest nice value whose on-screen gap is at
  * least `minGap` px, so labels never overlap on a narrow stage.
+ *
+ * Only whole steps are kept: a synthetic tick at the exact product size would
+ * put its label over the ruler's edge. A trailing step that lands too close to
+ * the end is dropped for the same reason, so the last label always has room.
  */
 export function rulerTicks(length: number, source: number, minGap = 48): RulerTick[] {
   if (!(length > 0) || !(source > 0)) return [];
@@ -27,8 +34,9 @@ export function rulerTicks(length: number, source: number, minGap = 48): RulerTi
   for (let value = 0; value <= source; value += step) {
     ticks.push({ position: value * screenPerPixel, value });
   }
-  const last = ticks[ticks.length - 1];
-  if (last && last.value < source) ticks.push({ position: length, value: source });
+  while (ticks.length > 1 && length - ticks[ticks.length - 1].position < EDGE_LABEL_ROOM) {
+    ticks.pop();
+  }
   return ticks;
 }
 

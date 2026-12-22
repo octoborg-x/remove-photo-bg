@@ -213,12 +213,13 @@ composited as-is so its crop/retouch/text edits survive; a raw image runs the
 free model through the normal single-image path (`runSmoke`), and
 `automationBatchActive` keeps the user on the Automation tab during the run. Free
 batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
-while a run is in flight and the queue is locked. The engine sidebar lists the
-planned VIP model packs (`src/domain/models/vip-models.ts`) in a disabled
-`#vipModelSelect` with their estimated download and peak RAM, and the disabled
-`#computeModeToggle` previews the browser-only / server-side choice; every planned
-pack is a browser-only WASM build. Keep those controls disabled until a pack is
-actually packaged. The architecture audit and next milestones are in
+while a run is in flight and the queue is locked. The engine sidebar's
+`#vipModelSelect` is one Model picker: the served free model is selected and
+selectable, and the planned VIP packs (`src/domain/models/vip-models.ts`) are
+listed below it, visible but disabled with a `♛` crown and their estimated
+download and peak RAM. The disabled `#computeModeToggle` previews the
+browser-only / server-side choice; every planned pack is a browser-only WASM
+build. Keep the VIP options disabled until a pack is actually packaged. The architecture audit and next milestones are in
 `docs/automation-architecture.md`.
 
 ## Crop & resize (Photo result)
@@ -341,7 +342,8 @@ data URLs rather than full-resolution canvases to keep a long history affordable
 The result action strip pins its history controls and its background/download/
 sidebar controls at the two ends; only the brush-to-compare tool box
 (`.resultActionsScroll`) scrolls on narrow screens. Its inset shadow appears on
-the side that still hides a tool, with a stronger shadow in dark mode.
+the side that still hides a tool: dark slate in light mode, a white glow in dark
+mode.
 
 The Text and Scene layer rows carry an edit button (`#photoLayerTextEdit`,
 `#photoLayerSceneEdit`) beside the eye. Text reopens the text tool with its
@@ -408,7 +410,10 @@ disabled on Scene, Library and Social; on Photo and Bulk they toggle
 independently, and the console keeps streaming a bulk batch's log lines. The
 header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
 that label for the live engine-usage percentage (and back on the next click).
-The pill opens no panel.
+The pill opens no panel. The processing bar starts a cached model in the prepare
+band (`initialProcPhase` / `modelCachedOnDevice`), and the worker's
+`cache-check` stage keeps the current phase, so a model already on the device
+never flashes "Download 0%" before its session is built.
 
 ## Photo result stage
 

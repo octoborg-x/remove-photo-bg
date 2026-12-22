@@ -171,10 +171,12 @@
     <svg class="iconSprite" width="0" height="0" aria-hidden="true" focusable="false">
       <symbol id="icon-automation" viewBox="0 0 24 24">
         <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3.5a8.5 8.5 0 0 0 0 17" />
-          <path d="M12 3.5V1.6M12 20.5v1.9M7.8 7.8 5.6 5.6M7.8 16.2l-2.2 2.2M3.5 12H1.6" />
-          <path d="M15 19a5.5 7 0 0 0 0-14" />
-          <path d="m15 5 3-1.7M15 5l3 1.7" />
+          <g stroke-width="2.3">
+            <path d="M12 3.5a8.5 8.5 0 0 0 0 17" />
+            <path d="M12 3.5V1.2M12 20.5v2.2M3.5 12h2.6" />
+          </g>
+          <path d="M17 19a3.5 6 0 0 0 0-12" />
+          <path d="m17 7 2.2-1.2M17 7l2.2 1.2" />
         </g>
       </symbol>
     </svg>
@@ -1724,18 +1726,18 @@
                         </div>
                       </div>
 
-                      <!-- VIP model packs (planned, browser-only) -->
+                      <!-- Free model + planned VIP packs in one picker -->
                       <div class="sidebarField" id="vipModelsField">
                         <div class="sidebarFieldHead">
-                          <label for="vipModelSelect" class="font-semibold text-slate-700">VIP models</label>
-                          <span class="vipTag">VIP</span>
-                          <button type="button" class="infoBubble" aria-label="About VIP models" aria-expanded="false" aria-controls="vipModelsInfo" data-info-target="vipModelsInfo">?</button>
+                          <label for="vipModelSelect" class="font-semibold text-slate-700">Model</label>
+                          <button type="button" class="infoBubble" aria-label="About the model picker" aria-expanded="false" aria-controls="vipModelsInfo" data-info-target="vipModelsInfo">?</button>
                         </div>
-                        <select id="vipModelSelect" class="sidebarSelect" disabled aria-describedby="vipModelsPlan"></select>
+                        <select id="vipModelSelect" class="sidebarSelect" aria-describedby="vipModelsPlan"></select>
                         <p id="vipModelsPlan" class="vipModelsPlan"></p>
                         <div id="vipModelsInfo" class="infoPanel" hidden>
-                          <p><strong>Planned packs.</strong> Higher-resolution models ship with the VIP pack: 2048² matting for fine hair and glass, a portrait model and a fast general fallback.</p>
-                          <p><strong>Browser-only.</strong> Every VIP model is a WebAssembly build that runs on this device, so a batch keeps the same privacy guarantee as the free model — nothing is uploaded.</p>
+                          <p><strong>Free model active.</strong> The free on-device model is selected and ready for every photo and batch.</p>
+                          <p><strong>VIP packs.</strong> Higher-resolution models ship with the VIP pack: 2048² matting for fine hair and glass, a portrait model and a fast general fallback. They are visible here with a crown but cannot be selected until they are packaged.</p>
+                          <p><strong>Browser-only.</strong> Every model is a WebAssembly build that runs on this device, so a batch keeps the same privacy guarantee as the free model — nothing is uploaded.</p>
                           <p><strong>Why the figures.</strong> The download and peak-memory numbers are planning estimates for the converted weights and one 1024px-class image; they are measured again when each model is packaged.</p>
                         </div>
                       </div>

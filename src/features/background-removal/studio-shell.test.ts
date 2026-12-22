@@ -63,6 +63,29 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(photoMenu.match(/class="saveSwitchTrack"/g)?.length).toBe(2);
   });
 
+  it('lists the free model and planned VIP packs in one picker', () => {
+    const field = HTML.slice(
+      HTML.indexOf('id="vipModelsField"'),
+      HTML.indexOf('id="computeModeField"'),
+    );
+    expect(field).toMatch(/<label for="vipModelSelect"[^>]*>Model<\/label>/);
+    expect(field).toMatch(/id="vipModelSelect"[^>]*aria-describedby="vipModelsPlan"/);
+    expect(field).not.toMatch(/id="vipModelSelect"[^>]*disabled/);
+    expect(MAIN).toMatch(/function renderModelPicker\(\): void/);
+    expect(MAIN).toMatch(/Free · \$\{selectedModel\.label\} · \$\{formatVipBytes\(selectedModel\.size\)\}/);
+    expect(MAIN).toMatch(/♛ \$\{model\.label\}/);
+    expect(MAIN).toMatch(/option\.disabled = true/);
+    expect(MAIN).toMatch(/select\.value = selectedModel\.id/);
+  });
+
+  it('starts a cached model in the prepare band instead of a fake download', () => {
+    expect(MAIN).toMatch(/let modelCachedOnDevice = false/);
+    expect(MAIN).toMatch(/msg\.stage === 'cache-check'[\s\S]*?refreshProcPercent\(\);/);
+    expect(MAIN).toMatch(/initialProcPhase\(\{\s*modelReady,\s*modelError: Boolean\(modelError\),\s*modelCached: modelCachedOnDevice,/);
+    expect(MAIN).toMatch(/modelCachedOnDevice = await isUrlCached/);
+    expect(MAIN).toMatch(/if \(msg\.stage === 'downloading'\) \{\s*modelCachedOnDevice = false;/);
+  });
+
   it('shows the engine controls sidebar only on the Photo tab', () => {
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
     expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
@@ -647,6 +670,10 @@ describe('result toolbar, compare, and quality report', () => {
     );
     expect(CSS).toMatch(
       /\.resultActionsScroll\[data-overflow-right='true'\]\s*\{[^}]*box-shadow:\s*inset/s,
+    );
+    // The dark-mode edge is a white glow, not a black one.
+    expect(CSS).toMatch(
+      /\.resultActionsScroll\[data-overflow-left='true'\]\s*\{[\s\S]*?light-dark\([\s\S]*?rgb\(255 255 255 \/ 0\.3\)/s,
     );
     expect(MAIN).toMatch(/resultActionsEl\.dataset\.overflowLeft = String\(hasLeft\)/);
     expect(MAIN).toMatch(/resultActionsEl\.dataset\.overflowRight = String\(hasRight\)/);

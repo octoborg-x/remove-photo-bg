@@ -2443,18 +2443,18 @@
   .resultActionsScroll::-webkit-scrollbar {
     display: none;
   }
-  /* Inset shadow only on the side that still hides a tool, stronger in dark
-     mode where the strip's surface is nearly black. */
+  /* Inset shadow only on the side that still hides a tool. Dark mode uses a
+     white glow so the edge reads against the near-black strip. */
   .resultActionsScroll[data-overflow-left='true'] {
-    box-shadow: inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75));
+    box-shadow: inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3));
   }
   .resultActionsScroll[data-overflow-right='true'] {
-    box-shadow: inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75));
+    box-shadow: inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3));
   }
   .resultActionsScroll[data-overflow-left='true'][data-overflow-right='true'] {
     box-shadow:
-      inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75)),
-      inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(0 0 0 / 0.75));
+      inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3)),
+      inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3));
   }
   /* Flat tools on the solid strip: no raised button boxes. */
   .resultActions .resultIconBtn {
@@ -8061,8 +8061,7 @@ body.photo-sidebar-resizing * {
 
   /* VIP marker after the Automation tab title: the tab itself is free, the
      premium model packs are what the badge advertises. */
-  .tabVipBadge,
-  .vipTag {
+  .tabVipBadge {
     display: inline-flex;
     align-items: center;
     padding: 0.05rem 0.32rem;
@@ -8085,9 +8084,6 @@ body.photo-sidebar-resizing * {
     width: 0.72rem;
     height: 0.72rem;
     fill: currentColor;
-  }
-  .vipTag {
-    padding: 0.02rem 0.28rem;
   }
   .vipModelsPlan {
     margin: 0.35rem 0 0;

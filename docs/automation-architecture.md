@@ -106,5 +106,6 @@ session-only after a reload.
 4. ~~Preview/summary step and ZIP download.~~ Shipped; outputs follow the
    preselected Social formats (or the Scene size / Photo size when none).
 5. Package the VIP model packs (`src/domain/models/vip-models.ts`), then enable
-   `#vipModelSelect`; keep `#computeModeToggle` disabled until a server-side path
-   and its consent exist.
+   their options in `#vipModelSelect` (the free model is already selected and
+   enabled); keep `#computeModeToggle` disabled until a server-side path and its
+   consent exist.

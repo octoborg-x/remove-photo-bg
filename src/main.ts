@@ -114,6 +114,7 @@ import {
 import { describeProgress, phaseForStage } from './features/background-removal/load-progress';
 import {
   estimateInferenceMs,
+  initialProcPhase,
   overallPercent,
   phaseExpectedMs,
   phaseTerm,
@@ -713,6 +714,12 @@ let selectedProvider: 'webgpu' | 'wasm' = 'wasm';
 // double-posts the load. Declared before renderStudioView() so the console icon
 // can read it at first paint.
 let modelLoadInFlight = false;
+
+// Whether the selected model's bytes are already on this device. A cached model
+// still needs a worker session built, but that is a prepare step, not a download:
+// the read is set wherever the cache is checked (and by the worker's own
+// cache-hit/downloaded stages) so the run never opens on a fake "Download 0%".
+let modelCachedOnDevice = false;
 
 // Disclose the real limits in the UI (MVP §6) rather than hardcoding them in the
 // markup, so a changed limit never leaves stale copy on the page.
@@ -6371,26 +6378,40 @@ function announceModel(): void {
   log(`Model: ${selectedModel.label} — ${sizeMb} MB download, cached after the first visit`);
 }
 
-// The VIP packs are listed but not selectable: the picker shows what each model
-// costs in download and memory so the packs can be planned before they ship.
-function renderVipModelPlan(): void {
+// One picker for the served model and the planned packs: the free model is the
+// only selectable option, and each VIP pack stays visible but disabled with a
+// crown so the upgrade path is legible before the packs ship.
+function renderModelPicker(): void {
   const select = document.getElementById('vipModelSelect') as HTMLSelectElement | null;
   const summary = document.getElementById('vipModelsPlan');
   if (select) {
     select.innerHTML = '';
-    for (const model of VIP_MODELS) {
+    if (selectedModel) {
       select.append(
         new Option(
-          `${model.label} — ${model.task} · ${model.precision} · ` +
-            `${formatVipBytes(model.weightsBytes)} download · ` +
-            `${formatVipBytes(model.peakRamBytes)} peak RAM`,
-          model.id,
+          `Free · ${selectedModel.label} · ${formatVipBytes(selectedModel.size)}`,
+          selectedModel.id,
+          true,
+          true,
         ),
       );
     }
-    select.disabled = true;
+    for (const model of VIP_MODELS) {
+      const option = new Option(
+        `♛ ${model.label} — ${model.task} · ${model.precision} · ` +
+          `${formatVipBytes(model.weightsBytes)} download · ` +
+          `${formatVipBytes(model.peakRamBytes)} peak RAM`,
+        model.id,
+      );
+      option.disabled = true;
+      select.append(option);
+    }
+    select.disabled = !selectedModel;
+    if (selectedModel) select.value = selectedModel.id;
   }
-  if (summary) summary.textContent = `Planned: ${vipPlanSummary()}`;
+  if (summary) {
+    summary.textContent = `Free model active · ${vipPlanSummary()}`;
+  }
 }
 
 function applyProviderUi(): void {
@@ -7433,9 +7454,24 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   beginLibraryRun();
   // The panel's progress spans the whole run. A model that still has to be
   // fetched starts in the download band; one already on the device starts at
-  // the session-build band, so the bar never sits at a bare 0%.
-  if (!modelReady && !modelError) beginProcPhase('download', 0);
-  else beginProcPhase('prepare', phaseExpectedMs('prepare', 0));
+  // the session-build band, so the bar never sits at a bare 0%. The cache read
+  // here covers a model warmed by an earlier visit but not yet loaded into a
+  // worker session, which would otherwise show "Download 0%" before the worker
+  // reports its cache hit.
+  if (!modelReady && !modelError && !modelCachedOnDevice && selectedModel) {
+    modelCachedOnDevice = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(
+      () => false,
+    );
+  }
+  const startPhase = initialProcPhase({
+    modelReady,
+    modelError: Boolean(modelError),
+    modelCached: modelCachedOnDevice,
+  });
+  beginProcPhase(
+    startPhase,
+    startPhase === 'prepare' ? phaseExpectedMs('prepare', 0) : 0,
+  );
   studioRunStart();
   // Seed the panel with the phase's starting value immediately, so it never
   // flashes a bare 0% for a model that is already on the device.
@@ -7642,11 +7678,22 @@ function updateLoadProgress(msg: {
   // animates while the load runs.
   setConsoleStatus(describeProgress(msg), true);
 
+  if (msg.stage === 'cache-hit' || msg.stage === 'downloaded' || msg.stage === 'ready') {
+    modelCachedOnDevice = true;
+  } else if (msg.stage === 'downloading') {
+    modelCachedOnDevice = false;
+  }
   const phase = phaseForStage(msg.stage);
   const pct = Math.max(0, Math.min(100, Math.round(msg.percent)));
-  if (phase === 'download') {
+  if (msg.stage === 'cache-check') {
+    // The storage probe is not a download of its own. Keep the phase the run
+    // started in: a cached model stays in prepare, a first fetch stays in
+    // download, and the label never flashes "Download 0%" before a cache hit.
+    refreshProcPercent();
+  } else if (phase === 'download') {
     // Only the download has a real, measurable percentage; the panel maps it into
     // its band of the run beside the global percentage.
+    if (activeProcPhase !== 'download') beginProcPhase('download', 0);
     refreshProcPercent(pct);
   } else {
     // Everything else (runtime, session creation) is not a measurable
@@ -7945,7 +7992,7 @@ async function startEngine(): Promise<void> {
 
   announceModel();
   applyProviderUi();
-  renderVipModelPlan();
+  renderModelPicker();
   log(`Provider default: ${selectedProvider}`);
   log(`Model default: ${selectedModel.id}`);
 
@@ -8124,6 +8171,7 @@ async function handleOnline(): Promise<void> {
   }
   if (!selectedModel || modelReady || modelLoadInFlight) return;
   const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+  modelCachedOnDevice = cached;
   const downloadFailed = !!modelError && classifyError(modelError) === 'download';
   const shouldResume = cached || pendingModelResume || downloadFailed;
   pendingModelResume = false;
@@ -8203,6 +8251,7 @@ async function modelFetchTick(): Promise<void> {
   // The online event owns the resume; a dead link must not start a request.
   if (navigator.onLine === false) return;
   const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+  modelCachedOnDevice = cached;
   if (cached) {
     // The model is already on this device; the loop has nothing left to do.
     stopModelFetchLoop();
@@ -8245,6 +8294,7 @@ async function needsDownloadConfirmation(): Promise<boolean> {
   // The model may already be on this device (Cache API), in which case there is
   // nothing to download and no reason to warn about data usage.
   const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+  modelCachedOnDevice = cached;
   if (cached) log('Model already on this device; skipping the download confirmation.');
   return shouldConfirmDownload({
     sizeBytes: selectedModel.size,
@@ -8319,6 +8369,7 @@ async function ensureModelLoaded(force = false): Promise<boolean> {
   // this device can still load without the network.
   if (navigator.onLine === false && selectedModel) {
     const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+    modelCachedOnDevice = cached;
     if (!cached) {
       pendingModelResume = true;
       setStage('Offline — the model will download when the connection returns.');

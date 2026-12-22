@@ -611,27 +611,39 @@ try {
     // The Library and Automation tabs are available once a result exists. Wait for
     // refinement to settle so the engine is no longer owned by the run.
     await page.waitForFunction(() => !document.getElementById('tabAutomation')?.disabled, { timeout: 600000 });
-    const tabsState = await page.evaluate(() => ({
-      compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
-      libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
-      exportGone: !document.getElementById('exportBar'),
-      automationPresent: !!document.getElementById('tabAutomation') &&
-        !!document.getElementById('panelAutomation'),
-      automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
-      automationVipCrown: !!document.querySelector('#tabAutomation .tabVipBadge svg.tabVipCrown'),
-      vipModels: document.querySelectorAll('#vipModelSelect option').length,
-      vipModelsDisabled: document.getElementById('vipModelSelect')?.disabled === true,
-      vipPlan: document.getElementById('vipModelsPlan')?.textContent ?? '',
-      computeModeDisabled: document.getElementById('computeModeToggle')?.disabled === true,
-      automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
-      automationInert: document.getElementById('panelAutomation')?.inert === true,
-      automationStartPresent: !!document.querySelector('.automationStartBtn'),
-      automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
-      automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
-      actionsInResult: !!document.querySelector(
-        '#stepResultHead .resultActions #downloadMenuBtn',
-      ),
-    }));
+    const tabsState = await page.evaluate(() => {
+      const modelSelect = document.getElementById('vipModelSelect');
+      const modelOptions = [...(modelSelect?.querySelectorAll('option') ?? [])].map((option) => ({
+        text: option.textContent ?? '',
+        disabled: option.disabled,
+        selected: option.selected,
+      }));
+      return {
+        compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
+        libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
+        exportGone: !document.getElementById('exportBar'),
+        automationPresent: !!document.getElementById('tabAutomation') &&
+          !!document.getElementById('panelAutomation'),
+        automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
+        automationVipCrown: !!document.querySelector('#tabAutomation .tabVipBadge svg.tabVipCrown'),
+        vipModels: modelOptions.length,
+        modelSelectDisabled: modelSelect?.disabled === true,
+        freeSelected: modelOptions[0]?.selected === true && modelOptions[0]?.disabled === false,
+        freeLabel: modelOptions[0]?.text ?? '',
+        vipDisabled: modelOptions.slice(1).filter((option) => option.disabled).length,
+        vipCrowns: modelOptions.slice(1).filter((option) => option.text.startsWith('♛')).length,
+        vipPlan: document.getElementById('vipModelsPlan')?.textContent ?? '',
+        computeModeDisabled: document.getElementById('computeModeToggle')?.disabled === true,
+        automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
+        automationInert: document.getElementById('panelAutomation')?.inert === true,
+        automationStartPresent: !!document.querySelector('.automationStartBtn'),
+        automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
+        automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
+        actionsInResult: !!document.querySelector(
+          '#stepResultHead .resultActions #downloadMenuBtn',
+        ),
+      };
+    });
     record(
       'the Library tab is back and export controls stay in the result actions',
       tabsState.compareGone &&
@@ -652,13 +664,17 @@ try {
       `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} workspaceState ${tabsState.automationWorkspaceState}`,
     );
     record(
-      'the Automation tab carries a VIP crown badge and the engine lists the planned VIP models',
+      'the Automation tab carries a VIP crown badge and the engine lists free + planned VIP models in one picker',
       tabsState.automationVipCrown &&
-        tabsState.vipModels >= 3 &&
-        tabsState.vipModelsDisabled &&
+        tabsState.vipModels >= 5 &&
+        !tabsState.modelSelectDisabled &&
+        tabsState.freeSelected &&
+        /Free/.test(tabsState.freeLabel) &&
+        tabsState.vipDisabled === tabsState.vipModels - 1 &&
+        tabsState.vipCrowns === tabsState.vipDisabled &&
         /browser-only/.test(tabsState.vipPlan) &&
         tabsState.computeModeDisabled,
-      `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} disabled ${tabsState.vipModelsDisabled}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
+      `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} selectDisabled ${tabsState.modelSelectDisabled} free ${tabsState.freeSelected} "${tabsState.freeLabel}" vipDisabled ${tabsState.vipDisabled} crowns ${tabsState.vipCrowns}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
     );
 
     // The free batch runner: queue the processed Library image, run it through
@@ -3141,7 +3157,13 @@ try {
           ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
           : '',
         halfGear: automation.includes('M12 3.5a8.5'),
-        halfReload: automation.includes('M15 19a5.5 7'),
+        gearTwoOutOneIn:
+          automation.includes('M3.5 12h2.6') &&
+          automation.includes('M12 3.5V1.2') &&
+          automation.includes('M12 20.5v2.2') &&
+          !automation.includes('M7.8 7.8'),
+        halfReload:
+          automation.includes('M17 19a3.5 6') && !automation.includes('M15 19a5.5 7'),
         noAiLetters: !automation.includes('M13.4 17.5'),
         photoMagicPen: photo.includes('M17.5 10.3'),
         libraryFolder: library.includes('M3 7.5A2.5'),
@@ -3154,6 +3176,7 @@ try {
         Math.abs(Number.parseFloat(automationIcon.tabSize) - 17.2) < 0.05 &&
         Math.abs(Number.parseFloat(automationIcon.librarySize) - 16.4) < 0.05 &&
         automationIcon.halfGear &&
+        automationIcon.gearTwoOutOneIn &&
         automationIcon.halfReload &&
         automationIcon.noAiLetters &&
         automationIcon.photoMagicPen &&
@@ -4163,7 +4186,11 @@ try {
         }
       }
     };
-    const scanTimer = setInterval(() => void scanAttach(), 100);
+    // Attach the moment the service worker target exists: a 100 ms poll can miss
+    // the first model request and make the pause scenario flaky.
+    const onTargetCreated = () => void scanAttach();
+    browser.on('targetcreated', onTargetCreated);
+    const scanTimer = setInterval(() => void scanAttach(), 20);
     // Clear before the service worker registers, so scanAttach only ever sees
     // the fresh target and no earlier download can repopulate the cache.
     const cdp = await page.createCDPSession();
@@ -4241,6 +4268,7 @@ try {
         .catch(() => {});
     }
     clearInterval(scanTimer);
+    browser.off('targetcreated', onTargetCreated);
     await page.close();
   }
 

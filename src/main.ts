@@ -265,7 +265,11 @@ const toastHost = document.getElementById('toastHost')!;
 // ——— Studio layer, editor tabs, processing progress ———
 const studioEl = document.getElementById('studio')!;
 const studioLaunchBtn = document.getElementById('studioLaunch')! as HTMLButtonElement;
-const studioCloseBtn = document.getElementById('studioClose')! as HTMLButtonElement;
+const studioTopBarEl = document.querySelector<HTMLElement>('.studioTopBar');
+const studioMenuWrapEl = document.getElementById('studioMenuWrap')! as HTMLElement;
+const studioMenuBtn = document.getElementById('studioMenuBtn')! as HTMLButtonElement;
+const studioMenuEl = document.getElementById('studioMenu')! as HTMLElement;
+const studioExitBtn = document.getElementById('studioExit')! as HTMLButtonElement;
 const studioSplashEl = document.getElementById('studioSplash');
 const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
@@ -971,6 +975,7 @@ function hideStudioSplash(): void {
 
 function openStudio(): void {
   closeMenu();
+  setStudioMenuOpen(false);
   // A saved edit is shown even if the manifest/model is still unavailable.
   void ensureWorkspaceRestored();
   // The engine (worker, ORT and the model) starts here, not at boot, so a
@@ -989,10 +994,12 @@ function openStudio(): void {
   // A terminal opens on its newest line.
   scrollConsoleToBottom();
   (document.activeElement as HTMLElement | null)?.blur();
-  studioCloseBtn.focus();
+  studioMenuBtn.focus();
 }
 
 function closeStudio(): void {
+  setStudioMenuOpen(false);
+  if (document.fullscreenElement === studioEl) void document.exitFullscreen().catch(() => {});
   studioEl.classList.remove('is-open');
   studioEl.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('studio-open');
@@ -1002,8 +1009,95 @@ function closeStudio(): void {
   studioLaunchBtn.focus();
 }
 
+function setStudioMenuOpen(open: boolean): void {
+  studioMenuEl.hidden = !open;
+  studioMenuBtn.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const selected = studioMenuEl.querySelector<HTMLButtonElement>(
+    '[data-theme-mode][aria-pressed="true"]',
+  );
+  (selected ?? studioExitBtn).focus();
+}
+
 studioLaunchBtn.addEventListener('click', openStudio);
-studioCloseBtn.addEventListener('click', closeStudio);
+studioMenuBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setStudioMenuOpen(studioMenuEl.hidden);
+});
+studioExitBtn.addEventListener('click', () => {
+  setStudioMenuOpen(false);
+  closeStudio();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (studioMenuEl.hidden) return;
+  if (!studioMenuWrapEl.contains(event.target as Node)) setStudioMenuOpen(false);
+});
+
+// ——— Studio full screen: swipe the top bar up to enter, down to leave ———
+// The studio already fills the viewport; this additionally enters the browser's
+// full-screen mode so mobile browser chrome gets out of the way. The grip in the
+// top bar marks the gesture.
+const STUDIO_FULLSCREEN_SWIPE_PX = 44;
+let studioSwipeStartY: number | null = null;
+let studioSwipePointerId: number | null = null;
+
+function syncStudioFullscreen(): void {
+  studioEl.dataset.fullscreen = String(document.fullscreenElement === studioEl);
+}
+
+async function enterStudioFullscreen(): Promise<void> {
+  if (document.fullscreenElement === studioEl) return;
+  try {
+    await studioEl.requestFullscreen({ navigationUI: 'hide' });
+  } catch {
+    // The browser can refuse full screen (permissions, iframe, iOS); the swipe
+    // then leaves the studio as it was.
+  }
+  syncStudioFullscreen();
+}
+
+async function exitStudioFullscreen(): Promise<void> {
+  if (document.fullscreenElement !== studioEl) return;
+  try {
+    await document.exitFullscreen();
+  } catch {
+    // Ignore: fullscreenchange keeps the attribute in step if it does leave.
+  }
+  syncStudioFullscreen();
+}
+
+if (studioTopBarEl) {
+  studioTopBarEl.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if ((event.target as Element | null)?.closest('button, a, input, select, textarea, [role="menu"]')) {
+      return;
+    }
+    if (!studioMenuEl.hidden) return;
+    studioSwipeStartY = event.clientY;
+    studioSwipePointerId = event.pointerId;
+    try {
+      studioTopBarEl.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointers in tests have no active capture target.
+    }
+  });
+  const finishSwipe = (event: PointerEvent): void => {
+    if (studioSwipeStartY == null || event.pointerId !== studioSwipePointerId) return;
+    const deltaY = event.clientY - studioSwipeStartY;
+    studioSwipeStartY = null;
+    studioSwipePointerId = null;
+    if (deltaY <= -STUDIO_FULLSCREEN_SWIPE_PX) void enterStudioFullscreen();
+    else if (deltaY >= STUDIO_FULLSCREEN_SWIPE_PX) void exitStudioFullscreen();
+  };
+  studioTopBarEl.addEventListener('pointerup', finishSwipe);
+  studioTopBarEl.addEventListener('pointercancel', () => {
+    studioSwipeStartY = null;
+    studioSwipePointerId = null;
+  });
+}
+document.addEventListener('fullscreenchange', syncStudioFullscreen);
+syncStudioFullscreen();
+
 document.querySelectorAll<HTMLElement>('[data-studio-launch]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.studioTab as StudioTab | undefined;
@@ -1161,6 +1255,11 @@ document.addEventListener('keydown', (e) => {
     setBrushPopoverOpen(false);
     return;
   }
+  if (!studioMenuEl.hidden) {
+    setStudioMenuOpen(false);
+    studioMenuBtn.focus();
+    return;
+  }
   if (menuPanelEl.classList.contains('is-open')) closeMenu();
   else if (studioEl.classList.contains('is-open')) closeStudio();
 });
@@ -1170,11 +1269,10 @@ document.addEventListener('keydown', (e) => {
 // The page follows the operating system by default; the toggle stores an
 // explicit override. The resolved mode is applied as `data-theme` on <html>,
 // which every colour token reads (src/style.css). The same choice is mirrored on
-// the theme controls (header + studio), so both stay in sync.
-const themeToggles = [
-  document.getElementById('themeToggle'),
-  document.getElementById('studioThemeToggle'),
-].filter((el): el is HTMLButtonElement => el instanceof HTMLButtonElement);
+// the landing header toggle and the studio menu, so both stay in sync.
+const themeToggles = [document.getElementById('themeToggle')].filter(
+  (el): el is HTMLButtonElement => el instanceof HTMLButtonElement,
+);
 const menuThemeModes = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-theme-mode]'),
 );
@@ -1196,9 +1294,11 @@ function applyTheme(preference: ThemePreference): void {
         ? `Theme: follow system (${resolved})`
         : `Theme: ${resolved}`;
   }
-  // Keep the menu's Light/Dark/System control in step with the header toggle.
+  // Keep the landing menu and studio menu Light/Dark/System controls in step.
   for (const btn of menuThemeModes) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.themeMode === preference));
+    const active = btn.dataset.themeMode === preference;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.setAttribute('aria-checked', String(active));
   }
 }
 

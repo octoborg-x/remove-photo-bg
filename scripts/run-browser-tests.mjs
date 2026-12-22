@@ -1525,12 +1525,86 @@ try {
       `${themeAfter.attr} (${themeBefore.bg} → ${themeAfter.bg})`,
     );
 
-    // The landing header sits behind the studio overlay and the studio locks the
-    // page scroll, so close it before exercising the header on the page itself.
-    await page.evaluate(() => {
+    // Swipe the top bar up to enter browser full screen, then pull it down to
+    // leave. The studio layer is already viewport-sized; full screen hides the
+    // mobile browser chrome as well.
+    const fullscreenSwipe = await page.evaluate(async () => {
       const studio = document.getElementById('studio');
-      if (studio?.classList.contains('is-open')) document.getElementById('studioClose')?.click();
+      const bar = document.querySelector('.studioTopBar');
+      if (!studio || !bar) return { missing: true };
+      const fire = (type, y) =>
+        bar.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 11,
+            pointerType: 'touch',
+            isPrimary: true,
+            clientY: y,
+            buttons: type === 'pointerup' ? 0 : 1,
+          }),
+        );
+      fire('pointerdown', 80);
+      fire('pointerup', 10);
+      await new Promise((r) => setTimeout(r, 450));
+      const entered = document.fullscreenElement === studio;
+      const flagUp = studio.dataset.fullscreen;
+      fire('pointerdown', 40);
+      fire('pointerup', 110);
+      await new Promise((r) => setTimeout(r, 450));
+      return {
+        entered,
+        flagUp,
+        left: document.fullscreenElement === null,
+        flagDown: studio.dataset.fullscreen,
+      };
     });
+    record(
+      'swiping the studio top bar up enters full screen and pulling down leaves it',
+      fullscreenSwipe.missing !== true &&
+        fullscreenSwipe.entered &&
+        fullscreenSwipe.flagUp === 'true' &&
+        fullscreenSwipe.left &&
+        fullscreenSwipe.flagDown === 'false',
+      JSON.stringify(fullscreenSwipe),
+    );
+
+    // The close X is a burger menu: theme modes above a divider, then Exit.
+    const studioMenu = await page.evaluate(() => {
+      const btn = document.getElementById('studioMenuBtn');
+      btn?.click();
+      const menu = document.getElementById('studioMenu');
+      const modes = [...(menu?.querySelectorAll('[data-theme-mode]') ?? [])].map((mode) => ({
+        label: mode.textContent?.trim() ?? '',
+        pressed: mode.getAttribute('aria-pressed'),
+        checked: mode.getAttribute('aria-checked'),
+      }));
+      return {
+        open: menu?.hidden === false,
+        expanded: btn?.getAttribute('aria-expanded'),
+        modes,
+        dividerBeforeExit:
+          menu?.querySelector('.studioMenuDivider')?.nextElementSibling?.id === 'studioExit',
+        exitLast: menu?.lastElementChild?.id === 'studioExit',
+        exitIcon: !!menu?.querySelector('#studioExit svg'),
+      };
+    });
+    record(
+      'the studio burger menu holds Light/Dark/System above a separated Exit item',
+      studioMenu.open &&
+        studioMenu.expanded === 'true' &&
+        studioMenu.modes.length === 3 &&
+        studioMenu.modes.map((mode) => mode.label).join('|') === 'Light|Dark|System default' &&
+        studioMenu.modes.some((mode) => mode.pressed === 'true' && mode.checked === 'true') &&
+        studioMenu.dividerBeforeExit &&
+        studioMenu.exitLast &&
+        studioMenu.exitIcon,
+      JSON.stringify(studioMenu),
+    );
+
+    // The landing header sits behind the studio overlay and the studio locks the
+    // page scroll, so exit through the menu before exercising the header.
+    await page.evaluate(() => document.getElementById('studioExit')?.click());
     await page.waitForFunction(
       () => document.getElementById('studio')?.classList.contains('is-open') === false,
       { timeout: 20000 },
@@ -3148,12 +3222,29 @@ try {
     await openStudio(page);
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
 
-    const automationIcon = await page.evaluate(() => {
+    const tabIcons = await page.evaluate(() => {
       const automation = document.getElementById('icon-automation')?.innerHTML ?? '';
-      const photo = document.getElementById('tabStep')?.innerHTML ?? '';
+      const photo = document.getElementById('icon-photo')?.innerHTML ?? '';
       const library = document.getElementById('tabLibrary')?.innerHTML ?? '';
+      const iconColor = (id) => {
+        const icon = document.querySelector(`#${id} .editorTabIcon`);
+        return icon ? getComputedStyle(icon).color : '';
+      };
+      // Read a tab's underline without changing the selected tab: the CSS only
+      // paints ::after when aria-selected is true.
+      const underline = (id) => {
+        const tab = document.getElementById(id);
+        if (!tab) return '';
+        const previous = tab.getAttribute('aria-selected');
+        tab.setAttribute('aria-selected', 'true');
+        const color = getComputedStyle(tab, '::after').backgroundColor;
+        if (previous === null) tab.removeAttribute('aria-selected');
+        else tab.setAttribute('aria-selected', previous);
+        return color;
+      };
       return {
-        tab: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
+        photoUse: document.querySelector('#tabStep use')?.getAttribute('href') ?? '',
+        automationUse: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
         libraryUse: document.querySelector('#librarySendAutomation use')?.getAttribute('href') ?? '',
         tabSize: document.querySelector('#tabAutomation .editorTabIcon')
           ? getComputedStyle(document.querySelector('#tabAutomation .editorTabIcon')).width
@@ -3161,44 +3252,49 @@ try {
         librarySize: document.querySelector('#librarySendAutomation svg')
           ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
           : '',
-        halfGear: automation.includes('M12 3.5a8.5'),
-        gearTwoOutOneIn:
-          automation.includes('M3.5 12h2.6') &&
-          automation.includes('M12 3.5V1.2') &&
-          automation.includes('M12 20.5v2.2') &&
-          !automation.includes('M7.8 7.8'),
-        halfReload:
-          automation.includes('M17 19a3.5 6') && !automation.includes('M15 19a5.5 7'),
-        noAiLetters: !automation.includes('M13.4 17.5'),
-        photoMagicPen: photo.includes('M17.5 10.3'),
+        photoFrame: photo.includes('M2.3 16.6') && photo.includes('M19.4 2.1'),
+        automationGear: automation.includes('M7.3 6.4V3.8'),
+        automationChip:
+          automation.includes('x="11.2"') &&
+          automation.includes('M14.2 14.1') &&
+          automation.includes('M18.4 9.9'),
+        automationNodes: automation.includes('cx="22.1"'),
         libraryFolder: library.includes('M3 7.5A2.5'),
+        colors: {
+          photo: iconColor('tabStep'),
+          library: iconColor('tabLibrary'),
+          automation: iconColor('tabAutomation'),
+        },
+        underlines: {
+          photo: underline('tabStep'),
+          library: underline('tabLibrary'),
+          automation: underline('tabAutomation'),
+        },
       };
     });
     record(
-      'tab icons: Photo has a magic pen, Library a folder, Automation a half gear / half reload',
-      automationIcon.tab === '#icon-automation' &&
-        automationIcon.libraryUse === '#icon-automation' &&
-        Math.abs(Number.parseFloat(automationIcon.tabSize) - 17.2) < 0.05 &&
-        Math.abs(Number.parseFloat(automationIcon.librarySize) - 16.4) < 0.05 &&
-        automationIcon.halfGear &&
-        automationIcon.gearTwoOutOneIn &&
-        automationIcon.halfReload &&
-        automationIcon.noAiLetters &&
-        automationIcon.photoMagicPen &&
-        automationIcon.libraryFolder,
-      JSON.stringify(automationIcon),
+      'tab icons use the attached photo/gear figures, the folder, and the logo cyan/blue/purple',
+      tabIcons.photoUse === '#icon-photo' &&
+        tabIcons.automationUse === '#icon-automation' &&
+        tabIcons.libraryUse === '#icon-automation' &&
+        Math.abs(Number.parseFloat(tabIcons.tabSize) - 17.2) < 0.05 &&
+        Math.abs(Number.parseFloat(tabIcons.librarySize) - 16.4) < 0.05 &&
+        tabIcons.photoFrame &&
+        tabIcons.automationGear &&
+        tabIcons.automationChip &&
+        tabIcons.automationNodes &&
+        tabIcons.libraryFolder &&
+        tabIcons.colors.photo === 'rgb(80, 208, 224)' &&
+        tabIcons.colors.library === 'rgb(80, 144, 240)' &&
+        tabIcons.colors.automation === 'rgb(160, 112, 240)',
+      JSON.stringify(tabIcons),
     );
-
-    const activeUnderline = await page.evaluate(() => {
-      const tab = document.querySelector('.editorTab[aria-selected="true"]');
-      return tab ? getComputedStyle(tab, '::after').backgroundImage : '';
-    });
     record(
-      'the active studio tab underline uses the logo cyan-blue-purple gradient',
-      activeUnderline.includes('rgb(80, 208, 224)') &&
-        activeUnderline.includes('rgb(80, 144, 240)') &&
-        activeUnderline.includes('rgb(160, 112, 240)'),
-      activeUnderline,
+      'each studio tab underline uses its own logo colour',
+      tabIcons.underlines.photo === 'rgb(80, 208, 224)' &&
+        tabIcons.underlines.library === 'rgb(80, 144, 240)' &&
+        tabIcons.underlines.automation === 'rgb(160, 112, 240)',
+      JSON.stringify(tabIcons.underlines),
     );
 
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));

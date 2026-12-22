@@ -57,9 +57,17 @@
   --obsidian-bg-hover: light-dark(#1e293b, #ffffff);
   --obsidian-fg: light-dark(#ffffff, #070a10);
 
-  /* Brand gradient sampled from public/assets/brand/smartcutai-mark.png:
-     cyan → blue → purple. Used for the active studio-tab underline. */
-  --brand-gradient: linear-gradient(90deg, #50d0e0 0%, #5090f0 52%, #a070f0 100%);
+  /* Brand colours sampled from public/assets/brand/smartcutai-mark.png.
+     Each studio tab owns one: Photo cyan, Library blue, Automation purple. */
+  --logo-cyan: #50d0e0;
+  --logo-blue: #5090f0;
+  --logo-purple: #a070f0;
+  --brand-gradient: linear-gradient(
+    90deg,
+    var(--logo-cyan) 0%,
+    var(--logo-blue) 52%,
+    var(--logo-purple) 100%
+  );
 
   /* Ultra-soft ambient shadow reserved for floating overlays/modals/header */
   --shadow-float: light-dark(
@@ -2201,6 +2209,8 @@
      size, the editor takes 80% of what is left and the console the other 20%.
      Every panel scrolls inside its own column, so the shell itself never does. */
   .studioTopBar {
+    position: relative;
+    z-index: 30;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2209,8 +2219,26 @@
     border-bottom: 1px solid var(--color-slate-200);
     background: color-mix(in oklab, var(--color-white) 90%, transparent);
     backdrop-filter: blur(8px);
+    touch-action: none;
   }
-  .studioCloseBtn {
+  .studioFullscreenGrip {
+    position: absolute;
+    top: 0.32rem;
+    left: 50%;
+    width: 2.2rem;
+    height: 0.2rem;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    background: light-dark(rgb(15 23 42 / 0.18), rgb(255 255 255 / 0.24));
+    pointer-events: none;
+  }
+  .studio-layer[data-fullscreen='true'] .studioFullscreenGrip {
+    opacity: 0;
+  }
+  .studioMenuWrap {
+    position: relative;
+  }
+  .studioMenuBtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2223,9 +2251,87 @@
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
   }
-  .studioCloseBtn:hover {
+  .studioMenuBtn:hover {
     background: var(--color-slate-200);
     color: var(--color-slate-900);
+  }
+  .studioMenuBtn svg {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+  .studioMenu {
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    right: 0;
+    z-index: 90;
+    width: 16rem;
+    padding: 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    box-shadow: var(--shadow-modal);
+  }
+  .studioMenu[hidden] {
+    display: none;
+  }
+  .studioMenuLabel {
+    margin: 0 0 0.35rem;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-slate-400);
+  }
+  .studioThemeModes {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.3rem;
+  }
+  .studioThemeMode {
+    flex: 0 1 auto;
+    padding: 0.4rem 0.45rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.5rem;
+    background: var(--color-slate-50);
+    color: var(--color-slate-600);
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .studioThemeMode[aria-pressed='true'] {
+    border-color: var(--color-blue-500);
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
+  }
+  .studioMenuDivider {
+    height: 1px;
+    margin: 0.45rem 0;
+    background: var(--color-slate-200);
+  }
+  .studioMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.55rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--color-slate-700);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .studioMenuItem:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .studioMenuItem svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
   }
   .studioBarBtn {
     display: inline-flex;
@@ -3897,6 +4003,7 @@
 
   /* ——— Editor tabs ——— */
   .editorTab {
+    --tab-accent: var(--logo-blue);
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -3918,10 +4025,20 @@
     height: 0;
     overflow: hidden;
   }
+  #tabStep {
+    --tab-accent: var(--logo-cyan);
+  }
+  #tabLibrary {
+    --tab-accent: var(--logo-blue);
+  }
+  #tabAutomation {
+    --tab-accent: var(--logo-purple);
+  }
   .editorTabIcon {
     width: 0.95rem;
     height: 0.95rem;
     flex: none;
+    color: var(--tab-accent);
   }
   #tabAutomation .editorTabIcon {
     width: calc(0.95rem + 2px);
@@ -3939,7 +4056,7 @@
     bottom: 0.05rem;
     height: 2.5px;
     border-radius: 9999px;
-    background: var(--brand-gradient);
+    background: var(--tab-accent);
   }
   .editorTab:disabled {
     opacity: 0.4;
@@ -7989,7 +8106,7 @@ body.photo-sidebar-resizing * {
 }
 /* Square every studio surface and control. Spinners and the runtime status
    dot are the only shapes that must stay round. */
-.studio-layer *:not(.studioSplashSpinner):not(.sceneSpinner):not(.aiModelPillDot) {
+.studio-layer *:not(.studioSplashSpinner):not(.sceneSpinner):not(.aiModelPillDot):not(.studioFullscreenGrip) {
   border-radius: 0 !important;
 }
 

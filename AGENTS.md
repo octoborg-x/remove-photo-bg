@@ -11,10 +11,24 @@ console and engine sidebar are available on Photo and close with their toggles
 disabled on Library and Automation. Library and Automation remain interactive
 feature surfaces; do not add `data-empty-tab` or otherwise hide them. The Photo
 tab is the default workspace and owns the result sidebar described below. The
-Automation tab and the Library's "send selected" action share one half-gear /
-half-reload icon (`#icon-automation`), so the destination is recognisable in both
-places. The tab strip icons are Photo (a picture with a magic pen), Library (a
-folder) and Automation (that half-gear/half-reload mark).
+Automation tab and the Library's "send selected" action share one gear +
+AI-chip icon (`#icon-automation`), so the destination is recognisable in both
+places. The tab strip icons are Photo (a picture with a magic wand and sparkles),
+Library (a folder) and Automation (that gear + AI chip). Each tab colours its icon
+and active underline from the logo: Photo cyan, Library blue, Automation purple
+(`--logo-cyan` / `--logo-blue` / `--logo-purple` feed `--tab-accent` in
+`src/style.css`). Do not replace the per-tab accents with the shared
+`--brand-gradient`.
+
+## Studio chrome
+
+The top bar carries a fullscreen grip. Dragging the grip or the bar's empty space
+up past 44 px enters browser full screen; dragging down leaves it. The burger
+button `#studioMenuBtn` replaces the old close and theme buttons: `#studioMenu`
+holds Light / Dark / System default (synced with the landing theme menu) above a
+divider and `#studioExit`, which closes the studio. Outside pointerdown and Escape
+close the menu. `.studioTopBar` sits at `z-index: 30`, above the body but below the
+splash. Browser coverage lives in Scenario 1 of `scripts/run-browser-tests.mjs`.
 
 ## Browser harnesses & the GPU path
 

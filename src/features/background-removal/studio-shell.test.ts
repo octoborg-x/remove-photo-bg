@@ -433,10 +433,64 @@ describe('studio UI refinements', () => {
     expect(SCENE_PANEL).toMatch(/function reloadAssets\(\): void/);
   });
 
-  it('uses one half-gear/half-AI icon for Automation and the Library send action', () => {
+  it('uses the attached photo figure and the gear + AI chip for the tabs', () => {
+    expect(HTML).toContain('id="icon-photo"');
+    expect(HTML).toMatch(/id="tabStep"[\s\S]{0,300}?<use href="#icon-photo"/);
     expect(HTML).toContain('id="icon-automation"');
     expect(HTML).toMatch(/id="tabAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
     expect(HTML).toMatch(/id="librarySendAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
+    const photoSymbol = HTML.slice(
+      HTML.indexOf('id="icon-photo"'),
+      HTML.indexOf('id="icon-automation"'),
+    );
+    const automationSymbol = HTML.slice(
+      HTML.indexOf('id="icon-automation"'),
+      HTML.indexOf('</symbol>', HTML.indexOf('id="icon-automation"')),
+    );
+    expect(photoSymbol).toContain('M19.4 2.1');
+    expect(photoSymbol).toContain('M2.3 16.6');
+    expect(automationSymbol).toContain('M7.3 6.4V3.8');
+    expect(automationSymbol).toContain('M14.2 14.1');
+    expect(automationSymbol).toContain('cx="22.1"');
+  });
+
+  it('gives Photo, Library and Automation their own logo colour and underline', () => {
+    expect(CSS).toMatch(/--logo-cyan:\s*#50d0e0/);
+    expect(CSS).toMatch(/--logo-blue:\s*#5090f0/);
+    expect(CSS).toMatch(/--logo-purple:\s*#a070f0/);
+    expect(CSS).toMatch(/#tabStep\s*\{\s*--tab-accent:\s*var\(--logo-cyan\)/);
+    expect(CSS).toMatch(/#tabLibrary\s*\{\s*--tab-accent:\s*var\(--logo-blue\)/);
+    expect(CSS).toMatch(/#tabAutomation\s*\{\s*--tab-accent:\s*var\(--logo-purple\)/);
+    expect(CSS).toMatch(/\.editorTabIcon\s*\{[^}]*color:\s*var\(--tab-accent\)/);
+    expect(CSS).toMatch(
+      /\.editorTab\[aria-selected='true'\]::after\s*\{[^}]*background:\s*var\(--tab-accent\)/,
+    );
+  });
+
+  it('opens the studio burger menu with theme modes above a separated Exit item', () => {
+    expect(HTML).toContain('id="studioMenuBtn"');
+    expect(HTML).toContain('id="studioMenu"');
+    expect(HTML).not.toContain('id="studioClose"');
+    expect(HTML).not.toContain('id="studioThemeToggle"');
+    expect(HTML).toMatch(
+      /id="studioMenu"[\s\S]*data-theme-mode="light"[\s\S]*data-theme-mode="dark"[\s\S]*data-theme-mode="system"[\s\S]*>System default</,
+    );
+    expect(HTML).toMatch(/class="studioMenuDivider"[\s\S]*id="studioExit"/);
+    expect(HTML).toMatch(/id="studioExit"[\s\S]*?<svg/);
+    expect(MAIN).toMatch(/function setStudioMenuOpen\(open: boolean\): void/);
+    expect(MAIN).toMatch(/studioExitBtn\.addEventListener\('click'/);
+    expect(MAIN).toMatch(/studioMenuBtn\.setAttribute\('aria-expanded'/);
+  });
+
+  it('swipes the studio top bar into and out of full screen', () => {
+    expect(HTML).toMatch(/class="studioFullscreenGrip"/);
+    expect(MAIN).toMatch(/STUDIO_FULLSCREEN_SWIPE_PX = 44/);
+    expect(MAIN).toMatch(/studioEl\.requestFullscreen\(\{ navigationUI: 'hide' \}\)/);
+    expect(MAIN).toMatch(/document\.exitFullscreen\(\)/);
+    expect(MAIN).toMatch(/studioTopBarEl\.addEventListener\('pointerdown'/);
+    expect(MAIN).toMatch(/deltaY <= -STUDIO_FULLSCREEN_SWIPE_PX/);
+    expect(MAIN).toMatch(/deltaY >= STUDIO_FULLSCREEN_SWIPE_PX/);
+    expect(MAIN).toMatch(/addEventListener\('fullscreenchange', syncStudioFullscreen\)/);
   });
 
   it('edits the product layer only and keeps text and scene separate', () => {

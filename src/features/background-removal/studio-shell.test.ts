@@ -454,7 +454,7 @@ describe('studio UI refinements', () => {
     expect(automationSymbol).toContain('cx="22.1"');
   });
 
-  it('gives Photo, Library and Automation their own logo colour and underline', () => {
+  it('gives each tab its own logo colour and keeps the gradient underline', () => {
     expect(CSS).toMatch(/--logo-cyan:\s*#50d0e0/);
     expect(CSS).toMatch(/--logo-blue:\s*#5090f0/);
     expect(CSS).toMatch(/--logo-purple:\s*#a070f0/);
@@ -463,7 +463,7 @@ describe('studio UI refinements', () => {
     expect(CSS).toMatch(/#tabAutomation\s*\{\s*--tab-accent:\s*var\(--logo-purple\)/);
     expect(CSS).toMatch(/\.editorTabIcon\s*\{[^}]*color:\s*var\(--tab-accent\)/);
     expect(CSS).toMatch(
-      /\.editorTab\[aria-selected='true'\]::after\s*\{[^}]*background:\s*var\(--tab-accent\)/,
+      /\.editorTab\[aria-selected='true'\]::after\s*\{[^}]*background:\s*var\(--brand-gradient\)/,
     );
   });
 

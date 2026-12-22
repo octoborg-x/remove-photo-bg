@@ -3230,18 +3230,7 @@ try {
         const icon = document.querySelector(`#${id} .editorTabIcon`);
         return icon ? getComputedStyle(icon).color : '';
       };
-      // Read a tab's underline without changing the selected tab: the CSS only
-      // paints ::after when aria-selected is true.
-      const underline = (id) => {
-        const tab = document.getElementById(id);
-        if (!tab) return '';
-        const previous = tab.getAttribute('aria-selected');
-        tab.setAttribute('aria-selected', 'true');
-        const color = getComputedStyle(tab, '::after').backgroundColor;
-        if (previous === null) tab.removeAttribute('aria-selected');
-        else tab.setAttribute('aria-selected', previous);
-        return color;
-      };
+      const activeTab = document.querySelector('.editorTab[aria-selected="true"]');
       return {
         photoUse: document.querySelector('#tabStep use')?.getAttribute('href') ?? '',
         automationUse: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
@@ -3265,11 +3254,9 @@ try {
           library: iconColor('tabLibrary'),
           automation: iconColor('tabAutomation'),
         },
-        underlines: {
-          photo: underline('tabStep'),
-          library: underline('tabLibrary'),
-          automation: underline('tabAutomation'),
-        },
+        activeUnderline: activeTab
+          ? getComputedStyle(activeTab, '::after').backgroundImage
+          : '',
       };
     });
     record(
@@ -3290,11 +3277,11 @@ try {
       JSON.stringify(tabIcons),
     );
     record(
-      'each studio tab underline uses its own logo colour',
-      tabIcons.underlines.photo === 'rgb(80, 208, 224)' &&
-        tabIcons.underlines.library === 'rgb(80, 144, 240)' &&
-        tabIcons.underlines.automation === 'rgb(160, 112, 240)',
-      JSON.stringify(tabIcons.underlines),
+      'the active studio tab underline keeps the logo cyan-blue-purple gradient',
+      tabIcons.activeUnderline.includes('rgb(80, 208, 224)') &&
+        tabIcons.activeUnderline.includes('rgb(80, 144, 240)') &&
+        tabIcons.activeUnderline.includes('rgb(160, 112, 240)'),
+      tabIcons.activeUnderline,
     );
 
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));

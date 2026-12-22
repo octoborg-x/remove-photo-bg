@@ -15,10 +15,9 @@ Automation tab and the Library's "send selected" action share one gear +
 AI-chip icon (`#icon-automation`), so the destination is recognisable in both
 places. The tab strip icons are Photo (a picture with a magic wand and sparkles),
 Library (a folder) and Automation (that gear + AI chip). Each tab colours its icon
-and active underline from the logo: Photo cyan, Library blue, Automation purple
-(`--logo-cyan` / `--logo-blue` / `--logo-purple` feed `--tab-accent` in
-`src/style.css`). Do not replace the per-tab accents with the shared
-`--brand-gradient`.
+from the logo: Photo cyan, Library blue, Automation purple (`--logo-cyan` /
+`--logo-blue` / `--logo-purple` feed `--tab-accent` in `src/style.css`). The active
+tab underline keeps the shared `--brand-gradient` (cyan → blue → purple).
 
 ## Studio chrome
 

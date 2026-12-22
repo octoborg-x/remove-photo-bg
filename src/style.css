@@ -4056,7 +4056,7 @@
     bottom: 0.05rem;
     height: 2.5px;
     border-radius: 9999px;
-    background: var(--tab-accent);
+    background: var(--brand-gradient);
   }
   .editorTab:disabled {
     opacity: 0.4;

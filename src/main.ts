@@ -6387,16 +6387,19 @@ function renderModelPicker(): void {
   if (select) {
     select.innerHTML = '';
     if (selectedModel) {
-      select.append(
-        new Option(
-          `Free · ${selectedModel.label} · ${formatVipBytes(selectedModel.size)}`,
-          selectedModel.id,
-          true,
-          true,
-        ),
+      const option = new Option(
+        `Free · ${selectedModel.label} · ${formatVipBytes(selectedModel.size)}`,
+        selectedModel.id,
+        true,
+        true,
       );
+      option.dataset.sizeBytes = String(selectedModel.size);
+      select.append(option);
     }
-    for (const model of VIP_MODELS) {
+    // Smallest download first, so the list reads from the lightest pack to the
+    // heaviest instead of the catalogue's flagship-first order.
+    const plannedModels = [...VIP_MODELS].sort((a, b) => a.weightsBytes - b.weightsBytes);
+    for (const model of plannedModels) {
       const option = new Option(
         `♛ ${model.label} — ${model.task} · ${model.precision} · ` +
           `${formatVipBytes(model.weightsBytes)} download · ` +
@@ -6404,6 +6407,7 @@ function renderModelPicker(): void {
         model.id,
       );
       option.disabled = true;
+      option.dataset.sizeBytes = String(model.weightsBytes);
       select.append(option);
     }
     select.disabled = !selectedModel;

@@ -76,6 +76,10 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/♛ \$\{model\.label\}/);
     expect(MAIN).toMatch(/option\.disabled = true/);
     expect(MAIN).toMatch(/select\.value = selectedModel\.id/);
+    expect(MAIN).toMatch(
+      /\[\.\.\.VIP_MODELS\]\.sort\(\(a, b\) => a\.weightsBytes - b\.weightsBytes\)/,
+    );
+    expect(MAIN).toMatch(/option\.dataset\.sizeBytes = String\(model\.weightsBytes\)/);
   });
 
   it('starts a cached model in the prepare band instead of a fake download', () => {
@@ -467,6 +471,21 @@ describe('studio UI refinements', () => {
   it('marks the engine controls as experimental', () => {
     expect(HTML).toMatch(/class="sidebarBadge"[^>]*>Experimental</);
     expect(CSS).toMatch(/\.sidebarBadge\s*\{/);
+  });
+
+  it('keeps the engine footer outside the scrolling controls', () => {
+    const bodyAt = HTML.indexOf('id="settingsSidebarBody"');
+    const footerAt = HTML.indexOf('<div class="sidebarFooter">');
+    const resizeAt = HTML.indexOf('id="sidebarResize"');
+    expect(bodyAt).toBeGreaterThan(-1);
+    expect(footerAt).toBeGreaterThan(bodyAt);
+    expect(footerAt).toBeLessThan(resizeAt);
+    // The scrolling body closes before the footer starts, so the two buttons
+    // cannot be covered by the controls above them or reveal them through a gap.
+    expect(HTML.slice(bodyAt, footerAt)).toMatch(/<\/div>\s*<\/div>\s*$/);
+    expect(CSS).not.toMatch(/\.sidebarFooter\s*\{[^}]*position:\s*sticky/);
+    expect(CSS).toMatch(/\.sidebarFooter\s*\{[^}]*flex:\s*none/);
+    expect(AI_CSS).toMatch(/#studio \.sidebarFooter\s*\{[^}]*background:\s*var\(--studio-surface\)/);
   });
 
   it('offers a reset-to-defaults control for every engine option', () => {

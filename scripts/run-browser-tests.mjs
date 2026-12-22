@@ -617,6 +617,7 @@ try {
         text: option.textContent ?? '',
         disabled: option.disabled,
         selected: option.selected,
+        sizeBytes: Number(option.dataset.sizeBytes ?? 0),
       }));
       return {
         compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
@@ -632,6 +633,9 @@ try {
         freeLabel: modelOptions[0]?.text ?? '',
         vipDisabled: modelOptions.slice(1).filter((option) => option.disabled).length,
         vipCrowns: modelOptions.slice(1).filter((option) => option.text.startsWith('♛')).length,
+        modelSizesAscending: modelOptions.every(
+          (option, index) => index === 0 || option.sizeBytes >= modelOptions[index - 1].sizeBytes,
+        ),
         vipPlan: document.getElementById('vipModelsPlan')?.textContent ?? '',
         computeModeDisabled: document.getElementById('computeModeToggle')?.disabled === true,
         automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
@@ -672,9 +676,10 @@ try {
         /Free/.test(tabsState.freeLabel) &&
         tabsState.vipDisabled === tabsState.vipModels - 1 &&
         tabsState.vipCrowns === tabsState.vipDisabled &&
+        tabsState.modelSizesAscending &&
         /browser-only/.test(tabsState.vipPlan) &&
         tabsState.computeModeDisabled,
-      `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} selectDisabled ${tabsState.modelSelectDisabled} free ${tabsState.freeSelected} "${tabsState.freeLabel}" vipDisabled ${tabsState.vipDisabled} crowns ${tabsState.vipCrowns}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
+      `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} selectDisabled ${tabsState.modelSelectDisabled} free ${tabsState.freeSelected} "${tabsState.freeLabel}" vipDisabled ${tabsState.vipDisabled} crowns ${tabsState.vipCrowns} ascending ${tabsState.modelSizesAscending}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
     );
 
     // The free batch runner: queue the processed Library image, run it through
@@ -4844,6 +4849,56 @@ try {
         toolbar.scrolled.leftShadow === '1' &&
         toolbar.scrolled.rightShadow === '0',
       JSON.stringify(toolbar),
+    );
+
+    // The engine footer is a sibling of the scrolling controls on a phone:
+    // both commit buttons stay fully visible and no scrolled control can peek
+    // through a gap under them.
+    const engineFooter = await page.evaluate(async () => {
+      const toggle = document.getElementById('sidebarToggle');
+      if (toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();
+      await new Promise((r) => setTimeout(r, 400));
+      const sidebar = document.getElementById('settingsSidebar');
+      const body = document.getElementById('settingsSidebarBody');
+      const footer = document.querySelector('#settingsSidebar .sidebarFooter');
+      const reset = document.getElementById('resetEngineBtn');
+      const reprocess = document.getElementById('reprocessBtn');
+      if (!sidebar || !body || !footer || !reset || !reprocess) return { missing: true };
+      body.scrollTop = body.scrollHeight;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const sr = sidebar.getBoundingClientRect();
+      const br = body.getBoundingClientRect();
+      const fr = footer.getBoundingClientRect();
+      const rr = reset.getBoundingClientRect();
+      const pr = reprocess.getBoundingClientRect();
+      const inside = (rect) => rect.top >= sr.top - 1 && rect.bottom <= sr.bottom + 1;
+      return {
+        parent: footer.parentElement?.id,
+        inBody: body.contains(footer),
+        position: getComputedStyle(footer).position,
+        overflow: getComputedStyle(body).overflowY,
+        scrollable: body.scrollHeight > body.clientHeight + 1,
+        gap: Math.round(fr.top - br.bottom),
+        resetVisible: inside(rr),
+        reprocessVisible: reprocess.hidden === false && inside(pr),
+        footerInside: inside(fr),
+        opaque: !/rgba\([^)]*,\s*0(?:\.\d+)?\)/.test(getComputedStyle(footer).backgroundColor),
+      };
+    });
+    record(
+      'on a phone the engine footer sits outside the scrolling controls with both buttons visible',
+      engineFooter.missing !== true &&
+        engineFooter.parent === 'settingsSidebar' &&
+        engineFooter.inBody === false &&
+        engineFooter.position !== 'sticky' &&
+        (engineFooter.overflow === 'auto' || engineFooter.overflow === 'scroll') &&
+        engineFooter.scrollable &&
+        Math.abs(engineFooter.gap) <= 1 &&
+        engineFooter.resetVisible &&
+        engineFooter.reprocessVisible &&
+        engineFooter.footerInside &&
+        engineFooter.opaque,
+      JSON.stringify(engineFooter),
     );
     await page.close();
   }

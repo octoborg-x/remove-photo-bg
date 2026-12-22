@@ -216,8 +216,8 @@ batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch
 while a run is in flight and the queue is locked. The engine sidebar's
 `#vipModelSelect` is one Model picker: the served free model is selected and
 selectable, and the planned VIP packs (`src/domain/models/vip-models.ts`) are
-listed below it, visible but disabled with a `♛` crown and their estimated
-download and peak RAM. The disabled `#computeModeToggle` previews the
+listed below it smallest-download-first, visible but disabled with a `♛` crown
+and their estimated download and peak RAM. The disabled `#computeModeToggle` previews the
 browser-only / server-side choice; every planned pack is a browser-only WASM
 build. Keep the VIP options disabled until a pack is actually packaged. The architecture audit and next milestones are in
 `docs/automation-architecture.md`.

@@ -130,6 +130,11 @@
     border-bottom-color: var(--studio-hairline);
   }
 
+  #studio .sidebarFooter {
+    background: var(--studio-surface);
+    border-top-color: var(--studio-hairline);
+  }
+
   #studio .studioBarBtn,
   #studio .studioCloseBtn {
     background: transparent;

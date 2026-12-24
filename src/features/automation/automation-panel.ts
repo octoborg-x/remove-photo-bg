@@ -40,8 +40,18 @@ import { DEFAULT_MASK_ADJUST } from '../background-removal/mask-postprocess';
 import { SceneAssetCache } from '../scenes/assets';
 import { FREE_SCENES, defaultScene, sceneById } from '../scenes/catalog';
 import { LOOK_PRESETS } from '../scenes/effects/effect-presets';
-import { applyLook } from '../scenes/effects/effect-state';
-import { defaultEffects } from '../scenes/effects/effect-types';
+import { applyLook, clampEffects } from '../scenes/effects/effect-state';
+import {
+  FINISHING_SLIDER_IDS,
+  LIGHTING_CONTROL_IDS,
+  TONE_CONTROL_IDS,
+  defaultEffects,
+  type EffectSliderId,
+  type FinishingControls,
+  type LightingControls,
+  type SceneEffectsState,
+  type ToneControls,
+} from '../scenes/effects/effect-types';
 import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_SIZE_PRESET_ID,
@@ -128,6 +138,73 @@ function createEl<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
+interface EffectSliderSpec {
+  id: EffectSliderId;
+  label: string;
+  min: number;
+  max: number;
+  signed: boolean;
+}
+
+const EFFECT_SLIDER_SPECS: readonly EffectSliderSpec[] = [
+  { id: 'softLight', label: 'Soft light', min: 0, max: 100, signed: false },
+  { id: 'warmLight', label: 'Warm light', min: 0, max: 100, signed: false },
+  { id: 'coolLight', label: 'Cool light', min: 0, max: 100, signed: false },
+  { id: 'rimLight', label: 'Rim light', min: 0, max: 100, signed: false },
+  { id: 'exposure', label: 'Exposure', min: -100, max: 100, signed: true },
+  { id: 'contrast', label: 'Contrast', min: -100, max: 100, signed: true },
+  { id: 'highlights', label: 'Highlights', min: -100, max: 100, signed: true },
+  { id: 'shadows', label: 'Shadows', min: -100, max: 100, signed: true },
+  { id: 'temperature', label: 'Temperature', min: -100, max: 100, signed: true },
+  { id: 'tint', label: 'Tint', min: -100, max: 100, signed: true },
+  { id: 'saturation', label: 'Saturation', min: -100, max: 100, signed: true },
+  { id: 'vibrance', label: 'Vibrance', min: -100, max: 100, signed: true },
+  { id: 'vignette', label: 'Vignette', min: 0, max: 100, signed: false },
+  { id: 'grain', label: 'Film grain', min: 0, max: 100, signed: false },
+];
+
+const EFFECT_SLIDER_IDS: readonly EffectSliderId[] = [
+  ...LIGHTING_CONTROL_IDS,
+  ...TONE_CONTROL_IDS,
+  ...FINISHING_SLIDER_IDS,
+];
+
+function effectDomId(id: EffectSliderId): string {
+  return `autoEffect${id[0].toUpperCase()}${id.slice(1)}`;
+}
+
+function effectSliderTemplate(spec: EffectSliderSpec): string {
+  const id = effectDomId(spec.id);
+  return `
+    <div>
+      <div class="automationRangeRow">
+        <label for="${id}">${spec.label}</label>
+        <span id="${id}Val" class="automationVal">0</span>
+      </div>
+      <input id="${id}" type="range" min="${spec.min}" max="${spec.max}" step="1" value="0" />
+    </div>`;
+}
+
+function effectGroupTemplate(ids: readonly EffectSliderId[]): string {
+  const specs = ids
+    .map((id) => EFFECT_SLIDER_SPECS.find((spec) => spec.id === id))
+    .filter((spec): spec is EffectSliderSpec => Boolean(spec));
+  return specs.map(effectSliderTemplate).join('');
+}
+
+function readEffectValue(effects: SceneEffectsState, id: EffectSliderId): number {
+  if (id in effects.tone) return effects.tone[id as keyof ToneControls];
+  if (id in effects.lighting) return effects.lighting[id as keyof LightingControls];
+  return effects.finishing[id as keyof Pick<FinishingControls, 'vignette' | 'grain'>];
+}
+
+function effectDisplay(id: EffectSliderId, value: number): string {
+  const spec = EFFECT_SLIDER_SPECS.find((s) => s.id === id);
+  const rounded = Math.round(value);
+  if (!spec?.signed) return `${rounded}%`;
+  return `${rounded > 0 ? '+' : ''}${rounded}`;
+}
+
 function initialBundle(): AutomationPreselectionBundle {
   const defaultPlatform = defaultSocialPlatform();
   return {
@@ -189,13 +266,93 @@ function template(): string {
             <h3 class="automationTitle">Automation</h3>
             <span id="automationSummaryPill" class="automationSummaryPill">PNG · Transparent</span>
           </div>
-          <label class="automationSampleField" for="automationSampleSelect">
-            <span>Preview</span>
-            <select id="automationSampleSelect" aria-label="Sample preview image">
-              ${sampleOpts}
-              <option value="active">Active Studio cut-out</option>
-            </select>
-          </label>
+          <div class="automationStageBarRight">
+            <label class="automationSampleField" for="automationSampleSelect">
+              <span>Preview</span>
+              <select id="automationSampleSelect" aria-label="Sample preview image">
+                <option value="active">Active Studio cut-out</option>
+                ${sampleOpts}
+              </select>
+            </label>
+            <button
+              id="automationStartBtn"
+              type="button"
+              class="automationStartBtn"
+              disabled
+              aria-describedby="automationBatchNote"
+              title="Queue at least one image to start"
+            >
+              <svg class="automationStartIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.3-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z" />
+              </svg>
+              <span id="automationStartLabel" class="automationStartLabel">Start batch</span>
+            </button>
+            <div class="automationMenuWrap libraryMenuWrap">
+              <button
+                id="automationMenuBtn"
+                type="button"
+                class="libraryMenuBtn"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="automationMenu"
+                aria-label="Automation options"
+                title="Automation options"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="12" cy="5" r="1" />
+                  <circle cx="12" cy="12" r="1" />
+                  <circle cx="12" cy="19" r="1" />
+                </svg>
+              </button>
+              <div id="automationMenu" class="libraryMenu automationMenu" role="menu" aria-label="Automation options" hidden>
+                <p class="libraryMenuLabel automationMenuGroup">Engine controls</p>
+                <button id="automationEngineSyncToggle" type="button" class="libraryMenuItem" role="menuitemcheckbox" aria-checked="false">
+                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" /><path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
+                  </svg>
+                  <span class="libraryMenuLabel">Current config</span>
+                  <span id="automationEngineSyncState" class="libraryMenuState">Off</span>
+                  <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
+                </button>
+                <button id="automationEngineDefaultBtn" type="button" class="libraryMenuItem" role="menuitem">
+                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" />
+                  </svg>
+                  <span class="libraryMenuLabel">Load default</span>
+                </button>
+                <div class="libraryMenuDivider" role="separator"></div>
+                <p class="libraryMenuLabel automationMenuGroup">Editor tools</p>
+                <button id="automationEditorSyncToggle" type="button" class="libraryMenuItem" role="menuitemcheckbox" aria-checked="false">
+                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" /><path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
+                  </svg>
+                  <span class="libraryMenuLabel">Current config</span>
+                  <span id="automationEditorSyncState" class="libraryMenuState">Off</span>
+                  <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
+                </button>
+                <button id="automationEditorDefaultBtn" type="button" class="libraryMenuItem" role="menuitem">
+                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" />
+                  </svg>
+                  <span class="libraryMenuLabel">Load default</span>
+                </button>
+                <div class="libraryMenuDivider" role="separator"></div>
+                <p class="libraryMenuLabel automationMenuGroup">Preset sets</p>
+                <button id="automationLoadSetBtn" type="button" class="libraryMenuItem" role="menuitem">
+                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
+                  </svg>
+                  <span class="libraryMenuLabel">Load selected set</span>
+                </button>
+                <button id="automationDeleteSetBtn" type="button" class="libraryMenuItem" role="menuitem">
+                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13" /><path d="M9 7V4h6v3" />
+                  </svg>
+                  <span class="libraryMenuLabel">Delete selected set</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="automationPreviewStage" class="automationPreviewStage">
@@ -206,15 +363,12 @@ function template(): string {
             height="680"
             aria-label="Automation live sample preview"
           ></canvas>
-          <div id="automationSocialFrame" class="automationSocialFrame" hidden>
-            <span id="automationSocialFrameLabel" class="automationSocialFrameLabel"></span>
-          </div>
+          <div id="automationSocialFrame" class="automationSocialFrame" aria-label="Social crop preview" hidden></div>
         </div>
 
         <div class="automationStageFoot">
           <div class="automationSavedRow">
             <select id="automationSavedSelect" aria-label="Saved automation sets"></select>
-            <button id="automationLoadSetBtn" type="button" class="automationBtn">Load</button>
             <input
               id="automationSetName"
               type="text"
@@ -223,21 +377,10 @@ function template(): string {
               aria-label="Preset set name"
             />
             <button id="automationSaveSetBtn" type="button" class="automationBtn">Save set</button>
-            <button id="automationDeleteSetBtn" type="button" class="automationBtn automationBtn--danger">Delete</button>
           </div>
           <div class="automationFootActions">
             <button id="automationApplyStudioBtn" type="button" class="automationBtn automationBtn--primary">
               Apply to Studio tabs
-            </button>
-            <button
-              id="automationStartBtn"
-              type="button"
-              class="automationStartBtn btn-obsidian"
-              disabled
-              aria-describedby="automationBatchNote"
-              title="Queue at least one image to start"
-            >
-              Start batch
             </button>
           </div>
         </div>
@@ -307,12 +450,15 @@ function template(): string {
           </details>
 
           <!-- Photo Preselections -->
-          <details id="automationPhotoSection" class="automationAcc" open>
+          <details id="automationPhotoSection" class="automationAcc" data-sync="off" open>
             <summary class="automationAccHead">
               <span>Photo settings</span>
               <span id="automationPhotoMeta" class="automationAccMeta">PNG</span>
             </summary>
-            <div class="automationAccBody">
+            <p id="automationPhotoSyncNote" class="automationSyncNote" hidden>
+              Synced with the current Studio engine controls.
+            </p>
+            <div id="automationPhotoBody" class="automationAccBody">
               <div class="automationRangeRow">
                 <label for="autoMaskThreshold">Mask threshold</label>
                 <span id="autoMaskThresholdVal" class="automationVal">off</span>
@@ -347,12 +493,15 @@ function template(): string {
           </details>
 
           <!-- Scene Preselections -->
-          <details id="automationSceneSection" class="automationAcc" open>
+          <details id="automationSceneSection" class="automationAcc" data-sync="off" open>
             <summary class="automationAccHead">
               <span>Scene &amp; effects</span>
               <span id="automationSceneMeta" class="automationAccMeta">On</span>
             </summary>
-            <div class="automationAccBody">
+            <p id="automationSceneSyncNote" class="automationSyncNote" hidden>
+              Synced with the current Studio editor tools.
+            </p>
+            <div id="automationSceneBody" class="automationAccBody">
               <label class="automationCheckRow">
                 <input id="autoSceneEnabled" type="checkbox" checked />
                 <span>Composite cut-out into Scene</span>
@@ -409,10 +558,19 @@ function template(): string {
                   <div>
                     <div class="automationRangeRow">
                       <label for="autoShadowOpacity">Opacity</label>
-                      <span id="autoShadowOpacityVal" class="automationVal">45%</span>
+                      <span id="autoShadowOpacityVal" class="automationVal">100%</span>
                     </div>
-                    <input id="autoShadowOpacity" type="range" min="0" max="100" step="1" value="45" />
+                    <input id="autoShadowOpacity" type="range" min="0" max="200" step="5" value="100" />
                   </div>
+                  <div>
+                    <div class="automationRangeRow">
+                      <label for="autoShadowBlur">Blur</label>
+                      <span id="autoShadowBlurVal" class="automationVal">100%</span>
+                    </div>
+                    <input id="autoShadowBlur" type="range" min="0" max="200" step="5" value="100" />
+                  </div>
+                </div>
+                <div class="automationSplitRow">
                   <div>
                     <div class="automationRangeRow">
                       <label for="autoShadowAngle">Angle</label>
@@ -420,7 +578,19 @@ function template(): string {
                     </div>
                     <input id="autoShadowAngle" type="range" min="-180" max="180" step="1" value="0" />
                   </div>
+                  <div>
+                    <div class="automationRangeRow">
+                      <label for="autoShadowDistance">Distance</label>
+                      <span id="autoShadowDistanceVal" class="automationVal">100%</span>
+                    </div>
+                    <input id="autoShadowDistance" type="range" min="0" max="200" step="5" value="100" />
+                  </div>
                 </div>
+                <div class="automationRangeRow">
+                  <label for="autoShadowBase">Base</label>
+                  <span id="autoShadowBaseVal" class="automationVal">50%</span>
+                </div>
+                <input id="autoShadowBase" type="range" min="0" max="100" step="5" value="50" />
 
                 <label class="automationField" for="autoEffectsLook">
                   <span>Photography look</span>
@@ -432,22 +602,14 @@ function template(): string {
                   <span>Effects active</span>
                 </label>
 
-                <div class="automationSplitRow">
-                  <div>
-                    <div class="automationRangeRow">
-                      <label for="autoEffectsExposure">Exposure</label>
-                      <span id="autoEffectsExposureVal" class="automationVal">0</span>
-                    </div>
-                    <input id="autoEffectsExposure" type="range" min="-50" max="50" step="1" value="0" />
-                  </div>
-                  <div>
-                    <div class="automationRangeRow">
-                      <label for="autoEffectsVignette">Vignette</label>
-                      <span id="autoEffectsVignetteVal" class="automationVal">0%</span>
-                    </div>
-                    <input id="autoEffectsVignette" type="range" min="0" max="100" step="1" value="0" />
-                  </div>
-                </div>
+                <p class="automationGroupLabel">Lighting</p>
+                <div class="automationSplitRow">${effectGroupTemplate(LIGHTING_CONTROL_IDS)}</div>
+
+                <p class="automationGroupLabel">Tone</p>
+                <div class="automationSplitRow">${effectGroupTemplate(TONE_CONTROL_IDS)}</div>
+
+                <p class="automationGroupLabel">Lens &amp; finish</p>
+                <div class="automationSplitRow">${effectGroupTemplate(FINISHING_SLIDER_IDS)}</div>
 
                 <div class="automationSplitRow">
                   <label class="automationField" for="autoSceneSize">
@@ -464,12 +626,15 @@ function template(): string {
           </details>
 
           <!-- Social Preselections -->
-          <details id="automationSocialSection" class="automationAcc" open>
+          <details id="automationSocialSection" class="automationAcc" data-sync="off" open>
             <summary class="automationAccHead">
               <span>Social dimensions</span>
               <span id="automationSocialMeta" class="automationAccMeta">1 size</span>
             </summary>
-            <div class="automationAccBody">
+            <p id="automationSocialSyncNote" class="automationSyncNote" hidden>
+              Synced with the current Studio editor tools.
+            </p>
+            <div id="automationSocialBody" class="automationAccBody">
               <div class="automationSplitRow">
                 <label class="automationField" for="autoSocialPlatform">
                   <span>Platform</span>
@@ -491,7 +656,7 @@ function template(): string {
           <div class="automationLimitsBox">
             <div class="automationLimitRow">
               <span class="automationLimitPlan">Free</span>
-              <span class="automationLimitValue">${FREE_BATCH_LIMIT} images</span>
+              <span class="automationLimitValue">${FREE_BATCH_LIMIT}</span>
             </div>
             <div class="automationLimitRow">
               <span class="automationLimitPlan">VIP</span>
@@ -522,7 +687,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const previewCanvas = must<HTMLCanvasElement>('#automationPreviewCanvas');
   const previewStageEl = must<HTMLElement>('#automationPreviewStage');
   const socialFrameEl = must<HTMLElement>('#automationSocialFrame');
-  const socialFrameLabelEl = must<HTMLElement>('#automationSocialFrameLabel');
   const summaryPillEl = must<HTMLElement>('#automationSummaryPill');
   const feedbackEl = must<HTMLElement>('#automationFeedback');
   const savedSelect = must<HTMLSelectElement>('#automationSavedSelect');
@@ -532,6 +696,26 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const deleteSetBtn = must<HTMLButtonElement>('#automationDeleteSetBtn');
   const applyStudioBtn = must<HTMLButtonElement>('#automationApplyStudioBtn');
   const startBtn = must<HTMLButtonElement>('#automationStartBtn');
+  const startLabelEl = must<HTMLElement>('#automationStartLabel');
+
+  // Automation three-dot menu: sync-with-current switches and default loaders.
+  const menuBtn = must<HTMLButtonElement>('#automationMenuBtn');
+  const menuEl = must<HTMLElement>('#automationMenu');
+  const engineSyncToggle = must<HTMLButtonElement>('#automationEngineSyncToggle');
+  const engineSyncState = must<HTMLElement>('#automationEngineSyncState');
+  const engineDefaultBtn = must<HTMLButtonElement>('#automationEngineDefaultBtn');
+  const editorSyncToggle = must<HTMLButtonElement>('#automationEditorSyncToggle');
+  const editorSyncState = must<HTMLElement>('#automationEditorSyncState');
+  const editorDefaultBtn = must<HTMLButtonElement>('#automationEditorDefaultBtn');
+  const photoSectionEl = must<HTMLElement>('#automationPhotoSection');
+  const photoBodyEl = must<HTMLElement>('#automationPhotoBody');
+  const photoSyncNoteEl = must<HTMLElement>('#automationPhotoSyncNote');
+  const sceneSectionEl = must<HTMLElement>('#automationSceneSection');
+  const sceneBodyEl = must<HTMLElement>('#automationSceneBody');
+  const sceneSyncNoteEl = must<HTMLElement>('#automationSceneSyncNote');
+  const socialSectionEl = must<HTMLElement>('#automationSocialSection');
+  const socialBodyEl = must<HTMLElement>('#automationSocialBody');
+  const socialSyncNoteEl = must<HTMLElement>('#automationSocialSyncNote');
 
   // Batch queue controls (Library + files/folder)
   const queueBadgeEl = must<HTMLElement>('#automationQueueBadge');
@@ -576,14 +760,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const shadowEnabledInput = must<HTMLInputElement>('#autoShadowEnabled');
   const shadowOpacityInput = must<HTMLInputElement>('#autoShadowOpacity');
   const shadowOpacityValEl = must<HTMLElement>('#autoShadowOpacityVal');
+  const shadowBlurInput = must<HTMLInputElement>('#autoShadowBlur');
+  const shadowBlurValEl = must<HTMLElement>('#autoShadowBlurVal');
   const shadowAngleInput = must<HTMLInputElement>('#autoShadowAngle');
   const shadowAngleValEl = must<HTMLElement>('#autoShadowAngleVal');
+  const shadowDistanceInput = must<HTMLInputElement>('#autoShadowDistance');
+  const shadowDistanceValEl = must<HTMLElement>('#autoShadowDistanceVal');
+  const shadowBaseInput = must<HTMLInputElement>('#autoShadowBase');
+  const shadowBaseValEl = must<HTMLElement>('#autoShadowBaseVal');
   const effectsLookSelect = must<HTMLSelectElement>('#autoEffectsLook');
   const effectsEnabledInput = must<HTMLInputElement>('#autoEffectsEnabled');
-  const effectsExposureInput = must<HTMLInputElement>('#autoEffectsExposure');
-  const effectsExposureValEl = must<HTMLElement>('#autoEffectsExposureVal');
-  const effectsVignetteInput = must<HTMLInputElement>('#autoEffectsVignette');
-  const effectsVignetteValEl = must<HTMLElement>('#autoEffectsVignetteVal');
+  const effectInputs = new Map<EffectSliderId, HTMLInputElement>();
+  const effectValueEls = new Map<EffectSliderId, HTMLElement>();
+  for (const id of EFFECT_SLIDER_IDS) {
+    effectInputs.set(id, must<HTMLInputElement>(`#${effectDomId(id)}`));
+    effectValueEls.set(id, must<HTMLElement>(`#${effectDomId(id)}Val`));
+  }
   const sceneSizeSelect = must<HTMLSelectElement>('#autoSceneSize');
   const sceneFormatSelect = must<HTMLSelectElement>('#autoSceneFormat');
 
@@ -603,44 +795,145 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   let syncedOnce = false;
   let batchRunning = false;
   let batchCancelRequested = false;
+  let engineSync = false;
+  let editorSync = false;
+  let sampleChosen = false;
 
   const setFeedback = (message: string): void => {
     feedbackEl.textContent = message;
   };
 
+  function applyStudioPhotoSettings(): void {
+    if (!options.getPhotoSettings) return;
+    const p = options.getPhotoSettings();
+    bundle.photo = {
+      mask: { ...p.mask },
+      background: { ...p.background },
+      format: p.format,
+    };
+  }
+
+  function applyStudioSceneSettings(): void {
+    if (!options.getSceneSettings) return;
+    const s = options.getSceneSettings();
+    bundle.scene = {
+      ...s,
+      adjustments: clampAdjustments({ ...s.adjustments, shadow: { ...s.adjustments.shadow } }),
+      effects: {
+        enabled: s.effects.enabled,
+        activeLookId: s.effects.activeLookId,
+        lighting: { ...s.effects.lighting },
+        tone: { ...s.effects.tone },
+        finishing: { ...s.effects.finishing },
+      },
+    };
+  }
+
+  function applyStudioSocialSettings(): void {
+    if (!options.getSocialSettings) return;
+    const soc = options.getSocialSettings();
+    bundle.social = {
+      platformId: soc.platformId,
+      formatIds: [...soc.formatIds],
+      source: soc.source,
+    };
+  }
+
   function syncFromStudioIfNeeded(): void {
     if (syncedOnce) return;
     syncedOnce = true;
-    if (options.getPhotoSettings) {
-      const p = options.getPhotoSettings();
-      bundle.photo = {
-        mask: { ...p.mask },
-        background: { ...p.background },
-        format: p.format,
-      };
+    applyStudioPhotoSettings();
+    applyStudioSceneSettings();
+    applyStudioSocialSettings();
+  }
+
+  function applySyncUi(): void {
+    photoSectionEl.dataset.sync = String(engineSync);
+    photoBodyEl.hidden = engineSync;
+    photoSyncNoteEl.hidden = !engineSync;
+    sceneSectionEl.dataset.sync = String(editorSync);
+    sceneBodyEl.hidden = editorSync;
+    sceneSyncNoteEl.hidden = !editorSync;
+    socialSectionEl.dataset.sync = String(editorSync);
+    socialBodyEl.hidden = editorSync;
+    socialSyncNoteEl.hidden = !editorSync;
+
+    engineSyncToggle.setAttribute('aria-checked', String(engineSync));
+    engineSyncToggle.dataset.off = String(!engineSync);
+    engineSyncState.textContent = engineSync ? 'On' : 'Off';
+    editorSyncToggle.setAttribute('aria-checked', String(editorSync));
+    editorSyncToggle.dataset.off = String(!editorSync);
+    editorSyncState.textContent = editorSync ? 'On' : 'Off';
+  }
+
+  function setEngineSync(on: boolean): void {
+    engineSync = on;
+    if (on) applyStudioPhotoSettings();
+    applySyncUi();
+    syncControlsToUi();
+    schedulePreviewRender();
+    setFeedback(
+      on
+        ? 'Engine controls follow the current Studio settings.'
+        : 'Engine controls are custom — edit the Photo settings below.',
+    );
+  }
+
+  function setEditorSync(on: boolean): void {
+    editorSync = on;
+    if (on) {
+      applyStudioSceneSettings();
+      applyStudioSocialSettings();
     }
-    if (options.getSceneSettings) {
-      const s = options.getSceneSettings();
-      bundle.scene = {
-        ...s,
-        adjustments: clampAdjustments({ ...s.adjustments, shadow: { ...s.adjustments.shadow } }),
-        effects: {
-          enabled: s.effects.enabled,
-          activeLookId: s.effects.activeLookId,
-          lighting: { ...s.effects.lighting },
-          tone: { ...s.effects.tone },
-          finishing: { ...s.effects.finishing },
-        },
-      };
+    applySyncUi();
+    syncControlsToUi();
+    schedulePreviewRender();
+    setFeedback(
+      on
+        ? 'Editor tools follow the current Studio settings.'
+        : 'Editor tools are custom — edit the Scene and Social settings below.',
+    );
+  }
+
+  function loadEngineDefaults(): void {
+    engineSync = false;
+    bundle.photo = initialBundle().photo;
+    applySyncUi();
+    syncControlsToUi();
+    schedulePreviewRender();
+    setFeedback('Loaded default engine controls.');
+  }
+
+  function loadEditorDefaults(): void {
+    editorSync = false;
+    const init = initialBundle();
+    bundle.sceneEnabled = init.sceneEnabled;
+    bundle.scene = init.scene;
+    bundle.social = init.social;
+    applySyncUi();
+    syncControlsToUi();
+    schedulePreviewRender();
+    setFeedback('Loaded default editor tools.');
+  }
+
+  function closeAutomationMenu(): void {
+    menuEl.hidden = true;
+    menuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function setEffectValue(id: EffectSliderId, value: number): void {
+    const effects = bundle.scene.effects;
+    const patch: Partial<SceneEffectsState> = { activeLookId: null };
+    if (id in effects.tone) {
+      patch.tone = { ...effects.tone, [id]: value } as ToneControls;
+    } else if (id in effects.lighting) {
+      patch.lighting = { ...effects.lighting, [id]: value } as LightingControls;
+    } else {
+      patch.finishing = { ...effects.finishing, [id]: value } as FinishingControls;
     }
-    if (options.getSocialSettings) {
-      const soc = options.getSocialSettings();
-      bundle.social = {
-        platformId: soc.platformId,
-        formatIds: [...soc.formatIds],
-        source: soc.source,
-      };
-    }
+    bundle.scene.effects = clampEffects({ ...effects, ...patch });
+    syncControlsToUi();
+    schedulePreviewRender();
   }
 
   function renderSocialFormats(): void {
@@ -705,14 +998,23 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     shadowEnabledInput.checked = s.adjustments.shadow.enabled;
     shadowOpacityInput.value = String(Math.round(s.adjustments.shadow.opacity * 100));
     shadowOpacityValEl.textContent = `${Math.round(s.adjustments.shadow.opacity * 100)}%`;
+    shadowBlurInput.value = String(Math.round(s.adjustments.shadow.blur * 100));
+    shadowBlurValEl.textContent = `${Math.round(s.adjustments.shadow.blur * 100)}%`;
     shadowAngleInput.value = String(Math.round(s.adjustments.shadow.angle));
     shadowAngleValEl.textContent = `${s.adjustments.shadow.angle > 0 ? '+' : ''}${Math.round(s.adjustments.shadow.angle)}°`;
+    shadowDistanceInput.value = String(Math.round(s.adjustments.shadow.offset * 100));
+    shadowDistanceValEl.textContent = `${Math.round(s.adjustments.shadow.offset * 100)}%`;
+    shadowBaseInput.value = String(Math.round(s.adjustments.shadow.base * 100));
+    shadowBaseValEl.textContent = `${Math.round(s.adjustments.shadow.base * 100)}%`;
     effectsLookSelect.value = s.effects.activeLookId ?? '';
     effectsEnabledInput.checked = s.effects.enabled;
-    effectsExposureInput.value = String(Math.round(s.effects.tone.exposure));
-    effectsExposureValEl.textContent = `${s.effects.tone.exposure > 0 ? '+' : ''}${Math.round(s.effects.tone.exposure)}`;
-    effectsVignetteInput.value = String(Math.round(s.effects.finishing.vignette));
-    effectsVignetteValEl.textContent = `${Math.round(s.effects.finishing.vignette)}%`;
+    for (const id of EFFECT_SLIDER_IDS) {
+      const value = readEffectValue(s.effects, id);
+      const input = effectInputs.get(id);
+      const valueEl = effectValueEls.get(id);
+      if (input) input.value = String(Math.round(value));
+      if (valueEl) valueEl.textContent = effectDisplay(id, value);
+    }
     sceneSizeSelect.value = s.sizePresetId;
     sceneFormatSelect.value = s.format;
 
@@ -737,16 +1039,20 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (primaryFmt) {
       socialFrameEl.hidden = false;
       socialFrameEl.style.aspectRatio = `${socialAspectRatio(primaryFmt)}`;
-      socialFrameLabelEl.textContent = `${platform.label} · ${primaryFmt.label} (${primaryFmt.width}×${primaryFmt.height})`;
+      const sceneThumb = bundle.sceneEnabled ? (sceneById(s.sceneId)?.thumbnail ?? '') : '';
+      socialFrameEl.style.backgroundImage = sceneThumb ? `url("${sceneThumb}")` : 'none';
     } else {
       socialFrameEl.hidden = true;
+      socialFrameEl.style.backgroundImage = 'none';
     }
 
     // Active studio cut-out option
     const hasActive = allowExternal ? Boolean(options.getProduct?.()) : false;
     const activeOpt = sampleSelect.querySelector<HTMLOptionElement>('option[value="active"]');
     if (activeOpt) activeOpt.disabled = !hasActive;
-    if (sampleSelect.value === 'active' && !hasActive) {
+    if (!sampleChosen && hasActive) {
+      sampleSelect.value = 'active';
+    } else if (sampleSelect.value === 'active' && !hasActive) {
       sampleSelect.value = SAMPLE_OPTIONS[0].id;
     }
   }
@@ -876,12 +1182,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   function updateStartButton(): void {
     if (batchRunning) {
       startBtn.disabled = false;
-      startBtn.textContent = 'Stop batch';
+      startLabelEl.textContent = 'Stop batch';
       startBtn.title = 'Stop after the current image';
       startBtn.dataset.running = 'true';
       return;
     }
-    startBtn.textContent = 'Start batch';
+    startLabelEl.textContent = 'Start batch';
     startBtn.dataset.running = 'false';
     startBtn.disabled = queue.length === 0;
     startBtn.title =
@@ -1336,6 +1642,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   function loadSavedSet(id: string): void {
     const wf = store.get(id) as AutomationPreset | undefined;
     if (!wf || wf.kind !== 'automation') return;
+    engineSync = false;
+    editorSync = false;
+    applySyncUi();
     const photo = store.get(wf.settings.photoPresetId);
     if (photo?.kind === 'photo') {
       bundle.photo = {
@@ -1404,7 +1713,35 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   // ——— Event Wiring ———
 
-  sampleSelect.addEventListener('change', () => schedulePreviewRender());
+  sampleSelect.addEventListener('change', () => {
+    sampleChosen = true;
+    schedulePreviewRender();
+  });
+
+  menuBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = menuEl.hidden;
+    menuEl.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', String(open));
+  });
+  menuEl.addEventListener('click', (event) => event.stopPropagation());
+  document.addEventListener('click', () => closeAutomationMenu());
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !menuEl.hidden) {
+      closeAutomationMenu();
+      menuBtn.focus();
+    }
+  });
+  engineSyncToggle.addEventListener('click', () => setEngineSync(!engineSync));
+  editorSyncToggle.addEventListener('click', () => setEditorSync(!editorSync));
+  engineDefaultBtn.addEventListener('click', () => {
+    closeAutomationMenu();
+    loadEngineDefaults();
+  });
+  editorDefaultBtn.addEventListener('click', () => {
+    closeAutomationMenu();
+    loadEditorDefaults();
+  });
 
   maskThresholdInput.addEventListener('input', () => {
     bundle.photo.mask = { ...bundle.photo.mask, threshold: Number(maskThresholdInput.value) || 0 };
@@ -1508,10 +1845,34 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     syncControlsToUi();
     schedulePreviewRender();
   });
+  shadowBlurInput.addEventListener('input', () => {
+    bundle.scene.adjustments = clampAdjustments({
+      ...bundle.scene.adjustments,
+      shadow: { ...bundle.scene.adjustments.shadow, blur: Number(shadowBlurInput.value) / 100 },
+    });
+    syncControlsToUi();
+    schedulePreviewRender();
+  });
   shadowAngleInput.addEventListener('input', () => {
     bundle.scene.adjustments = clampAdjustments({
       ...bundle.scene.adjustments,
       shadow: { ...bundle.scene.adjustments.shadow, angle: Number(shadowAngleInput.value) },
+    });
+    syncControlsToUi();
+    schedulePreviewRender();
+  });
+  shadowDistanceInput.addEventListener('input', () => {
+    bundle.scene.adjustments = clampAdjustments({
+      ...bundle.scene.adjustments,
+      shadow: { ...bundle.scene.adjustments.shadow, offset: Number(shadowDistanceInput.value) / 100 },
+    });
+    syncControlsToUi();
+    schedulePreviewRender();
+  });
+  shadowBaseInput.addEventListener('input', () => {
+    bundle.scene.adjustments = clampAdjustments({
+      ...bundle.scene.adjustments,
+      shadow: { ...bundle.scene.adjustments.shadow, base: Number(shadowBaseInput.value) / 100 },
     });
     syncControlsToUi();
     schedulePreviewRender();
@@ -1529,24 +1890,10 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     syncControlsToUi();
     schedulePreviewRender();
   });
-  effectsExposureInput.addEventListener('input', () => {
-    bundle.scene.effects = {
-      ...bundle.scene.effects,
-      activeLookId: null,
-      tone: { ...bundle.scene.effects.tone, exposure: Number(effectsExposureInput.value) },
-    };
-    syncControlsToUi();
-    schedulePreviewRender();
-  });
-  effectsVignetteInput.addEventListener('input', () => {
-    bundle.scene.effects = {
-      ...bundle.scene.effects,
-      activeLookId: null,
-      finishing: { ...bundle.scene.effects.finishing, vignette: Number(effectsVignetteInput.value) },
-    };
-    syncControlsToUi();
-    schedulePreviewRender();
-  });
+  for (const id of EFFECT_SLIDER_IDS) {
+    const input = effectInputs.get(id);
+    input?.addEventListener('input', () => setEffectValue(id, Number(input.value)));
+  }
   sceneSizeSelect.addEventListener('change', () => {
     bundle.scene.sizePresetId = sceneSizeSelect.value;
     syncControlsToUi();
@@ -1616,10 +1963,15 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     void startBatch();
   });
   saveSetBtn.addEventListener('click', saveCurrentSet);
+  savedSelect.addEventListener('change', () => {
+    if (savedSelect.value) loadSavedSet(savedSelect.value);
+  });
   loadSetBtn.addEventListener('click', () => {
+    closeAutomationMenu();
     if (savedSelect.value) loadSavedSet(savedSelect.value);
   });
   deleteSetBtn.addEventListener('click', () => {
+    closeAutomationMenu();
     const id = savedSelect.value;
     if (!id) return;
     const existing = store.get(id);
@@ -1661,6 +2013,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function refresh(): void {
     syncFromStudioIfNeeded();
+    if (engineSync) applyStudioPhotoSettings();
+    if (editorSync) {
+      applyStudioSceneSettings();
+      applyStudioSocialSettings();
+    }
+    applySyncUi();
     syncControlsToUi();
     renderQueueUi();
     renderLibraryPicker();
@@ -1668,6 +2026,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     schedulePreviewRender();
   }
 
+  applySyncUi();
   syncControlsToUi(false);
   renderQueueUi();
   renderLibraryPicker(false);

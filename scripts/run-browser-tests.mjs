@@ -3254,8 +3254,10 @@ try {
           library: iconColor('tabLibrary'),
           automation: iconColor('tabAutomation'),
         },
+        activeTabId: activeTab?.id ?? '',
+        activeIconColor: activeTab ? iconColor(activeTab.id) : '',
         activeUnderline: activeTab
-          ? getComputedStyle(activeTab, '::after').backgroundImage
+          ? getComputedStyle(activeTab, '::after').backgroundColor
           : '',
       };
     });
@@ -3277,11 +3279,16 @@ try {
       JSON.stringify(tabIcons),
     );
     record(
-      'the active studio tab underline keeps the logo cyan-blue-purple gradient',
-      tabIcons.activeUnderline.includes('rgb(80, 208, 224)') &&
-        tabIcons.activeUnderline.includes('rgb(80, 144, 240)') &&
-        tabIcons.activeUnderline.includes('rgb(160, 112, 240)'),
-      tabIcons.activeUnderline,
+      'the active studio tab underline matches its icon accent',
+      tabIcons.activeUnderline === tabIcons.activeIconColor &&
+        ['rgb(80, 208, 224)', 'rgb(80, 144, 240)', 'rgb(160, 112, 240)'].includes(
+          tabIcons.activeUnderline,
+        ),
+      JSON.stringify({
+        tab: tabIcons.activeTabId,
+        underline: tabIcons.activeUnderline,
+        icon: tabIcons.activeIconColor,
+      }),
     );
 
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
@@ -3836,13 +3843,13 @@ try {
       };
     });
     record(
-      'the Photo tab kebab holds New image, Editor mode, and Rulers',
+      'the Photo tab kebab holds New image, Download, Editor mode, and Rulers',
       photoMenuState.missing !== true &&
         photoMenuState.wrapHidden === false &&
         photoMenuState.closed &&
         photoMenuState.open &&
         photoMenuState.items.map((i) => i.id).join(',') ===
-          'photoMenuNew,photoEditorModeToggle,photoRulersToggle' &&
+          'photoMenuNew,photoMenuDownload,photoEditorModeToggle,photoRulersToggle' &&
         photoMenuState.items.every((i) => i.label.length > 0 && i.icon) &&
         photoMenuState.newImageHasIcon &&
         !photoMenuState.newImageDisabled &&
@@ -4617,19 +4624,22 @@ try {
       `collapsed ${Math.round(barToggle.collapsedW)} → expanded ${Math.round(barToggle.expandedW)} → collapsed ${Math.round(barToggle.collapsedAgainW)}`,
     );
 
-    // The header runtime chip is a low-key status toggle: it reports the
-    // provider actually in use, then swaps that name for the live usage
-    // percentage on click. It must not open a panel.
+    // The console-header runtime chip is a low-key status toggle: it reports
+    // the provider actually in use, then swaps that name for the live usage
+    // percentage on click. It must not open a panel or resize the console.
     const pill = await page.evaluate(async () => {
-      const sb = document.getElementById('settingsSidebar');
       const pillEl = document.getElementById('enginePill');
+      const consoleToggle = document.getElementById('consoleToggle');
+      const grid = document.querySelector('.studioGrid');
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      if (!pillEl || !sb) return { missing: true };
-      if (sb.dataset.collapsed !== 'true') {
-        document.getElementById('sidebarToggle')?.click();
+      if (!pillEl || !consoleToggle || !grid) return { missing: true };
+      const openedConsole = grid.dataset.console !== 'shown';
+      if (openedConsole) {
+        consoleToggle.click();
         await wait(320);
       }
-      const collapsedW = sb.getBoundingClientRect().width;
+      const card = document.querySelector('.consoleCard');
+      const cardW = card?.getBoundingClientRect().width ?? 0;
       const label = document.getElementById('enginePillLabel')?.textContent?.trim();
       const style = getComputedStyle(pillEl);
       const opacity = Number(style.opacity);
@@ -4640,6 +4650,12 @@ try {
       pillEl.click();
       await wait(220);
       const labelAfterSecondClick = document.getElementById('enginePillLabel')?.textContent?.trim();
+      const afterClickW = card?.getBoundingClientRect().width ?? 0;
+      const stayedOpen = grid.dataset.console === 'shown';
+      if (openedConsole) {
+        consoleToggle.click();
+        await wait(220);
+      }
       return {
         label,
         labelAfterClick,
@@ -4649,12 +4665,13 @@ try {
         opacity,
         expanded: pillEl.getAttribute('aria-expanded'),
         hasPopover,
-        collapsedW,
-        afterClickW: sb.getBoundingClientRect().width,
+        cardW,
+        afterClickW,
+        stayedOpen,
       };
     });
     record(
-      'the header runtime chip toggles CPU/GPU and live usage without opening a panel',
+      'the console runtime chip toggles CPU/GPU and live usage without opening a panel',
       pill.missing !== true &&
         /^(GPU|CPU)$/.test(pill.label || '') &&
         /^\d+%$/.test(pill.labelAfterClick || '') &&
@@ -4665,8 +4682,9 @@ try {
         pill.opacity <= 0.9 &&
         pill.expanded === null &&
         pill.hasPopover === false &&
-        Math.abs((pill.afterClickW ?? 0) - (pill.collapsedW ?? 0)) < 1,
-      `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.hasPopover} width ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
+        pill.stayedOpen &&
+        Math.abs((pill.afterClickW ?? 0) - (pill.cardW ?? 0)) < 1,
+      `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.hasPopover} width ${Math.round(pill.cardW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
     );
 
     // Expand + collapse via the in-sidebar close button.

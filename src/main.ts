@@ -301,6 +301,7 @@ const photoMenuWrapEl = document.getElementById('photoMenuWrap');
 const photoMenuBtn = document.getElementById('photoMenuBtn') as HTMLButtonElement | null;
 const photoMenuEl = document.getElementById('photoMenu');
 const photoMenuNewEl = document.getElementById('photoMenuNew') as HTMLButtonElement | null;
+const photoMenuDownloadEl = document.getElementById('photoMenuDownload') as HTMLButtonElement | null;
 const photoEditorModeToggleEl = document.getElementById('photoEditorModeToggle') as HTMLButtonElement | null;
 const photoEditorModeStateEl = document.getElementById('photoEditorModeState');
 const photoRulersToggleEl = document.getElementById('photoRulersToggle') as HTMLButtonElement | null;
@@ -5284,6 +5285,14 @@ photoMenuEl?.addEventListener('click', (e) => e.stopPropagation());
 photoMenuNewEl?.addEventListener('click', () => {
   closePhotoMenu();
   chooseFile();
+});
+photoMenuDownloadEl?.addEventListener('click', () => {
+  closePhotoMenu();
+  if (downloadImageBtn.hidden || !downloadImageBtn.getAttribute('href')) {
+    log('Process a photo before downloading.');
+    return;
+  }
+  downloadImageBtn.click();
 });
 photoEditorModeToggleEl?.addEventListener('click', () => setPhotoEditorMode(!photoEditorMode));
 photoRulersToggleEl?.addEventListener('click', () => setPhotoRulersVisible(!photoRulersVisible));

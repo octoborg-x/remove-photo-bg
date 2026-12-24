@@ -1514,16 +1514,6 @@
         </div>
         <div class="flex items-center gap-2">
           <button
-            id="enginePill"
-            type="button"
-            class="aiModelPill"
-            aria-label="Execution runtime status"
-            title="Toggle the runtime label and live usage"
-          >
-            <span id="enginePillDot" class="aiModelPillDot" aria-hidden="true"></span>
-            <span id="enginePillLabel" class="aiModelPillLabel">CPU</span>
-          </button>
-          <button
             id="consoleToggle"
             type="button"
             class="studioBarBtn"
@@ -1629,12 +1619,15 @@
                   <div id="photoMenu" class="libraryMenu" role="menu" aria-label="Photo options" hidden>
                     <button id="photoMenuNew" type="button" class="libraryMenuItem" role="menuitem">
                       <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="3" width="18" height="18" rx="3" />
-                        <circle cx="8.5" cy="8.5" r="1.5" />
-                        <path d="m21 15-5-5L5 21" />
-                        <path d="M17.5 3.5v4M15.5 5.5h4" />
+                        <path d="M12 5v14M5 12h14" />
                       </svg>
                       <span class="libraryMenuLabel">New image</span>
+                    </button>
+                    <button id="photoMenuDownload" type="button" class="libraryMenuItem" role="menuitem">
+                      <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
+                      </svg>
+                      <span class="libraryMenuLabel">Download</span>
                     </button>
                     <div class="libraryMenuDivider" role="separator"></div>
                     <button
@@ -2695,6 +2688,16 @@
                   </button>
                 </div>
                 <div class="flex items-center gap-2">
+                  <button
+                    id="enginePill"
+                    type="button"
+                    class="aiModelPill consoleEnginePill"
+                    aria-label="Execution runtime status"
+                    title="Toggle the runtime label and live usage"
+                  >
+                    <span id="enginePillDot" class="aiModelPillDot" aria-hidden="true"></span>
+                    <span id="enginePillLabel" class="aiModelPillLabel">CPU</span>
+                  </button>
                   <button id="copyReport" type="button" class="copyReportBtn" title="Copy a diagnostic report for support" aria-label="Copy diagnostic report">
                     Copy report
                   </button>

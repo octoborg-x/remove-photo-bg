@@ -76,6 +76,10 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toMatch(/cutoutForItem\(item, bundle\.photo\.engine\)/);
     expect(MAIN).toMatch(/withEnginePreset\(engine, async \(\) =>/);
     expect(MAIN).toMatch(/applyEnginePresetSettings\(settings\.engine\)/);
+    expect(AUTOMATION_PANEL).toContain('id="automationEngineFields"');
+    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = engineSync/);
+    expect(AUTOMATION_PANEL).toMatch(/bundle\.photo\.engine = \{ \.\.\.DEFAULT_ENGINE_SETTINGS \}/);
+    expect(AUTOMATION_PANEL).toContain('function applyStudioEngineSettings');
   });
 
   it('uses the selected scene thumb in the social frame and prefers a fresh cut-out', () => {

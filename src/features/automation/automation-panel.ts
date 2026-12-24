@@ -432,45 +432,47 @@ function template(): string {
                 <select id="autoPhotoFormat">${formatOpts}</select>
               </label>
 
-              <p class="automationGroupLabel">Engine controls</p>
+              <div id="automationEngineFields" class="automationEngineFields">
+                <p class="automationGroupLabel">Engine controls</p>
 
-              <label class="automationField" for="autoTileGrid">
-                <span>Tiling</span>
-                <select id="autoTileGrid">
-                  <option value="1">Off — one 512px pass</option>
-                  <option value="2">2 × 2 tiles — sharper edges</option>
-                  <option value="3">3 × 3 tiles — maximum detail</option>
-                  <option value="4">4 × 4 tiles — extreme detail</option>
-                </select>
-              </label>
+                <label class="automationField" for="autoTileGrid">
+                  <span>Tiling</span>
+                  <select id="autoTileGrid">
+                    <option value="1">Off — one 512px pass</option>
+                    <option value="2">2 × 2 tiles — sharper edges</option>
+                    <option value="3">3 × 3 tiles — maximum detail</option>
+                    <option value="4">4 × 4 tiles — extreme detail</option>
+                  </select>
+                </label>
 
-              <label class="automationField" for="autoRefineEnabled">
-                <span>Edge refinement</span>
-                <select id="autoRefineEnabled">
-                  <option value="on">On — guided-filter edge sharpening</option>
-                  <option value="off">Off — raw Stage-1 mask</option>
-                </select>
-              </label>
+                <label class="automationField" for="autoRefineEnabled">
+                  <span>Edge refinement</span>
+                  <select id="autoRefineEnabled">
+                    <option value="on">On — guided-filter edge sharpening</option>
+                    <option value="off">Off — raw Stage-1 mask</option>
+                  </select>
+                </label>
 
-              <div class="automationRangeRow">
-                <label for="autoRefineStrength">Refine strength</label>
-                <span id="autoRefineStrengthVal" class="automationVal">0.50</span>
+                <div class="automationRangeRow">
+                  <label for="autoRefineStrength">Refine strength</label>
+                  <span id="autoRefineStrengthVal" class="automationVal">0.50</span>
+                </div>
+                <input id="autoRefineStrength" type="range" min="0" max="100" step="1" value="50" />
+
+                <div class="automationRangeRow">
+                  <label for="autoRefineSensitivity">Edge sensitivity</label>
+                  <span id="autoRefineSensitivityVal" class="automationVal">1.00</span>
+                </div>
+                <input id="autoRefineSensitivity" type="range" min="5" max="400" step="5" value="100" />
+
+                <label class="automationField" for="autoIslandCleanup">
+                  <span>Island cleanup</span>
+                  <select id="autoIslandCleanup">
+                    <option value="fine">Fine — keep small detail</option>
+                    <option value="strict">Strict — remove speckle</option>
+                  </select>
+                </label>
               </div>
-              <input id="autoRefineStrength" type="range" min="0" max="100" step="1" value="50" />
-
-              <div class="automationRangeRow">
-                <label for="autoRefineSensitivity">Edge sensitivity</label>
-                <span id="autoRefineSensitivityVal" class="automationVal">1.00</span>
-              </div>
-              <input id="autoRefineSensitivity" type="range" min="5" max="400" step="5" value="100" />
-
-              <label class="automationField" for="autoIslandCleanup">
-                <span>Island cleanup</span>
-                <select id="autoIslandCleanup">
-                  <option value="fine">Fine — keep small detail</option>
-                  <option value="strict">Strict — remove speckle</option>
-                </select>
-              </label>
             </div>
           </details>
 
@@ -698,7 +700,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const editorSyncState = mustGlobal<HTMLElement>('#automationEditorSyncState');
   const editorDefaultBtn = mustGlobal<HTMLButtonElement>('#automationEditorDefaultBtn');
   const photoSectionEl = must<HTMLElement>('#automationPhotoSection');
-  const photoBodyEl = must<HTMLElement>('#automationPhotoBody');
+  const engineFieldsEl = must<HTMLElement>('#automationEngineFields');
   const photoSyncNoteEl = must<HTMLElement>('#automationPhotoSyncNote');
   const sceneSectionEl = must<HTMLElement>('#automationSceneSection');
   const sceneBodyEl = must<HTMLElement>('#automationSceneBody');
@@ -815,6 +817,11 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     };
   }
 
+  function applyStudioEngineSettings(): void {
+    if (!options.getPhotoSettings) return;
+    bundle.photo.engine = { ...options.getPhotoSettings().engine };
+  }
+
   function applyStudioSceneSettings(): void {
     if (!options.getSceneSettings) return;
     const s = options.getSceneSettings();
@@ -851,7 +858,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function applySyncUi(): void {
     photoSectionEl.dataset.sync = String(engineSync);
-    photoBodyEl.hidden = engineSync;
+    engineFieldsEl.hidden = engineSync;
     photoSyncNoteEl.hidden = !engineSync;
     sceneSectionEl.dataset.sync = String(editorSync);
     sceneBodyEl.hidden = editorSync;
@@ -870,7 +877,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function setEngineSync(on: boolean): void {
     engineSync = on;
-    if (on) applyStudioPhotoSettings();
+    if (on) applyStudioEngineSettings();
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
@@ -899,7 +906,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function loadEngineDefaults(): void {
     engineSync = false;
-    bundle.photo = initialBundle().photo;
+    bundle.photo.engine = { ...DEFAULT_ENGINE_SETTINGS };
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
@@ -2076,7 +2083,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function refresh(): void {
     syncFromStudioIfNeeded();
-    if (engineSync) applyStudioPhotoSettings();
+    if (engineSync) applyStudioEngineSettings();
     if (editorSync) {
       applyStudioSceneSettings();
       applyStudioSocialSettings();

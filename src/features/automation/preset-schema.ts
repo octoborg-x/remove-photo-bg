@@ -8,6 +8,7 @@ import {
   type BackgroundChoice,
 } from '../background-removal/background-color';
 import { DEFAULT_EXPORT_FORMAT, isExportFormat } from '../background-removal/export-image';
+import { isIslandCleanup } from '../background-removal/island-cleanup';
 import { DEFAULT_MASK_ADJUST, type MaskAdjust } from '../background-removal/mask-postprocess';
 import {
   SOCIAL_PLATFORMS,
@@ -31,9 +32,11 @@ import {
   isSceneExportFormat,
 } from '../scenes/scene-editor';
 import {
+  DEFAULT_ENGINE_SETTINGS,
   PRESET_KINDS,
   PRESET_NAME_MAX,
   PRESET_SCHEMA_VERSION,
+  type AutomationEngineSettings,
   type AutomationPresetSettings,
   type CustomSceneBackgroundRef,
   type PhotoPresetSettings,
@@ -83,6 +86,33 @@ export function newPresetId(now: number = Date.now()): string {
 
 // ——— Per-kind normalisers ———
 
+function normalizeEngineSettings(input: unknown): AutomationEngineSettings {
+  const src = isRecord(input) ? input : {};
+  const grid = Math.round(clampNumber(src.tileGrid, 1, 4, DEFAULT_ENGINE_SETTINGS.tileGrid));
+  return {
+    tileGrid: Math.min(4, Math.max(1, grid)) as AutomationEngineSettings['tileGrid'],
+    refineEnabled:
+      typeof src.refineEnabled === 'boolean'
+        ? src.refineEnabled
+        : DEFAULT_ENGINE_SETTINGS.refineEnabled,
+    refineStrength: clampNumber(
+      src.refineStrength,
+      0,
+      1,
+      DEFAULT_ENGINE_SETTINGS.refineStrength,
+    ),
+    refineEdgeSensitivity: clampNumber(
+      src.refineEdgeSensitivity,
+      0.05,
+      4,
+      DEFAULT_ENGINE_SETTINGS.refineEdgeSensitivity,
+    ),
+    islandCleanup: isIslandCleanup(src.islandCleanup)
+      ? src.islandCleanup
+      : DEFAULT_ENGINE_SETTINGS.islandCleanup,
+  };
+}
+
 export function normalizePhotoSettings(input: unknown): PhotoPresetSettings {
   const src = isRecord(input) ? input : {};
   const maskSrc = isRecord(src.mask) ? src.mask : {};
@@ -101,6 +131,7 @@ export function normalizePhotoSettings(input: unknown): PhotoPresetSettings {
     mask,
     background,
     format: isExportFormat(src.format) ? src.format : DEFAULT_EXPORT_FORMAT,
+    engine: normalizeEngineSettings(src.engine),
   };
 }
 

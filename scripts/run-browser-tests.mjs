@@ -642,6 +642,10 @@ try {
         automationInert: document.getElementById('panelAutomation')?.inert === true,
         automationStartPresent: !!document.querySelector('.automationStartBtn'),
         automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
+        automationStartInTitle: !!document.querySelector('.automationStageBarRight #automationStartBtn'),
+        automationMenuInTabs: !!document.querySelector('#studioTabActions #automationMenuWrap') &&
+          !document.querySelector('#panelAutomation #automationMenuWrap'),
+        automationMenuHiddenOutside: document.getElementById('automationMenuWrap')?.hidden === true,
         automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
         actionsInResult: !!document.querySelector(
           '#stepResultHead .resultActions #downloadMenuBtn',
@@ -664,8 +668,11 @@ try {
         !tabsState.automationInert &&
         tabsState.automationStartPresent &&
         tabsState.automationStartDisabled &&
+        tabsState.automationStartInTitle &&
+        tabsState.automationMenuInTabs &&
+        tabsState.automationMenuHiddenOutside &&
         tabsState.automationWorkspaceState === 'available',
-      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} workspaceState ${tabsState.automationWorkspaceState}`,
+      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} title ${tabsState.automationStartInTitle} menu ${tabsState.automationMenuInTabs}/${tabsState.automationMenuHiddenOutside} workspaceState ${tabsState.automationWorkspaceState}`,
     );
     record(
       'the Automation tab carries a VIP crown badge and the engine lists free + planned VIP models in one picker',
@@ -689,6 +696,40 @@ try {
     await page.waitForFunction(
       () => document.getElementById('panelAutomation')?.hidden === false,
       { timeout: 30000 },
+    );
+    const automationMenuFrame = await page.evaluate(() => {
+      const wrap = document.getElementById('automationMenuWrap');
+      const menu = document.getElementById('automationMenu');
+      const btn = document.getElementById('automationMenuBtn');
+      btn?.click();
+      const opened = wrap?.hidden === false && menu?.hidden === false;
+      const items = menu?.querySelectorAll('.libraryMenuItem').length ?? 0;
+      const groups = [...(menu?.querySelectorAll('.automationMenuGroup') ?? [])].map(
+        (group) => group.textContent?.trim() ?? '',
+      );
+      btn?.click();
+      return {
+        opened,
+        closed: menu?.hidden === true,
+        items,
+        groups,
+        inTabs: !!document.querySelector('#studioTabActions #automationMenuWrap'),
+        inPanel: !!document.querySelector('#panelAutomation #automationMenuWrap'),
+        startInTitle: !!document.querySelector('.automationStageBarRight #automationStartBtn'),
+        visible: wrap?.hidden === false,
+      };
+    });
+    record(
+      'the Automation kebab sits in the tab action frame and opens engine, editor and set actions',
+      automationMenuFrame.inTabs &&
+        !automationMenuFrame.inPanel &&
+        automationMenuFrame.startInTitle &&
+        automationMenuFrame.visible &&
+        automationMenuFrame.opened &&
+        automationMenuFrame.closed &&
+        automationMenuFrame.items >= 6 &&
+        automationMenuFrame.groups.join('|') === 'Engine controls|Editor tools|Preset sets',
+      JSON.stringify(automationMenuFrame),
     );
     const queued = await page.evaluate(async () => {
       document.getElementById('automationLibSelectAllBtn')?.click();
@@ -1500,13 +1541,24 @@ try {
       `library ${retouchTabs.libraryHidden} step ${retouchTabs.stepHidden}`,
     );
 
-    // Theme: the toggle pins an explicit mode and flips the page surface. The
-    // colour change is transitioned, so read it after the swap settles.
+    // Theme: the studio menu pins an explicit mode and flips the page surface.
+    // The landing header no longer carries a separate toggle.
     const themeBefore = await page.evaluate(() => ({
+      toggleGone: !document.getElementById('themeToggle'),
+      userIcon: !!document.querySelector('#studioMenuBtn .studioMenuUserIcon circle'),
+      localSession: document.querySelector('.studioMenuProfile strong')?.textContent?.trim() ?? '',
+      modeIcons: [...document.querySelectorAll('[data-theme-mode]')].every(
+        (mode) => !!mode.querySelector('.themeModeIcon svg'),
+      ),
       attr: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
     }));
-    await page.evaluate(() => document.getElementById('themeToggle').click());
+    const targetMode = themeBefore.attr === 'dark' ? 'light' : 'dark';
+    await page.evaluate((mode) => {
+      document.getElementById('studioMenuBtn').click();
+      document.querySelector(`[data-theme-mode="${mode}"]`)?.click();
+      document.getElementById('studioMenuBtn').click();
+    }, targetMode);
     await page
       .waitForFunction(
         (before) => getComputedStyle(document.body).backgroundColor !== before,
@@ -1520,9 +1572,14 @@ try {
       bg: getComputedStyle(document.body).backgroundColor,
     }));
     record(
-      'the theme toggle switches to an explicit mode and repaints the page',
-      (themeAfter.attr === 'light' || themeAfter.attr === 'dark') && themeBefore.bg !== themeAfter.bg,
-      `${themeAfter.attr} (${themeBefore.bg} → ${themeAfter.bg})`,
+      'the studio menu theme modes use icons and repaint the page without a landing toggle',
+      themeBefore.toggleGone &&
+        themeBefore.userIcon &&
+        themeBefore.localSession === 'Local Session' &&
+        themeBefore.modeIcons &&
+        themeAfter.attr === targetMode &&
+        themeBefore.bg !== themeAfter.bg,
+      `toggleGone ${themeBefore.toggleGone} user ${themeBefore.userIcon} session "${themeBefore.localSession}" icons ${themeBefore.modeIcons} ${themeAfter.attr} (${themeBefore.bg} → ${themeAfter.bg})`,
     );
 
     // Swipe the top bar up to enter browser full screen, then pull it down to

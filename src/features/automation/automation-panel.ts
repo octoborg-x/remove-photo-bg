@@ -8,7 +8,6 @@
 
 import {
   AUTOMATION_MAX_CONCURRENCY,
-  FREE_BATCH_LIMIT,
   checkBatchSize,
   type Plan,
 } from './automation-limits';
@@ -22,12 +21,14 @@ import {
 } from './automation-queue';
 import { presetStore, type PresetStore } from './preset-store';
 import type {
+  AutomationEngineSettings,
   AutomationPreset,
   PhotoPresetSettings,
   Preset,
   ScenePresetSettings,
   SocialPresetSettings,
 } from './preset-types';
+import { DEFAULT_ENGINE_SETTINGS } from './preset-types';
 import { DEFAULT_BACKGROUND, toRgba } from '../background-removal/background-color';
 import {
   EXPORT_FORMATS,
@@ -66,6 +67,7 @@ import {
   type SceneExportFormat,
 } from '../scenes/scene-editor';
 import { createCanvasSurface, drawInputFrom, drawScene } from '../scenes/scene-render';
+import { createTabMenu } from '../tab-menu';
 import {
   SOCIAL_PLATFORMS,
   defaultSocialPlatform,
@@ -100,13 +102,17 @@ export interface AutomationPanelOptions {
   /** Log status message to Studio console. */
   log?: (message: string) => void;
   /** Produce the transparent cut-out for one queued image (runs the model). */
-  cutoutForItem?: (item: AutomationQueueItem) => Promise<HTMLCanvasElement | null>;
+  cutoutForItem?: (
+    item: AutomationQueueItem,
+    engine: AutomationEngineSettings,
+  ) => Promise<HTMLCanvasElement | null>;
   /** Current plan: a free batch is capped, a VIP batch is not. */
   getPlan?: () => Plan;
 }
 
 export interface AutomationPanel {
   refresh(): void;
+  setMenuActive(active: boolean): void;
   addLibraryItems(items: readonly AutomationLibrarySource[]): {
     added: number;
     skippedOverflow: number;
@@ -212,6 +218,7 @@ function initialBundle(): AutomationPreselectionBundle {
       mask: { ...DEFAULT_MASK_ADJUST },
       background: { ...DEFAULT_BACKGROUND },
       format: 'png',
+      engine: { ...DEFAULT_ENGINE_SETTINGS },
     },
     sceneEnabled: true,
     scene: {
@@ -287,71 +294,6 @@ function template(): string {
               </svg>
               <span id="automationStartLabel" class="automationStartLabel">Start batch</span>
             </button>
-            <div class="automationMenuWrap libraryMenuWrap">
-              <button
-                id="automationMenuBtn"
-                type="button"
-                class="libraryMenuBtn"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                aria-controls="automationMenu"
-                aria-label="Automation options"
-                title="Automation options"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                  <circle cx="12" cy="5" r="1" />
-                  <circle cx="12" cy="12" r="1" />
-                  <circle cx="12" cy="19" r="1" />
-                </svg>
-              </button>
-              <div id="automationMenu" class="libraryMenu automationMenu" role="menu" aria-label="Automation options" hidden>
-                <p class="libraryMenuLabel automationMenuGroup">Engine controls</p>
-                <button id="automationEngineSyncToggle" type="button" class="libraryMenuItem" role="menuitemcheckbox" aria-checked="false">
-                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" /><path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-                  </svg>
-                  <span class="libraryMenuLabel">Current config</span>
-                  <span id="automationEngineSyncState" class="libraryMenuState">Off</span>
-                  <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
-                </button>
-                <button id="automationEngineDefaultBtn" type="button" class="libraryMenuItem" role="menuitem">
-                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" />
-                  </svg>
-                  <span class="libraryMenuLabel">Load default</span>
-                </button>
-                <div class="libraryMenuDivider" role="separator"></div>
-                <p class="libraryMenuLabel automationMenuGroup">Editor tools</p>
-                <button id="automationEditorSyncToggle" type="button" class="libraryMenuItem" role="menuitemcheckbox" aria-checked="false">
-                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" /><path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-                  </svg>
-                  <span class="libraryMenuLabel">Current config</span>
-                  <span id="automationEditorSyncState" class="libraryMenuState">Off</span>
-                  <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
-                </button>
-                <button id="automationEditorDefaultBtn" type="button" class="libraryMenuItem" role="menuitem">
-                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" />
-                  </svg>
-                  <span class="libraryMenuLabel">Load default</span>
-                </button>
-                <div class="libraryMenuDivider" role="separator"></div>
-                <p class="libraryMenuLabel automationMenuGroup">Preset sets</p>
-                <button id="automationLoadSetBtn" type="button" class="libraryMenuItem" role="menuitem">
-                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
-                  </svg>
-                  <span class="libraryMenuLabel">Load selected set</span>
-                </button>
-                <button id="automationDeleteSetBtn" type="button" class="libraryMenuItem" role="menuitem">
-                  <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13" /><path d="M9 7V4h6v3" />
-                  </svg>
-                  <span class="libraryMenuLabel">Delete selected set</span>
-                </button>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -488,6 +430,46 @@ function template(): string {
               <label class="automationField" for="autoPhotoFormat">
                 <span>Export format</span>
                 <select id="autoPhotoFormat">${formatOpts}</select>
+              </label>
+
+              <p class="automationGroupLabel">Engine controls</p>
+
+              <label class="automationField" for="autoTileGrid">
+                <span>Tiling</span>
+                <select id="autoTileGrid">
+                  <option value="1">Off — one 512px pass</option>
+                  <option value="2">2 × 2 tiles — sharper edges</option>
+                  <option value="3">3 × 3 tiles — maximum detail</option>
+                  <option value="4">4 × 4 tiles — extreme detail</option>
+                </select>
+              </label>
+
+              <label class="automationField" for="autoRefineEnabled">
+                <span>Edge refinement</span>
+                <select id="autoRefineEnabled">
+                  <option value="on">On — guided-filter edge sharpening</option>
+                  <option value="off">Off — raw Stage-1 mask</option>
+                </select>
+              </label>
+
+              <div class="automationRangeRow">
+                <label for="autoRefineStrength">Refine strength</label>
+                <span id="autoRefineStrengthVal" class="automationVal">0.50</span>
+              </div>
+              <input id="autoRefineStrength" type="range" min="0" max="100" step="1" value="50" />
+
+              <div class="automationRangeRow">
+                <label for="autoRefineSensitivity">Edge sensitivity</label>
+                <span id="autoRefineSensitivityVal" class="automationVal">1.00</span>
+              </div>
+              <input id="autoRefineSensitivity" type="range" min="5" max="400" step="5" value="100" />
+
+              <label class="automationField" for="autoIslandCleanup">
+                <span>Island cleanup</span>
+                <select id="autoIslandCleanup">
+                  <option value="fine">Fine — keep small detail</option>
+                  <option value="strict">Strict — remove speckle</option>
+                </select>
               </label>
             </div>
           </details>
@@ -655,10 +637,6 @@ function template(): string {
           <!-- Limits & Notes -->
           <div class="automationLimitsBox">
             <div class="automationLimitRow">
-              <span class="automationLimitPlan">Free</span>
-              <span class="automationLimitValue">${FREE_BATCH_LIMIT}</span>
-            </div>
-            <div class="automationLimitRow">
               <span class="automationLimitPlan">VIP</span>
               <span class="automationLimitValue">Unlimited images</span>
             </div>
@@ -681,6 +659,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (!el) throw new Error(`Automation panel element missing: ${selector}`);
     return el;
   };
+  // The tab action frame lives in the Studio tab strip, outside this panel.
+  const mustGlobal = <T extends HTMLElement>(selector: string): T => {
+    const el = document.querySelector<T>(selector);
+    if (!el) throw new Error(`Studio element missing: ${selector}`);
+    return el;
+  };
 
   // Stage & preset set controls
   const sampleSelect = must<HTMLSelectElement>('#automationSampleSelect');
@@ -690,23 +674,29 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const summaryPillEl = must<HTMLElement>('#automationSummaryPill');
   const feedbackEl = must<HTMLElement>('#automationFeedback');
   const savedSelect = must<HTMLSelectElement>('#automationSavedSelect');
-  const loadSetBtn = must<HTMLButtonElement>('#automationLoadSetBtn');
+  const loadSetBtn = mustGlobal<HTMLButtonElement>('#automationLoadSetBtn');
   const setNameInput = must<HTMLInputElement>('#automationSetName');
   const saveSetBtn = must<HTMLButtonElement>('#automationSaveSetBtn');
-  const deleteSetBtn = must<HTMLButtonElement>('#automationDeleteSetBtn');
+  const deleteSetBtn = mustGlobal<HTMLButtonElement>('#automationDeleteSetBtn');
   const applyStudioBtn = must<HTMLButtonElement>('#automationApplyStudioBtn');
   const startBtn = must<HTMLButtonElement>('#automationStartBtn');
   const startLabelEl = must<HTMLElement>('#automationStartLabel');
 
   // Automation three-dot menu: sync-with-current switches and default loaders.
-  const menuBtn = must<HTMLButtonElement>('#automationMenuBtn');
-  const menuEl = must<HTMLElement>('#automationMenu');
-  const engineSyncToggle = must<HTMLButtonElement>('#automationEngineSyncToggle');
-  const engineSyncState = must<HTMLElement>('#automationEngineSyncState');
-  const engineDefaultBtn = must<HTMLButtonElement>('#automationEngineDefaultBtn');
-  const editorSyncToggle = must<HTMLButtonElement>('#automationEditorSyncToggle');
-  const editorSyncState = must<HTMLElement>('#automationEditorSyncState');
-  const editorDefaultBtn = must<HTMLButtonElement>('#automationEditorDefaultBtn');
+  // It shares the Studio tab action frame with the Photo and Library menus.
+  const menuBtn = mustGlobal<HTMLButtonElement>('#automationMenuBtn');
+  const menuEl = mustGlobal<HTMLElement>('#automationMenu');
+  const tabMenu = createTabMenu({
+    wrap: document.getElementById('automationMenuWrap'),
+    button: menuBtn,
+    menu: menuEl,
+  });
+  const engineSyncToggle = mustGlobal<HTMLButtonElement>('#automationEngineSyncToggle');
+  const engineSyncState = mustGlobal<HTMLElement>('#automationEngineSyncState');
+  const engineDefaultBtn = mustGlobal<HTMLButtonElement>('#automationEngineDefaultBtn');
+  const editorSyncToggle = mustGlobal<HTMLButtonElement>('#automationEditorSyncToggle');
+  const editorSyncState = mustGlobal<HTMLElement>('#automationEditorSyncState');
+  const editorDefaultBtn = mustGlobal<HTMLButtonElement>('#automationEditorDefaultBtn');
   const photoSectionEl = must<HTMLElement>('#automationPhotoSection');
   const photoBodyEl = must<HTMLElement>('#automationPhotoBody');
   const photoSyncNoteEl = must<HTMLElement>('#automationPhotoSyncNote');
@@ -743,6 +733,13 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const bgAlphaInput = must<HTMLInputElement>('#autoBgAlpha');
   const bgAlphaValEl = must<HTMLElement>('#autoBgAlphaVal');
   const photoFormatSelect = must<HTMLSelectElement>('#autoPhotoFormat');
+  const tileGridSelect = must<HTMLSelectElement>('#autoTileGrid');
+  const refineEnabledSelect = must<HTMLSelectElement>('#autoRefineEnabled');
+  const refineStrengthInput = must<HTMLInputElement>('#autoRefineStrength');
+  const refineStrengthValEl = must<HTMLElement>('#autoRefineStrengthVal');
+  const refineSensitivityInput = must<HTMLInputElement>('#autoRefineSensitivity');
+  const refineSensitivityValEl = must<HTMLElement>('#autoRefineSensitivityVal');
+  const islandCleanupSelect = must<HTMLSelectElement>('#autoIslandCleanup');
 
   // Scene preselection controls
   const sceneMetaEl = must<HTMLElement>('#automationSceneMeta');
@@ -792,12 +789,16 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const sampleCanvasCache = new Map<string, HTMLCanvasElement>();
   let renderToken = 0;
   let rafId = 0;
+  let queueListSignature = '';
+  let libraryPickerSignature = '';
+  let savedSetsSignature = '\u0000';
   let syncedOnce = false;
   let batchRunning = false;
   let batchCancelRequested = false;
   let engineSync = false;
   let editorSync = false;
   let sampleChosen = false;
+  let lastActiveProduct: HTMLCanvasElement | null = null;
 
   const setFeedback = (message: string): void => {
     feedbackEl.textContent = message;
@@ -810,6 +811,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       mask: { ...p.mask },
       background: { ...p.background },
       format: p.format,
+      engine: { ...p.engine },
     };
   }
 
@@ -917,8 +919,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   }
 
   function closeAutomationMenu(): void {
-    menuEl.hidden = true;
-    menuBtn.setAttribute('aria-expanded', 'false');
+    tabMenu.close();
   }
 
   function setEffectValue(id: EffectSliderId, value: number): void {
@@ -977,6 +978,13 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     bgAlphaValEl.textContent = `${p.background.alpha}%`;
     photoFormatSelect.value = p.format;
     photoMetaEl.textContent = p.format.toUpperCase();
+    tileGridSelect.value = String(p.engine.tileGrid);
+    refineEnabledSelect.value = p.engine.refineEnabled ? 'on' : 'off';
+    refineStrengthInput.value = String(Math.round(p.engine.refineStrength * 100));
+    refineStrengthValEl.textContent = p.engine.refineStrength.toFixed(2);
+    refineSensitivityInput.value = String(Math.round(p.engine.refineEdgeSensitivity * 100));
+    refineSensitivityValEl.textContent = p.engine.refineEdgeSensitivity.toFixed(2);
+    islandCleanupSelect.value = p.engine.islandCleanup;
 
     // Scene
     const s = bundle.scene;
@@ -1037,17 +1045,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     summaryPillEl.textContent = `${p.format.toUpperCase()} · ${bgLabel}${scenePart}${socialPart}`;
 
     if (primaryFmt) {
-      socialFrameEl.hidden = false;
+      const sceneThumb = sceneById(s.sceneId)?.thumbnail ?? '';
+      socialFrameEl.hidden = !sceneThumb;
+      socialFrameEl.textContent = '';
       socialFrameEl.style.aspectRatio = `${socialAspectRatio(primaryFmt)}`;
-      const sceneThumb = bundle.sceneEnabled ? (sceneById(s.sceneId)?.thumbnail ?? '') : '';
       socialFrameEl.style.backgroundImage = sceneThumb ? `url("${sceneThumb}")` : 'none';
     } else {
       socialFrameEl.hidden = true;
       socialFrameEl.style.backgroundImage = 'none';
     }
 
-    // Active studio cut-out option
-    const hasActive = allowExternal ? Boolean(options.getProduct?.()) : false;
+    // Active studio cut-out option: a fresh cut-out becomes the default preview
+    // again, even if a sample was chosen earlier in the session.
+    const activeProduct = allowExternal ? options.getProduct?.() ?? null : null;
+    if (activeProduct && activeProduct !== lastActiveProduct) sampleChosen = false;
+    lastActiveProduct = activeProduct;
+    const hasActive = Boolean(activeProduct);
     const activeOpt = sampleSelect.querySelector<HTMLOptionElement>('option[value="active"]');
     if (activeOpt) activeOpt.disabled = !hasActive;
     if (!sampleChosen && hasActive) {
@@ -1373,7 +1386,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         setFeedback(`Processing ${i + 1} of ${items.length}: ${item.name}…`);
         let product: HTMLCanvasElement | null = null;
         try {
-          product = await options.cutoutForItem(item);
+          product = await options.cutoutForItem(item, bundle.photo.engine);
         } catch {
           product = null;
         }
@@ -1442,6 +1455,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         : 'Select images from Library, or add a folder or local files.';
     updateStartButton();
 
+    const signature = `${batchRunning ? '1' : '0'}|${queue
+      .map((item) => `${item.id}:${item.previewUrl}`)
+      .join('|')}`;
+    if (signature === queueListSignature) return;
+    queueListSignature = signature;
+
     queueListEl.innerHTML = '';
     if (queue.length === 0) {
       queueListEl.appendChild(createEl('li', 'automationQueueEmpty', 'No images queued yet.'));
@@ -1490,6 +1509,24 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       if (!liveIds.has(id)) selectedLibraryIds.delete(id);
     }
 
+    const queuedLibIds = new Set(
+      queue.map((q) => q.libraryId).filter((id): id is number => typeof id === 'number'),
+    );
+    const signature = [
+      allowExternal ? '1' : '0',
+      batchRunning ? '1' : '0',
+      libraryItems
+        .map((item) => `${item.id}:${item.name}:${item.previewUrl}:${item.hasCutout ? '1' : '0'}`)
+        .join('|'),
+      [...queuedLibIds].sort((a, b) => a - b).join(','),
+      [...selectedLibraryIds].sort((a, b) => a - b).join(','),
+    ].join('~');
+    if (signature === libraryPickerSignature) {
+      updateLibraryPickerButtons();
+      return;
+    }
+    libraryPickerSignature = signature;
+
     libraryListEl.innerHTML = '';
     if (libraryItems.length === 0) {
       libraryListEl.appendChild(
@@ -1501,9 +1538,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     }
 
     libSelectAllBtn.disabled = false;
-    const queuedLibIds = new Set(
-      queue.map((q) => q.libraryId).filter((id): id is number => typeof id === 'number'),
-    );
 
     for (const item of libraryItems) {
       const row = createEl('label', 'automationLibRow');
@@ -1616,27 +1650,31 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   function refreshSavedSets(selectId?: string): void {
     const prev = selectId ?? savedSelect.value;
     const workflows = store.list('automation');
-    savedSelect.innerHTML = '';
-    if (workflows.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'No saved preset sets';
-      savedSelect.appendChild(opt);
-      savedSelect.disabled = true;
-      loadSetBtn.disabled = true;
-      deleteSetBtn.disabled = true;
-      return;
+    const signature = workflows.map((wf) => `${wf.id}:${wf.name}`).join('|');
+
+    if (signature !== savedSetsSignature) {
+      savedSetsSignature = signature;
+      savedSelect.innerHTML = '';
+      if (workflows.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No saved preset sets';
+        savedSelect.appendChild(opt);
+      } else {
+        for (const wf of workflows) {
+          const opt = document.createElement('option');
+          opt.value = wf.id;
+          opt.textContent = wf.name;
+          savedSelect.appendChild(opt);
+        }
+      }
     }
-    savedSelect.disabled = false;
-    loadSetBtn.disabled = false;
-    deleteSetBtn.disabled = false;
-    for (const wf of workflows) {
-      const opt = document.createElement('option');
-      opt.value = wf.id;
-      opt.textContent = wf.name;
-      savedSelect.appendChild(opt);
-    }
-    if (prev && workflows.some((w) => w.id === prev)) savedSelect.value = prev;
+
+    const empty = workflows.length === 0;
+    savedSelect.disabled = empty;
+    loadSetBtn.disabled = empty;
+    deleteSetBtn.disabled = empty;
+    if (!empty && prev && workflows.some((wf) => wf.id === prev)) savedSelect.value = prev;
   }
 
   function loadSavedSet(id: string): void {
@@ -1651,6 +1689,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         mask: { ...photo.settings.mask },
         background: { ...photo.settings.background },
         format: photo.settings.format,
+        engine: { ...photo.settings.engine },
       };
     }
     const scene = wf.settings.scenePresetId ? store.get(wf.settings.scenePresetId) : undefined;
@@ -1718,20 +1757,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     schedulePreviewRender();
   });
 
-  menuBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    const open = menuEl.hidden;
-    menuEl.hidden = !open;
-    menuBtn.setAttribute('aria-expanded', String(open));
-  });
-  menuEl.addEventListener('click', (event) => event.stopPropagation());
-  document.addEventListener('click', () => closeAutomationMenu());
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !menuEl.hidden) {
-      closeAutomationMenu();
-      menuBtn.focus();
-    }
-  });
   engineSyncToggle.addEventListener('click', () => setEngineSync(!engineSync));
   editorSyncToggle.addEventListener('click', () => setEditorSync(!editorSync));
   engineDefaultBtn.addEventListener('click', () => {
@@ -1781,6 +1806,43 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   });
   photoFormatSelect.addEventListener('change', () => {
     bundle.photo.format = photoFormatSelect.value as ExportFormat;
+    syncControlsToUi();
+  });
+  tileGridSelect.addEventListener('change', () => {
+    const grid = Number(tileGridSelect.value);
+    bundle.photo.engine = {
+      ...bundle.photo.engine,
+      tileGrid: (grid === 2 || grid === 3 || grid === 4 ? grid : 1) as AutomationEngineSettings['tileGrid'],
+    };
+    syncControlsToUi();
+  });
+  refineEnabledSelect.addEventListener('change', () => {
+    bundle.photo.engine = {
+      ...bundle.photo.engine,
+      refineEnabled: refineEnabledSelect.value !== 'off',
+    };
+    syncControlsToUi();
+  });
+  refineStrengthInput.addEventListener('input', () => {
+    bundle.photo.engine = {
+      ...bundle.photo.engine,
+      refineStrength: Math.max(0, Math.min(100, Number(refineStrengthInput.value))) / 100,
+    };
+    syncControlsToUi();
+  });
+  refineSensitivityInput.addEventListener('input', () => {
+    bundle.photo.engine = {
+      ...bundle.photo.engine,
+      refineEdgeSensitivity:
+        Math.max(5, Math.min(400, Number(refineSensitivityInput.value))) / 100,
+    };
+    syncControlsToUi();
+  });
+  islandCleanupSelect.addEventListener('change', () => {
+    bundle.photo.engine = {
+      ...bundle.photo.engine,
+      islandCleanup: islandCleanupSelect.value === 'strict' ? 'strict' : 'fine',
+    };
     syncControlsToUi();
   });
 
@@ -1986,6 +2048,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         mask: { ...bundle.photo.mask },
         background: { ...bundle.photo.background },
         format: bundle.photo.format,
+        engine: { ...bundle.photo.engine },
       },
       sceneEnabled: bundle.sceneEnabled,
       scene: {
@@ -2034,6 +2097,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   return {
     refresh,
+    setMenuActive: (active: boolean) => tabMenu.setActive(active),
     addLibraryItems,
     getQueue: () => queue,
   };

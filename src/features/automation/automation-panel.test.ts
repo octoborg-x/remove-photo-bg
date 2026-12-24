@@ -63,6 +63,34 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(SOCIAL_PANEL).toMatch(/function applyPresetSettings\(/);
   });
 
+  it('exposes cut-out engine controls for batch presets', () => {
+    for (const id of [
+      'autoTileGrid',
+      'autoRefineEnabled',
+      'autoRefineStrength',
+      'autoRefineSensitivity',
+      'autoIslandCleanup',
+    ]) {
+      expect(AUTOMATION_PANEL).toContain(`id="${id}"`);
+    }
+    expect(AUTOMATION_PANEL).toMatch(/cutoutForItem\(item, bundle\.photo\.engine\)/);
+    expect(MAIN).toMatch(/withEnginePreset\(engine, async \(\) =>/);
+    expect(MAIN).toMatch(/applyEnginePresetSettings\(settings\.engine\)/);
+  });
+
+  it('uses the selected scene thumb in the social frame and prefers a fresh cut-out', () => {
+    expect(AUTOMATION_PANEL).toMatch(
+      /if \(primaryFmt\) \{\s*const sceneThumb = sceneById\(s\.sceneId\)\?\.thumbnail \?\? ''/,
+    );
+    expect(AUTOMATION_PANEL).toContain("socialFrameEl.textContent = ''");
+    expect(AUTOMATION_PANEL).toMatch(
+      /activeProduct !== lastActiveProduct\) sampleChosen = false/,
+    );
+    expect(CSS).toMatch(
+      /@media \(orientation: landscape\) and \(max-width: 960px\)[\s\S]*?\.automationWorkspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) min\(22rem, 44%\)/,
+    );
+  });
+
   it('persists and resolves composite Automation workflows in the preset store', () => {
     const store = createPresetStore(memoryStorage(), () => 1000, (t) => `id-${t}-${Math.random().toString(36).slice(2, 6)}`);
     const photo = store.create('photo', 'Catalog White', {
@@ -91,6 +119,13 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
       mask: { threshold: 12, feather: 2 },
       background: { kind: 'color', hex: '#ffffff', alpha: 100 },
       format: 'jpeg',
+      engine: {
+        tileGrid: 1,
+        refineEnabled: true,
+        refineStrength: 0.5,
+        refineEdgeSensitivity: 1,
+        islandCleanup: 'fine',
+      },
     });
     expect(DEFAULT_BACKGROUND.kind).toBe('transparent');
   });

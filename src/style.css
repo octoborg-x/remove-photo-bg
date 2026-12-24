@@ -521,51 +521,6 @@
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   }
 
-  /* ——— Theme toggle ——— */
-  .themeToggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.75rem;
-    color: var(--color-slate-600);
-    background: transparent;
-    border: 1px solid transparent;
-    cursor: pointer;
-    transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
-  }
-  .themeToggle:hover {
-    color: var(--color-slate-900);
-    background: var(--color-slate-100);
-  }
-  .themeToggle svg {
-    width: 1.15rem;
-    height: 1.15rem;
-  }
-  /* Show only the icon for the mode the button would switch TO. */
-  .themeToggle .icon-sun,
-  .themeToggle .icon-moon {
-    display: none;
-  }
-  [data-theme='dark'] .themeToggle .icon-sun {
-    display: block;
-  }
-  [data-theme='light'] .themeToggle .icon-moon {
-    display: block;
-  }
-  /* No explicit override yet: fall back to the system setting. */
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme='light']) .themeToggle .icon-sun {
-      display: block;
-    }
-  }
-  @media (prefers-color-scheme: light) {
-    :root:not([data-theme='dark']) .themeToggle .icon-moon {
-      display: block;
-    }
-  }
-
   /* ——— Hero tagline: a seamless right-to-left text banner ———
      The line must never wrap, so it is one nowrap run inside a padded box whose
      overflow is hidden — the padding is preserved and anything past it is simply
@@ -2095,6 +2050,25 @@
     border-color: var(--color-blue-500);
     color: var(--color-blue-700);
   }
+  .menuThemeMode,
+  .studioThemeMode {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+  }
+  .themeModeIcon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
+  }
+  .themeModeIcon svg {
+    width: 100%;
+    height: 100%;
+  }
 
   /* ——— Studio overlay layer ———
      Full-screen: fixed to the viewport with no margin, so it masks the whole
@@ -2259,12 +2233,43 @@
     width: 1.15rem;
     height: 1.15rem;
   }
+  .studioMenuBtn--user {
+    border-radius: 50%;
+    background: var(--brand-gradient);
+    color: #ffffff;
+    box-shadow: 0 1px 2px color-mix(in oklab, var(--color-slate-900) 18%, transparent);
+  }
+  .studioMenuBtn--user:hover {
+    background: var(--brand-gradient);
+    color: #ffffff;
+    filter: brightness(1.06);
+  }
+  .studioMenuProfile {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.2rem 0.25rem 0.55rem;
+    margin-bottom: 0.15rem;
+    border-bottom: 1px solid var(--color-slate-100);
+  }
+  .studioMenuProfile .menuAvatar {
+    width: 2.1rem;
+    height: 2.1rem;
+    font-size: 0.72rem;
+  }
+  .studioMenuProfile .menuProfileText strong {
+    font-size: 0.8rem;
+  }
+  .studioMenuProfile .menuProfileText small {
+    font-size: 0.64rem;
+  }
   .studioMenu {
     position: absolute;
     top: calc(100% + 0.45rem);
     right: 0;
     z-index: 90;
-    width: 16rem;
+    width: 18rem;
+    max-width: calc(100vw - 1.5rem);
     padding: 0.55rem;
     border: 1px solid var(--color-slate-200);
     border-radius: 0.75rem;
@@ -7403,6 +7408,16 @@ body.photo-sidebar-resizing * {
     height: calc(0.9rem + 2px);
     flex: none;
   }
+  .studioTabActions {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    flex: none;
+    margin-left: auto;
+  }
+  .studioTabActions .libraryMenuWrap {
+    margin-left: 0;
+  }
   .libraryMenuWrap {
     position: relative;
     display: inline-flex;
@@ -8339,8 +8354,8 @@ body.photo-sidebar-resizing * {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  .automationStageBarRight .libraryMenuWrap {
-    margin-left: 0;
+  .automationStageBarRight .automationStartBtn {
+    margin-left: 0.2rem;
   }
   .automationTitle {
     margin: 0;
@@ -8419,11 +8434,13 @@ body.photo-sidebar-resizing * {
     max-height: 4.5rem;
     min-width: 2.2rem;
     min-height: 2.2rem;
-    border: 1px dashed rgb(96 165 250 / 0.85);
+    border: 1px solid rgb(255 255 255 / 0.75);
+    border-radius: 0.3rem;
     background-color: transparent;
     background-size: cover;
     background-position: center;
     background-repeat: no-repeat;
+    box-shadow: 0 4px 12px rgb(15 23 42 / 0.22);
     pointer-events: none;
   }
   .automationSocialFrame[hidden] {
@@ -9207,5 +9224,16 @@ body.photo-sidebar-resizing * {
   /* The height handle is meaningless once the panel is a side column. */
   .photoWorkspace .photoSidebarResize {
     display: none;
+  }
+}
+
+/* Landscape Automation: the preselections sidebar docks on the right even when
+   the viewport is narrower than the 960px stacking breakpoint. */
+@media (orientation: landscape) and (max-width: 960px) {
+  .automationWorkspace {
+    grid-template-columns: minmax(0, 1fr) min(22rem, 44%);
+  }
+  .automationPreviewStage {
+    min-height: 0;
   }
 }

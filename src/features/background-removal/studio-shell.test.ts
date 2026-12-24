@@ -20,6 +20,10 @@ const TEXT_TOOL = readFileSync(
   resolve(ROOT, 'src/features/background-removal/text-tool.ts'),
   'utf8',
 );
+const AUTOMATION_PANEL = readFileSync(
+  resolve(ROOT, 'src/features/automation/automation-panel.ts'),
+  'utf8',
+);
 
 describe('studio shell wiring (main.ts + index.html)', () => {
   it('registers a tab button and panel for every tab in STUDIO_TABS (Photo, Library, Automation)', () => {
@@ -480,6 +484,41 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(/function setStudioMenuOpen\(open: boolean\): void/);
     expect(MAIN).toMatch(/studioExitBtn\.addEventListener\('click'/);
     expect(MAIN).toMatch(/studioMenuBtn\.setAttribute\('aria-expanded'/);
+  });
+
+  it('uses a user icon and local session profile in the studio menu', () => {
+    expect(HTML).not.toContain('id="themeToggle"');
+    expect(HTML).toMatch(
+      /id="studioMenuBtn"[\s\S]*?studioMenuUserIcon[\s\S]*?<circle/,
+    );
+    expect(HTML).toMatch(
+      /class="studioMenuProfile"[\s\S]*?Local Session[\s\S]*?Zero-upload browser runtime/,
+    );
+    expect(CSS).toMatch(/\.studioMenuBtn--user\s*\{[^}]*background:\s*var\(--brand-gradient\)/s);
+    expect(MAIN).toMatch(/decorateThemeModeIcons\(\)/);
+    expect(MAIN).not.toMatch(/themeToggles|toggleTheme/);
+  });
+
+  it('keeps the automation kebab in the tab action frame and Start batch on the title line', () => {
+    const actions = HTML.slice(
+      HTML.indexOf('id="studioTabActions"'),
+      HTML.indexOf('id="studioWorkspace"'),
+    );
+    expect(actions).toContain('id="photoMenuWrap"');
+    expect(actions).toContain('id="libraryMenuWrap"');
+    expect(actions).toContain('id="automationMenuWrap"');
+    expect(actions).toContain('id="automationMenuBtn"');
+    expect(actions).toContain('id="inputProcessBtn"');
+    expect(HTML).not.toMatch(/id="panelAutomation"[\s\S]*?id="automationMenuWrap"/);
+    expect(AUTOMATION_PANEL).not.toContain('id="automationMenuBtn"');
+    expect(AUTOMATION_PANEL).toMatch(
+      /automationStageBarRight[\s\S]*?automationSampleSelect[\s\S]*?id="automationStartBtn"/,
+    );
+    expect(AUTOMATION_PANEL).not.toContain('automationLimitPlan">Free');
+    expect(AUTOMATION_PANEL).toMatch(/createTabMenu\(\{/);
+    expect(MAIN).toMatch(/automationPanel\.setMenuActive\(studioView\.tab === 'automation'\)/);
+    expect(MAIN).toMatch(/photoTabMenu\.setActive\(studioView\.tab === 'step'\)/);
+    expect(MAIN).toMatch(/libraryTabMenu\.setActive\(studioView\.tab === 'library'\)/);
   });
 
   it('swipes the studio top bar into and out of full screen', () => {

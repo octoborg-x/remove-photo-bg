@@ -147,10 +147,10 @@ import { initShowcaseGallery } from './features/showcase-gallery';
 import { initSupportCarousel } from './features/support-carousel';
 import { initCommandPalette } from './features/command-palette';
 import { initLandingWorkspace } from './features/workspace-preview';
+import { createTabMenu } from './features/tab-menu';
+import { decorateThemeModeIcons } from './features/theme-mode-icons';
 import {
   isThemePreference,
-  nextTheme,
-  resolveTheme,
   THEME_ATTRIBUTE,
   THEME_STORAGE_KEY,
   type ThemePreference,
@@ -198,7 +198,12 @@ import {
 import type { AutomationQueueItem } from './features/automation/automation-queue';
 import { VIP_MODELS, formatVipBytes, vipPlanSummary } from './domain/models/vip-models';
 import { presetStore } from './features/automation/preset-store';
-import type { PhotoPresetSettings, Preset, ScenePresetSettings } from './features/automation/preset-types';
+import type {
+  AutomationEngineSettings,
+  PhotoPresetSettings,
+  Preset,
+  ScenePresetSettings,
+} from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
 import { createSocialPanel } from './features/social/social-panel';
 import { createFilenamePrompt } from './features/background-removal/filename-prompt';
@@ -306,6 +311,16 @@ const photoEditorModeToggleEl = document.getElementById('photoEditorModeToggle')
 const photoEditorModeStateEl = document.getElementById('photoEditorModeState');
 const photoRulersToggleEl = document.getElementById('photoRulersToggle') as HTMLButtonElement | null;
 const photoRulersStateEl = document.getElementById('photoRulersState');
+const photoTabMenu = createTabMenu({
+  wrap: photoMenuWrapEl,
+  button: photoMenuBtn,
+  menu: photoMenuEl,
+});
+const libraryTabMenu = createTabMenu({
+  wrap: libraryMenuWrapEl,
+  button: libraryMenuBtn,
+  menu: libraryMenuEl,
+});
 const librarySaveStateEl = document.getElementById('librarySaveState');
 const libraryStatUsedEl = document.getElementById('libraryStatUsed');
 const libraryStatLeftEl = document.getElementById('libraryStatLeft');
@@ -452,7 +467,7 @@ const automationPanel = createAutomationPanel({
   getSocialSettings: () => socialPanel.getPresetSettings(),
   onApplyPreselections: (bundle) => applyAutomationBundle(bundle),
   onApplyPreset: (preset) => applyPresetFromAutomation(preset),
-  cutoutForItem: (item) => automationCutout(item),
+  cutoutForItem: (item, engine) => automationCutout(item, engine),
   getPlan: () => 'free',
   log: (message) => log(message),
 });
@@ -822,16 +837,11 @@ function renderStudioView(): void {
   inputPreviewEl.dataset.disabled = String(rmBusy);
   updateLibraryAddControls();
 
-  // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open.
-  if (photoMenuWrapEl) {
-    photoMenuWrapEl.hidden = studioView.tab !== 'step';
-  }
-  if (studioView.tab !== 'step') closePhotoMenu();
-  if (libraryMenuWrapEl) {
-    libraryMenuWrapEl.hidden = studioView.tab !== 'library';
-  }
-  if (studioView.tab !== 'library') closeLibraryMenu();
+  // Tab action menus live in one reusable frame: each keeps its DOM node and
+  // only visibility/ARIA state changes when the active tab changes.
+  photoTabMenu.setActive(studioView.tab === 'step');
+  libraryTabMenu.setActive(studioView.tab === 'library');
+  automationPanel.setMenuActive(studioView.tab === 'automation');
   const stepLabel = tabButtons.step.querySelector<HTMLElement>('.editorTabLabel');
   if (stepLabel) stepLabel.textContent = stepTitle(studioView);
   else tabButtons.step.textContent = stepTitle(studioView);
@@ -1267,34 +1277,20 @@ document.addEventListener('keydown', (e) => {
 // Initial Studio render is invoked once all module-level UI state is declared (before boot()).
 
 // ——— Theme (light/dark) ———
-// The page follows the operating system by default; the toggle stores an
+// The page follows the operating system by default; the menu stores an
 // explicit override. The resolved mode is applied as `data-theme` on <html>,
 // which every colour token reads (src/style.css). The same choice is mirrored on
-// the landing header toggle and the studio menu, so both stay in sync.
-const themeToggles = [document.getElementById('themeToggle')].filter(
-  (el): el is HTMLButtonElement => el instanceof HTMLButtonElement,
-);
+// the landing menu and the studio menu, so both stay in sync.
+decorateThemeModeIcons();
 const menuThemeModes = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-theme-mode]'),
 );
 
-function systemPrefersDark(): boolean {
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-}
-
 function applyTheme(preference: ThemePreference): void {
-  const resolved = resolveTheme(preference, systemPrefersDark());
   // With no override, removing the attribute lets `color-scheme: light dark`
   // follow the OS; an explicit choice pins it.
   if (preference === 'system') document.documentElement.removeAttribute(THEME_ATTRIBUTE);
   else document.documentElement.setAttribute(THEME_ATTRIBUTE, preference);
-  for (const btn of themeToggles) {
-    btn.setAttribute('aria-pressed', String(preference !== 'system'));
-    btn.title =
-      preference === 'system'
-        ? `Theme: follow system (${resolved})`
-        : `Theme: ${resolved}`;
-  }
   // Keep the landing menu and studio menu Light/Dark/System controls in step.
   for (const btn of menuThemeModes) {
     const active = btn.dataset.themeMode === preference;
@@ -1316,18 +1312,6 @@ function currentPreference(): ThemePreference {
   return stored ?? 'system';
 }
 
-function toggleTheme(): void {
-  const resolved = resolveTheme(currentPreference(), systemPrefersDark());
-  const preference = nextTheme(resolved);
-  savePref(THEME_STORAGE_KEY, preference);
-  // Animate the swap, then drop the transition class so later changes (and
-  // initial paint) are instant.
-  document.documentElement.classList.add('theme-transition');
-  applyTheme(preference);
-  window.setTimeout(() => document.documentElement.classList.remove('theme-transition'), 300);
-}
-
-for (const btn of themeToggles) btn.addEventListener('click', toggleTheme);
 for (const btn of menuThemeModes) {
   btn.addEventListener('click', () => {
     const mode = btn.dataset.themeMode;
@@ -5234,9 +5218,7 @@ function applyLibrarySaveUi(): void {
 }
 
 function closePhotoMenu(): void {
-  if (!photoMenuEl || !photoMenuBtn) return;
-  photoMenuEl.hidden = true;
-  photoMenuBtn.setAttribute('aria-expanded', 'false');
+  photoTabMenu.close();
 }
 
 /** Reflects the Photo menu's two display toggles and the ruler layout flag. */
@@ -5274,14 +5256,6 @@ function setPhotoRulersVisible(visible: boolean): void {
   log(`Rulers ${visible ? 'shown' : 'hidden'}.`);
 }
 
-photoMenuBtn?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!photoMenuEl || !photoMenuBtn) return;
-  const open = photoMenuEl.hidden;
-  photoMenuEl.hidden = !open;
-  photoMenuBtn.setAttribute('aria-expanded', String(open));
-});
-photoMenuEl?.addEventListener('click', (e) => e.stopPropagation());
 photoMenuNewEl?.addEventListener('click', () => {
   closePhotoMenu();
   chooseFile();
@@ -5296,19 +5270,6 @@ photoMenuDownloadEl?.addEventListener('click', () => {
 });
 photoEditorModeToggleEl?.addEventListener('click', () => setPhotoEditorMode(!photoEditorMode));
 photoRulersToggleEl?.addEventListener('click', () => setPhotoRulersVisible(!photoRulersVisible));
-document.addEventListener('click', () => closePhotoMenu());
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && photoMenuEl && !photoMenuEl.hidden) {
-    closePhotoMenu();
-    photoMenuBtn?.focus();
-  }
-});
-
-function closeLibraryMenu(): void {
-  if (!libraryMenuEl || !libraryMenuBtn) return;
-  libraryMenuEl.hidden = true;
-  libraryMenuBtn.setAttribute('aria-expanded', 'false');
-}
 
 function deleteSelectedLibrary(): void {
   const ids = [...libraryChecked];
@@ -5335,21 +5296,6 @@ libraryFileInput?.addEventListener('change', () => {
   if (files.length) void addLibraryFiles(files);
 });
 libraryClearBtn?.addEventListener('click', deleteSelectedLibrary);
-libraryMenuBtn?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!libraryMenuEl || !libraryMenuBtn) return;
-  const open = libraryMenuEl.hidden;
-  libraryMenuEl.hidden = !open;
-  libraryMenuBtn.setAttribute('aria-expanded', String(open));
-});
-libraryMenuEl?.addEventListener('click', (e) => e.stopPropagation());
-document.addEventListener('click', () => closeLibraryMenu());
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && libraryMenuEl && !libraryMenuEl.hidden) {
-    closeLibraryMenu();
-    libraryMenuBtn?.focus();
-  }
-});
 
 librarySaveToggleEl?.addEventListener('click', () => {
   librarySavingEnabled = !librarySavingEnabled;
@@ -6677,13 +6623,56 @@ function getPhotoPresetSettings(): PhotoPresetSettings {
     mask: { ...maskAdjust },
     background: { ...background },
     format: exportFormat,
+    engine: {
+      tileGrid,
+      refineEnabled: refineConfig.enabled,
+      refineStrength: refineConfig.edgeRefinement.strength,
+      refineEdgeSensitivity: refineConfig.edgeRefinement.edgeSensitivity,
+      islandCleanup: refineConfig.cleanup.islandCleanup,
+    },
   };
+}
+
+function applyEnginePresetSettings(engine: AutomationEngineSettings): void {
+  tileGrid = engine.tileGrid;
+  savePref('remove-bg:tiles', tileGrid);
+  refineConfig.enabled = engine.refineEnabled;
+  refineConfig.edgeRefinement.enabled = engine.refineEnabled;
+  refineConfig.edgeRefinement.strength = engine.refineStrength;
+  refineConfig.edgeRefinement.edgeSensitivity = engine.refineEdgeSensitivity;
+  refineConfig.cleanup.islandCleanup = engine.islandCleanup;
+  applyTilingUi();
+  applyRefineUi();
+}
+
+async function withEnginePreset<T>(
+  engine: AutomationEngineSettings,
+  run: () => Promise<T>,
+): Promise<T> {
+  const previous = getPhotoPresetSettings().engine;
+  tileGrid = engine.tileGrid;
+  refineConfig.enabled = engine.refineEnabled;
+  refineConfig.edgeRefinement.enabled = engine.refineEnabled;
+  refineConfig.edgeRefinement.strength = engine.refineStrength;
+  refineConfig.edgeRefinement.edgeSensitivity = engine.refineEdgeSensitivity;
+  refineConfig.cleanup.islandCleanup = engine.islandCleanup;
+  try {
+    return await run();
+  } finally {
+    tileGrid = previous.tileGrid;
+    refineConfig.enabled = previous.refineEnabled;
+    refineConfig.edgeRefinement.enabled = previous.refineEnabled;
+    refineConfig.edgeRefinement.strength = previous.refineStrength;
+    refineConfig.edgeRefinement.edgeSensitivity = previous.refineEdgeSensitivity;
+    refineConfig.cleanup.islandCleanup = previous.islandCleanup;
+  }
 }
 
 function applyPhotoPresetSettings(settings: PhotoPresetSettings): void {
   setMaskAdjust({ ...settings.mask });
   setBackground({ ...settings.background });
   chooseExportFormat(settings.format);
+  applyEnginePresetSettings(settings.engine);
 }
 
 function applyAutomationBundle(bundle: AutomationPreselectionBundle): void {
@@ -7659,6 +7648,7 @@ let automationCutoutBusy = false;
 
 async function automationCutout(
   item: AutomationQueueItem,
+  engine: AutomationEngineSettings,
 ): Promise<HTMLCanvasElement | null> {
   if (automationCutoutBusy) return null;
   // A Library entry that already has a cut-out is composited as-is: its pixels
@@ -7683,19 +7673,21 @@ async function automationCutout(
   automationCutoutBusy = true;
   automationBatchActive = true;
   try {
-    await loadImageFromFile(file, librarySavingEnabled, false);
-    if (!currentImageData) return null;
-    const done = await runSmoke();
-    if (!done || !lastResultCanvas) return null;
-    // A copy, so a later edit to the studio canvas cannot change a finished
-    // batch file.
-    const copy = document.createElement('canvas');
-    copy.width = lastResultCanvas.width;
-    copy.height = lastResultCanvas.height;
-    const ctx = copy.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(lastResultCanvas, 0, 0);
-    return copy;
+    return await withEnginePreset(engine, async () => {
+      await loadImageFromFile(file, librarySavingEnabled, false);
+      if (!currentImageData) return null;
+      const done = await runSmoke();
+      if (!done || !lastResultCanvas) return null;
+      // A copy, so a later edit to the studio canvas cannot change a finished
+      // batch file.
+      const copy = document.createElement('canvas');
+      copy.width = lastResultCanvas.width;
+      copy.height = lastResultCanvas.height;
+      const ctx = copy.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(lastResultCanvas, 0, 0);
+      return copy;
+    });
   } finally {
     automationBatchActive = false;
     automationCutoutBusy = false;

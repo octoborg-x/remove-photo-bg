@@ -5,6 +5,7 @@ import { DEFAULT_ADJUSTMENTS, DEFAULT_SIZE_PRESET_ID } from '../scenes/placement
 import { DEFAULT_SCENE_BACKDROP, DEFAULT_SCENE_FORMAT } from '../scenes/scene-editor';
 import { defaultEffects } from '../scenes/effects/effect-types';
 import {
+  DEFAULT_ENGINE_SETTINGS,
   PRESET_NAME_MAX,
   PRESET_SCHEMA_VERSION,
   type AutomationPreset,
@@ -36,6 +37,7 @@ function photo(overrides: Partial<PhotoPreset['settings']> = {}): PhotoPreset {
     mask: { threshold: 0, feather: 0 },
     background: DEFAULT_BACKGROUND,
     format: 'png',
+    engine: DEFAULT_ENGINE_SETTINGS,
     ...overrides,
   }, 1000, 'photo-1');
 }
@@ -92,6 +94,7 @@ describe('photo preset settings', () => {
       mask: { threshold: 100, feather: 64 },
       background: DEFAULT_BACKGROUND,
       format: 'png',
+      engine: DEFAULT_ENGINE_SETTINGS,
     });
     expect(normalizePhotoSettings({ mask: { threshold: -5, feather: -1 } }).mask).toEqual({
       threshold: 0,
@@ -104,6 +107,31 @@ describe('photo preset settings', () => {
       mask: { threshold: 0, feather: 0 },
       background: DEFAULT_BACKGROUND,
       format: 'png',
+      engine: DEFAULT_ENGINE_SETTINGS,
+    });
+  });
+
+  it('normalizes cut-out engine settings for batch presets', () => {
+    expect(
+      normalizePhotoSettings({
+        engine: {
+          tileGrid: 9,
+          refineEnabled: false,
+          refineStrength: 4,
+          refineEdgeSensitivity: 0,
+          islandCleanup: 'strict',
+        },
+      }).engine,
+    ).toEqual({
+      tileGrid: 4,
+      refineEnabled: false,
+      refineStrength: 1,
+      refineEdgeSensitivity: 0.05,
+      islandCleanup: 'strict',
+    });
+    expect(normalizePhotoSettings({ engine: { tileGrid: 2 } }).engine).toEqual({
+      ...DEFAULT_ENGINE_SETTINGS,
+      tileGrid: 2,
     });
   });
 

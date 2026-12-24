@@ -468,25 +468,42 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
       .map((format) => format.id);
     return {
       platformId: platform.id,
-      formatIds: formatIds.length ? formatIds : [platform.formats[0]?.id ?? ''],
-      source: sourceKind,
+      formatIds,
+      customWidth: customWidthEl.value.trim() ? clampDim(Number(customWidthEl.value), 1) : null,
+      customHeight: customHeightEl.value.trim() ? clampDim(Number(customHeightEl.value), 1) : null,
     };
   }
 
   function applyPresetSettings(settings: SocialPresetSettings): void {
-    platform = socialPlatformById(settings.platformId) ?? defaultSocialPlatform();
+    const nextPlatform = socialPlatformById(settings.platformId) ?? defaultSocialPlatform();
+    platform = nextPlatform;
     platformSelect.value = platform.id;
     selected.clear();
-    for (const formatId of settings.formatIds) {
-      if (socialFormatById(platform, formatId)) {
-        selected.add(formatId);
+    if (settings.formatIds.length > 0) {
+      for (const formatId of settings.formatIds) {
+        if (socialFormatById(platform, formatId)) {
+          selected.add(formatId);
+        }
       }
     }
-    if (selected.size === 0 && platform.formats[0]) {
-      selected.add(platform.formats[0].id);
+    if (settings.customWidth && settings.customHeight) {
+      customWidthEl.value = String(settings.customWidth);
+      customHeightEl.value = String(settings.customHeight);
+      customAspect = settings.customWidth / settings.customHeight;
+    } else {
+      customWidthEl.value = '';
+      customHeightEl.value = '';
+      customAspect = 1;
     }
+    customDimsSeeded = true;
     refreshSource();
-    setStatus(`Applied ${platform.label} preset (${selected.size} size${selected.size === 1 ? '' : 's'}).`);
+    setStatus(
+      settings.formatIds.length > 0
+        ? `Applied ${platform.label} preset (${selected.size} size${selected.size === 1 ? '' : 's'}).`
+        : settings.customWidth && settings.customHeight
+          ? 'Applied custom dimensions.'
+          : 'Applied Auto dimensions.',
+    );
   }
 
   goPhotoBtn.addEventListener('click', () => options.onGoToPhoto?.());

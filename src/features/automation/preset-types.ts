@@ -83,13 +83,14 @@ export interface ScenePreset extends PresetBase {
   settings: ScenePresetSettings;
 }
 
-export type SocialExportSource = 'photo' | 'scene';
-
 export interface SocialPresetSettings {
   platformId: string;
-  /** Selected size ids from `social-formats.ts` for this platform. */
+  /** Selected size ids from `social-formats.ts` for this platform. Empty means
+   *  "use the scene size, or the photo size when no scene is enabled". */
   formatIds: string[];
-  source: SocialExportSource;
+  /** Custom export size; `null` follows the scene/photo size. */
+  customWidth: number | null;
+  customHeight: number | null;
 }
 
 export interface SocialExportPreset extends PresetBase {

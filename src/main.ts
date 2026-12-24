@@ -197,11 +197,9 @@ import {
 } from './features/automation/automation-panel';
 import type { AutomationQueueItem } from './features/automation/automation-queue';
 import { VIP_MODELS, formatVipBytes, vipPlanSummary } from './domain/models/vip-models';
-import { presetStore } from './features/automation/preset-store';
 import type {
   AutomationEngineSettings,
   PhotoPresetSettings,
-  Preset,
   ScenePresetSettings,
 } from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
@@ -450,7 +448,6 @@ const socialPanel = createSocialPanel({
 // sidebar + batch queue from Library and local disk/folders.
 const automationPanel = createAutomationPanel({
   root: document.getElementById('automationPanel')!,
-  store: presetStore,
   getProduct: () => lastResultCanvas,
   getLibraryItems: () =>
     session.entries.map((entry) => ({
@@ -466,7 +463,6 @@ const automationPanel = createAutomationPanel({
   getSceneSettings: () => scenePanel.getPresetSettings(),
   getSocialSettings: () => socialPanel.getPresetSettings(),
   onApplyPreselections: (bundle) => applyAutomationBundle(bundle),
-  onApplyPreset: (preset) => applyPresetFromAutomation(preset),
   cutoutForItem: (item, engine) => automationCutout(item, engine),
   getPlan: () => 'free',
   log: (message) => log(message),
@@ -531,7 +527,6 @@ const sidebarSceneStateEl = document.getElementById('sidebarSceneState');
 const sidebarShadowStateEl = document.getElementById('sidebarShadowState');
 const sidebarEffectsStateEl = document.getElementById('sidebarEffectsState');
 const sidebarSceneAccEl = document.getElementById('sidebarSceneAcc') as HTMLDetailsElement | null;
-const sidebarExportAccEl = document.getElementById('sidebarExportAcc') as HTMLDetailsElement | null;
 const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImageElement | null;
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
@@ -6686,45 +6681,6 @@ function applyAutomationBundle(bundle: AutomationPreselectionBundle): void {
   setStudioTab('step', true);
   showToast('Applied Photo, Scene, and Export preselections.', { kind: 'success' });
   log('Automation: applied preselections to Photo Tools.');
-}
-
-function applyPresetFromAutomation(preset: Preset): void {
-  if (preset.kind === 'photo') {
-    applyPhotoPresetSettings(preset.settings);
-    setStudioTab('step', true);
-    showToast(preset.name, { kind: 'info', title: 'Photo preset applied' });
-    return;
-  }
-  if (preset.kind === 'scene') {
-    scenePanel.applyPresetSettings(preset.settings, true);
-    if (sidebarSceneAccEl) sidebarSceneAccEl.open = true;
-    setStudioTab('step', true);
-    showToast(
-      studioView.hasResult ? preset.name : `${preset.name} loaded (process a photo to preview)`,
-      { kind: 'info', title: 'Scene preset applied' },
-    );
-    return;
-  }
-  if (preset.kind === 'social') {
-    socialPanel.applyPresetSettings(preset.settings);
-    if (sidebarExportAccEl) sidebarExportAccEl.open = true;
-    setStudioTab('step', true);
-    showToast(preset.name, { kind: 'info', title: 'Export preset applied' });
-    return;
-  }
-  const photoPreset = presetStore.get(preset.settings.photoPresetId);
-  if (photoPreset?.kind === 'photo') applyPhotoPresetSettings(photoPreset.settings);
-  const scenePreset = preset.settings.scenePresetId ? presetStore.get(preset.settings.scenePresetId) : undefined;
-  if (scenePreset?.kind === 'scene') scenePanel.applyPresetSettings(scenePreset.settings, true);
-  for (const socialId of preset.settings.socialPresetIds) {
-    const socialPreset = presetStore.get(socialId);
-    if (socialPreset?.kind === 'social') {
-      socialPanel.applyPresetSettings(socialPreset.settings);
-      break;
-    }
-  }
-  setStudioTab('step', true);
-  showToast(preset.name, { kind: 'success', title: 'Automation workflow applied' });
 }
 
 // ——— Step editor: engine settings sidebar ———

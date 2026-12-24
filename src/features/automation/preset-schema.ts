@@ -48,6 +48,7 @@ import {
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const MAX_MASK_FEATHER = 64;
+const MAX_CUSTOM_SIDE = 8192;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -179,7 +180,6 @@ export function normalizeSceneSettings(input: unknown): ScenePresetSettings {
 export function normalizeSocialSettings(input: unknown): SocialPresetSettings {
   const src = isRecord(input) ? input : {};
   const platformId = isNonEmptyString(src.platformId) ? src.platformId : SOCIAL_PLATFORMS[0].id;
-  const platform = socialPlatformById(platformId);
   const rawIds = Array.isArray(src.formatIds) ? src.formatIds : [];
   const seen = new Set<string>();
   const formatIds: string[] = [];
@@ -190,11 +190,15 @@ export function normalizeSocialSettings(input: unknown): SocialPresetSettings {
     // of silently applying a different one.
     formatIds.push(id);
   }
-  if (formatIds.length === 0 && platform) formatIds.push(platform.formats[0].id);
+  const customWidth = finiteNumber(src.customWidth);
+  const customHeight = finiteNumber(src.customHeight);
   return {
     platformId,
     formatIds,
-    source: src.source === 'scene' ? 'scene' : 'photo',
+    customWidth:
+      customWidth === null ? null : Math.round(Math.min(MAX_CUSTOM_SIDE, Math.max(1, customWidth))),
+    customHeight:
+      customHeight === null ? null : Math.round(Math.min(MAX_CUSTOM_SIDE, Math.max(1, customHeight))),
   };
 }
 
@@ -315,7 +319,11 @@ export function presetSummary(preset: Preset): string {
     case 'social': {
       const platform = socialPlatformById(preset.settings.platformId);
       const count = preset.settings.formatIds.length;
-      return `${platform?.label ?? 'Unknown platform'} · ${count} size${count === 1 ? '' : 's'} · ${preset.settings.source}`;
+      const custom =
+        preset.settings.customWidth && preset.settings.customHeight
+          ? ` · custom ${preset.settings.customWidth}×${preset.settings.customHeight}`
+          : '';
+      return `${platform?.label ?? 'Unknown platform'} · ${count} size${count === 1 ? '' : 's'}${custom}`;
     }
     case 'automation': {
       const social = preset.settings.socialPresetIds.length;

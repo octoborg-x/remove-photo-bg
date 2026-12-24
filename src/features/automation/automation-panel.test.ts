@@ -25,21 +25,27 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toContain('cutoutForItem');
   });
 
-  it('provides center sample preview, cross-tab preselections, and saved sets without window dialogs', () => {
+  it('provides center sample preview, cross-tab preselections, and no saved preset sets', () => {
     for (const id of [
       'automationWorkspace',
       'automationPreviewCanvas',
       'automationSampleSelect',
+      'automationDimsCarousel',
+      'automationSceneCarousel',
       'automationApplyStudioBtn',
-      'automationSavedSelect',
-      'automationSaveSetBtn',
       'automationLibraryList',
       'automationAddImagesBtn',
       'automationAddFolderBtn',
       'automationQueueList',
+      'autoSocialCustomWidth',
+      'autoSocialCustomHeight',
     ]) {
       expect(AUTOMATION_PANEL).toContain(`id="${id}"`);
     }
+    expect(AUTOMATION_PANEL).not.toContain('automationSavedSelect');
+    expect(AUTOMATION_PANEL).not.toContain('automationSaveSetBtn');
+    expect(HTML).not.toContain('automationLoadSetBtn');
+    expect(HTML).not.toContain('automationDeleteSetBtn');
     expect(AUTOMATION_PANEL).toContain('webkitdirectory');
     expect(AUTOMATION_PANEL).not.toMatch(/\bwindow\.(prompt|alert|open)\b/);
   });
@@ -82,16 +88,23 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toContain('function applyStudioEngineSettings');
   });
 
-  it('uses the selected scene thumb in the social frame and prefers a fresh cut-out', () => {
+  it('drives the preview from dimensions and a full scene carousel, not a social frame', () => {
+    expect(AUTOMATION_PANEL).not.toContain('automationSocialFrame');
+    expect(AUTOMATION_PANEL).toContain('id="automationDimsCarousel"');
+    expect(AUTOMATION_PANEL).toMatch(/for \(const scene of FREE_SCENES\)/);
     expect(AUTOMATION_PANEL).toMatch(
-      /if \(primaryFmt\) \{\s*const sceneThumb = sceneById\(s\.sceneId\)\?\.thumbnail \?\? ''/,
+      /activeProduct !== lastActiveProduct\) previewSourceChosen = false/,
     );
-    expect(AUTOMATION_PANEL).toContain("socialFrameEl.textContent = ''");
     expect(AUTOMATION_PANEL).toMatch(
-      /activeProduct !== lastActiveProduct\) sampleChosen = false/,
+      /<option value="active">Studio cut-out<\/option>\s*<option value="scenes">Scenes<\/option>/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(/function updateCustomSocialDims\(\)/);
+    expect(AUTOMATION_PANEL).toMatch(/customWidth: soc\.customWidth/);
+    expect(CSS).toMatch(
+      /\.automationDimChip\s*\{[^}]*flex:\s*0 0 calc\(\(100% - 0\.7rem\) \/ 3\)/,
     );
     expect(CSS).toMatch(
-      /@media \(orientation: landscape\) and \(max-width: 960px\)[\s\S]*?\.automationWorkspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) min\(22rem, 44%\)/,
+      /@media \(min-aspect-ratio: 1\/1\) and \(max-width: 960px\)[\s\S]*?\.automationWorkspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) min\(22rem, 44%\)/,
     );
   });
 
@@ -105,7 +118,8 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     const social = store.create('social', 'IG Square', {
       platformId: 'instagram',
       formatIds: ['square'],
-      source: 'photo',
+      customWidth: null,
+      customHeight: null,
     });
     const workflow = store.create('automation', 'White + IG', {
       photoPresetId: photo.id,

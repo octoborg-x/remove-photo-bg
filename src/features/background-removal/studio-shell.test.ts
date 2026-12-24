@@ -512,8 +512,11 @@ describe('studio UI refinements', () => {
     expect(HTML).not.toMatch(/id="panelAutomation"[\s\S]*?id="automationMenuWrap"/);
     expect(AUTOMATION_PANEL).not.toContain('id="automationMenuBtn"');
     expect(AUTOMATION_PANEL).toMatch(
-      /automationStageBarRight[\s\S]*?automationSampleSelect[\s\S]*?id="automationStartBtn"/,
+      /automationStageBarTop[\s\S]*?automationTitle[\s\S]*?id="automationStartBtn"[\s\S]*?automationStageBarMeta[\s\S]*?automationDimsCarousel[\s\S]*?automationSampleSelect/,
     );
+    expect(AUTOMATION_PANEL).not.toContain('automationSummaryPill');
+    expect(HTML).not.toContain('Preset sets');
+    expect(HTML).not.toContain('automationLoadSetBtn');
     expect(AUTOMATION_PANEL).not.toContain('automationLimitPlan">Free');
     expect(AUTOMATION_PANEL).toMatch(/createTabMenu\(\{/);
     expect(MAIN).toMatch(/automationPanel\.setMenuActive\(studioView\.tab === 'automation'\)/);
@@ -904,6 +907,15 @@ describe('result toolbar, compare, and quality report', () => {
     expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*overflow:\s*visible/s);
     expect(CSS).toMatch(/\.photoSidebar \.sceneScroll\s*\{[^}]*overscroll-behavior:\s*auto/s);
     expect(CSS).toMatch(/\.photoSidebar \.sceneMenu \.sceneField\s*\{[^}]*flex:\s*none/s);
+  });
+
+  it('docks the Photo editor tools on the right whenever the viewport is wider than tall', () => {
+    expect(CSS).toMatch(
+      /@media \(min-aspect-ratio: 1\/1\)[\s\S]*?\.photoWorkspace,[\s\S]*?grid-template-areas:\s*'preview sidebar'/,
+    );
+    expect(CSS).toMatch(
+      /@media \(min-aspect-ratio: 1\/1\)[\s\S]*?\.photoWorkspace \.photoSidebar\s*\{[^}]*grid-area:\s*sidebar/s,
+    );
   });
 
   it('fades every appearing button and respects reduced motion', () => {

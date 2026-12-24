@@ -8335,27 +8335,21 @@ body.photo-sidebar-resizing * {
   }
   .automationStageBar {
     display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .automationStageBarTop {
+    display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    flex-wrap: wrap;
   }
-  .automationStageBarLeft {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-  .automationStageBarRight {
+  .automationStageBarMeta {
     display: flex;
     align-items: center;
     gap: 0.45rem;
+    min-width: 0;
     flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .automationStageBarRight .automationStartBtn {
-    margin-left: 0.2rem;
   }
   .automationTitle {
     margin: 0;
@@ -8363,22 +8357,55 @@ body.photo-sidebar-resizing * {
     font-weight: 750;
     color: var(--color-slate-900);
   }
-  .automationSummaryPill {
-    padding: 0.16rem 0.5rem;
-    border: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
-    background: var(--studio-surface-raised, var(--color-slate-100));
-    color: var(--color-slate-700);
-    font-size: 0.62rem;
-    font-weight: 600;
-    max-width: 100%;
+  .automationDimsCarousel {
+    display: flex;
+    align-items: stretch;
+    gap: 0.35rem;
+    flex: 1 1 18rem;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    padding-bottom: 0.1rem;
+  }
+  .automationDimsCarousel::-webkit-scrollbar {
+    display: none;
+  }
+  .automationDimChip {
+    flex: 0 0 calc((100% - 0.7rem) / 3);
+    min-width: 4.2rem;
+    padding: 0.28rem 0.4rem;
+    border: 1px solid var(--studio-hairline-strong, var(--color-slate-300));
+    background: var(--studio-surface-raised, var(--color-slate-50));
+    color: var(--color-slate-600);
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    scroll-snap-align: center;
+    cursor: pointer;
+  }
+  .automationDimChip.is-active {
+    border-color: var(--logo-blue, var(--color-blue-500));
+    background: color-mix(in srgb, var(--logo-blue, var(--color-blue-500)) 14%, transparent);
+    color: var(--color-slate-900);
+    box-shadow: inset 0 -2px 0 var(--logo-blue, var(--color-blue-500));
+  }
+  .automationDimsCarousel.is-few {
+    justify-content: center;
+  }
+  .automationDimsCarousel.is-single .automationDimChip {
+    flex-basis: min(12rem, 100%);
+    margin: 0 auto;
   }
   .automationSampleField {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+    flex: none;
     font-size: 0.64rem;
     font-weight: 650;
     text-transform: uppercase;
@@ -8425,53 +8452,59 @@ body.photo-sidebar-resizing * {
     object-fit: contain;
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
   }
-  .automationSocialFrame {
-    position: absolute;
-    bottom: 0.6rem;
-    left: 0.6rem;
-    z-index: 2;
-    max-width: 4.5rem;
-    max-height: 4.5rem;
-    min-width: 2.2rem;
-    min-height: 2.2rem;
-    border: 1px solid rgb(255 255 255 / 0.75);
-    border-radius: 0.3rem;
-    background-color: transparent;
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    box-shadow: 0 4px 12px rgb(15 23 42 / 0.22);
-    pointer-events: none;
+  .automationSceneCarousel {
+    display: flex;
+    align-items: stretch;
+    gap: 0.4rem;
+    min-height: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding-bottom: 0.15rem;
   }
-  .automationSocialFrame[hidden] {
+  .automationSceneCarousel[hidden] {
     display: none;
+  }
+  .automationSceneCard {
+    flex: 0 0 5.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .automationSceneCard img {
+    width: 5.4rem;
+    height: 4.05rem;
+    object-fit: cover;
+    border: 1px solid var(--studio-hairline, var(--color-slate-200));
+    background: var(--studio-surface-raised, var(--color-slate-100));
+  }
+  .automationSceneCard.is-active {
+    border-color: var(--logo-blue, var(--color-blue-500));
+  }
+  .automationSceneCard.is-active img {
+    box-shadow: 0 0 0 1px var(--logo-blue, var(--color-blue-500));
+  }
+  .automationSceneLabel {
+    font-size: 0.54rem;
+    line-height: 1.2;
+    color: var(--color-slate-500);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .automationStageFoot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 0.5rem;
     flex-wrap: wrap;
     padding-top: 0.45rem;
     border-top: 1px solid var(--studio-hairline, var(--color-slate-200));
-  }
-  .automationSavedRow {
-    display: flex;
-    align-items: stretch;
-    gap: 0.3rem;
-    flex: 1 1 20rem;
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-  .automationSavedRow select,
-  .automationSavedRow input {
-    flex: 1 1 8rem;
-    min-width: 0;
-    padding: 0.32rem 0.45rem;
-    border: 1px solid var(--studio-hairline-strong, var(--color-slate-300));
-    background: var(--studio-surface-raised, var(--color-slate-50));
-    color: var(--color-slate-900);
-    font-size: 0.68rem;
   }
   .automationFootActions {
     display: flex;
@@ -8732,6 +8765,7 @@ body.photo-sidebar-resizing * {
     color: var(--color-slate-600);
   }
   .automationField select,
+  .automationField input[type='number'],
   .automationField input[type='color'] {
     width: 100%;
     padding: 0.3rem 0.42rem;
@@ -9194,9 +9228,10 @@ body.photo-sidebar-resizing * {
 
 /* ——— Landscape: Editor Tools dock on the right ———
    A phone flipped sideways has more width than height, so the tool panel must
-   sit beside the product instead of under it. This rule is last so it wins over
-   the narrow-width bottom dock while leaving the portrait layout untouched. */
-@media (orientation: landscape) {
+   sit beside the product instead of under it. The aspect-ratio query tracks the
+   viewport shape itself, so it wins over the narrow-width bottom dock whenever
+   width exceeds height, regardless of the reported device orientation. */
+@media (min-aspect-ratio: 1/1) {
   .photoWorkspace,
   .photoWorkspace[data-sidebar-open='false'] {
     display: grid;
@@ -9229,7 +9264,7 @@ body.photo-sidebar-resizing * {
 
 /* Landscape Automation: the preselections sidebar docks on the right even when
    the viewport is narrower than the 960px stacking breakpoint. */
-@media (orientation: landscape) and (max-width: 960px) {
+@media (min-aspect-ratio: 1/1) and (max-width: 960px) {
   .automationWorkspace {
     grid-template-columns: minmax(0, 1fr) min(22rem, 44%);
   }

@@ -59,7 +59,8 @@ function social(overrides: Partial<SocialExportPreset['settings']> = {}): Social
   return createPreset('social', 'Social preset', {
     platformId: 'instagram',
     formatIds: ['square'],
-    source: 'photo',
+    customWidth: null,
+    customHeight: null,
     ...overrides,
   }, 1000, 'social-1');
 }
@@ -178,14 +179,25 @@ describe('social preset settings', () => {
     expect(normalizeSocialSettings({
       platformId: 'instagram',
       formatIds: ['square', 'square', 'nope', 7],
-      source: 'scene',
-    })).toEqual({ platformId: 'instagram', formatIds: ['square', 'nope'], source: 'scene' });
+      customWidth: 1080,
+      customHeight: 1350,
+    })).toEqual({
+      platformId: 'instagram',
+      formatIds: ['square', 'nope'],
+      customWidth: 1080,
+      customHeight: 1350,
+    });
   });
 
-  it('defaults to the first size when none survives', () => {
-    expect(normalizeSocialSettings({ platformId: 'instagram', formatIds: [] }).formatIds).toEqual([
-      'square',
-    ]);
+  it('keeps an empty size selection so scene or photo dimensions can be used', () => {
+    expect(normalizeSocialSettings({ platformId: 'instagram', formatIds: [] }).formatIds).toEqual([]);
+  });
+
+  it('clamps custom dimensions and keeps missing sides empty', () => {
+    expect(normalizeSocialSettings({ platformId: 'instagram', customWidth: 0, customHeight: 9000 }))
+      .toMatchObject({ customWidth: 1, customHeight: 8192 });
+    expect(normalizeSocialSettings({ platformId: 'instagram' }))
+      .toMatchObject({ customWidth: null, customHeight: null });
   });
 
   it('preserves an unknown platform so validation can report it', () => {

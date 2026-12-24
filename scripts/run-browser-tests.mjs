@@ -642,7 +642,7 @@ try {
         automationInert: document.getElementById('panelAutomation')?.inert === true,
         automationStartPresent: !!document.querySelector('.automationStartBtn'),
         automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
-        automationStartInTitle: !!document.querySelector('.automationStageBarRight #automationStartBtn'),
+        automationStartInTitle: !!document.querySelector('.automationStageBarTop #automationStartBtn'),
         automationMenuInTabs: !!document.querySelector('#studioTabActions #automationMenuWrap') &&
           !document.querySelector('#panelAutomation #automationMenuWrap'),
         automationMenuHiddenOutside: document.getElementById('automationMenuWrap')?.hidden === true,
@@ -715,20 +715,28 @@ try {
         groups,
         inTabs: !!document.querySelector('#studioTabActions #automationMenuWrap'),
         inPanel: !!document.querySelector('#panelAutomation #automationMenuWrap'),
-        startInTitle: !!document.querySelector('.automationStageBarRight #automationStartBtn'),
+        startInTitle: !!document.querySelector('.automationStageBarTop #automationStartBtn'),
+        dimsInMeta: !!document.querySelector('.automationStageBarMeta #automationDimsCarousel'),
+        previewSources: [...(document.querySelectorAll('#automationSampleSelect option') ?? [])].map(
+          (option) => option.textContent?.trim() ?? '',
+        ),
+        hasSceneCarousel: !!document.getElementById('automationSceneCarousel'),
         visible: wrap?.hidden === false,
       };
     });
     record(
-      'the Automation kebab sits in the tab action frame and opens engine, editor and set actions',
+      'the Automation kebab sits in the tab action frame and opens engine and editor actions',
       automationMenuFrame.inTabs &&
         !automationMenuFrame.inPanel &&
         automationMenuFrame.startInTitle &&
+        automationMenuFrame.dimsInMeta &&
+        automationMenuFrame.previewSources.join('|') === 'Studio cut-out|Scenes' &&
+        automationMenuFrame.hasSceneCarousel &&
         automationMenuFrame.visible &&
         automationMenuFrame.opened &&
         automationMenuFrame.closed &&
-        automationMenuFrame.items >= 6 &&
-        automationMenuFrame.groups.join('|') === 'Engine controls|Editor tools|Preset sets',
+        automationMenuFrame.items >= 4 &&
+        automationMenuFrame.groups.join('|') === 'Engine controls|Editor tools',
       JSON.stringify(automationMenuFrame),
     );
     const queued = await page.evaluate(async () => {

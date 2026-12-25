@@ -4295,6 +4295,7 @@ try {
     const warnText = await page.evaluate(
       () => document.getElementById('netWarnText')?.textContent ?? '',
     );
+    await page.emulateNetworkConditions(null);
     record(
       'metered connection shows a download confirmation with the model size',
       warnShown && /\d+(\.\d+)? MB/.test(warnText),
@@ -4428,11 +4429,10 @@ try {
   }
 
   // ——— Scenario 10: a Wi-Fi download is paused the moment the link goes metered ———
-  // Boots on Wi-Fi with a cold cache so the model download begins, stalls the
-  // model request (CDP Fetch on the service-worker target, which is what actually
-  // fetches the bytes) so the transfer is genuinely mid-flight, then flips the
-  // stubbed connection to cellular. The guard must stop the download and raise a
-  // notice telling the user to take action; confirming resumes it.
+  // Boots on Wi-Fi with a cold cache so the model download begins, then flips the
+  // stubbed connection to cellular while bytes are still arriving. The worker
+  // fetches the model directly, so the transfer is throttled and the request is
+  // also held when a service-worker or worker CDP target exposes it.
   {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => {
@@ -4457,15 +4457,17 @@ try {
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
     });
 
-    // Attach the Fetch domain to the service-worker target (created after load)
-    // and hold the first model request open, so the download stalls mid-flight.
+    // Hold the first model request when Chromium exposes the fetching target.
+    // The worker's direct asset fetch may not pass through the service worker,
+    // so both target types are tried; throttling below is the reliable stall.
     let holdNext = true;
     let heldRequestId = null;
     let swClient = null;
     const attached = new Set();
     const scanAttach = async () => {
       for (const t of browser.targets()) {
-        if (t.type() !== 'service_worker') continue;
+        const type = t.type();
+        if (type !== 'service_worker' && type !== 'worker' && type !== 'shared_worker') continue;
         // Key on the target object, not its URL: a previous scenario's worker
         // can share the same URL, and skipping the fresh target would leave the
         // download unintercepted.
@@ -4504,11 +4506,16 @@ try {
     });
     await cdp.send('Network.clearBrowserCache');
     await scanAttach();
+    await page.emulateNetworkConditions({
+      offline: false,
+      download: 500 * 1024,
+      upload: 500 * 1024,
+      latency: 20,
+    });
 
     await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
-    // The download must reach the wire (the held request) before we flip links.
     const downloadStarted = await page
       .waitForFunction(
         () => /Downloading model|Loading model/i.test(document.getElementById('processingLabel')?.textContent ?? ''),
@@ -4516,18 +4523,20 @@ try {
       )
       .then(() => true)
       .catch(() => false);
-    // Wait until the SW request is actually held (download mid-flight).
+    // Give an exposed target a moment to hold the request; the throttled
+    // transfer is already mid-flight even when no target exposes it.
     const held = await (async () => {
-      for (let i = 0; i < 100; i += 1) {
+      for (let i = 0; i < 5; i += 1) {
         if (heldRequestId) return true;
         await sleep(100);
       }
       return false;
     })();
+    const readyBeforeFlip = await page.evaluate(() => window.smokeModelReady === true);
     record(
-      'a Wi-Fi model download reaches the wire before the link changes',
-      downloadStarted && held,
-      `started ${downloadStarted} held ${held}`,
+      'a Wi-Fi model download is in flight before the link changes',
+      downloadStarted && (held || readyBeforeFlip === false),
+      `started ${downloadStarted} held ${held} ready ${readyBeforeFlip}`,
     );
 
     // Flip to cellular and fire the change event.
@@ -4546,6 +4555,7 @@ try {
     const warnText = await page.evaluate(
       () => document.getElementById('netWarnText')?.textContent ?? '',
     );
+    await page.emulateNetworkConditions(null);
     record(
       'switching to mobile data stops the download and warns the user',
       paused && warnShown && /mobile data/i.test(warnText) && /paused/i.test(warnText),

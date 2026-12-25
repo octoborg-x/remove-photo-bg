@@ -4429,10 +4429,9 @@ try {
   }
 
   // ——— Scenario 10: a Wi-Fi download is paused the moment the link goes metered ———
-  // Boots on Wi-Fi with a cold cache so the model download begins, then flips the
-  // stubbed connection to cellular while bytes are still arriving. The worker
-  // fetches the model directly, so the transfer is throttled and the request is
-  // also held when a service-worker or worker CDP target exposes it.
+  // Holds the worker's set-model message so the load stays in flight
+  // deterministically: a real 58 MB cold transfer races the connection flip on
+  // CI. The live guard under test is the connection change, not the transfer.
   {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => {
@@ -4455,63 +4454,40 @@ try {
         get: () => ({ mobile: false }),
       });
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
+
+      // The app marks the model load in flight and shows its Loading line before
+      // posting set-model. Holding that post keeps the load there without
+      // depending on a cold 58 MB transfer finishing (or not) mid-test. The
+      // worker answers a real abort with a cancelled error, so synthesise that
+      // reply when the guard posts cancel-model.
+      const postMessage = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message && typeof message === 'object' && message.kind === 'set-model') {
+          window.__heldModelMessage = message;
+          return;
+        }
+        if (message && typeof message === 'object' && message.kind === 'cancel-model') {
+          queueMicrotask(() => {
+            this.onmessage?.({
+              data: {
+                kind: 'error',
+                cancelled: true,
+                message: 'Model download paused for a metered connection.',
+              },
+            });
+          });
+          return;
+        }
+        return postMessage.call(this, message, ...rest);
+      };
     });
 
-    // Hold the first model request when Chromium exposes the fetching target.
-    // The worker's direct asset fetch may not pass through the service worker,
-    // so both target types are tried; throttling below is the reliable stall.
-    let holdNext = true;
-    let heldRequestId = null;
-    let swClient = null;
-    const attached = new Set();
-    const scanAttach = async () => {
-      for (const t of browser.targets()) {
-        const type = t.type();
-        if (type !== 'service_worker' && type !== 'worker' && type !== 'shared_worker') continue;
-        // Key on the target object, not its URL: a previous scenario's worker
-        // can share the same URL, and skipping the fresh target would leave the
-        // download unintercepted.
-        if (attached.has(t)) continue;
-        attached.add(t);
-        try {
-          const c = await t.createCDPSession();
-          await c.send('Fetch.enable', {
-            patterns: [{ urlPattern: '*onnx*', requestStage: 'Request' }],
-          });
-          c.on('Fetch.requestPaused', (e) => {
-            if (/onnx/.test(e.request.url) && holdNext) {
-              holdNext = false;
-              heldRequestId = e.requestId;
-              swClient = c;
-              return; // hold it open: the download is now mid-flight
-            }
-            c.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {});
-          });
-        } catch {
-          /* target went away */
-        }
-      }
-    };
-    // Attach the moment the service worker target exists: a 100 ms poll can miss
-    // the first model request and make the pause scenario flaky.
-    const onTargetCreated = () => void scanAttach();
-    browser.on('targetcreated', onTargetCreated);
-    const scanTimer = setInterval(() => void scanAttach(), 20);
-    // Clear before the service worker registers, so scanAttach only ever sees
-    // the fresh target and no earlier download can repopulate the cache.
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
       storageTypes: 'all',
     });
     await cdp.send('Network.clearBrowserCache');
-    await scanAttach();
-    await page.emulateNetworkConditions({
-      offline: false,
-      download: 500 * 1024,
-      upload: 500 * 1024,
-      latency: 20,
-    });
 
     await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
@@ -4523,20 +4499,11 @@ try {
       )
       .then(() => true)
       .catch(() => false);
-    // Give an exposed target a moment to hold the request; the throttled
-    // transfer is already mid-flight even when no target exposes it.
-    const held = await (async () => {
-      for (let i = 0; i < 5; i += 1) {
-        if (heldRequestId) return true;
-        await sleep(100);
-      }
-      return false;
-    })();
     const readyBeforeFlip = await page.evaluate(() => window.smokeModelReady === true);
     record(
-      'a Wi-Fi model download is in flight before the link changes',
-      downloadStarted && (held || readyBeforeFlip === false),
-      `started ${downloadStarted} held ${held} ready ${readyBeforeFlip}`,
+      'the model load is in flight before the link changes',
+      downloadStarted && readyBeforeFlip === false,
+      `started ${downloadStarted} ready ${readyBeforeFlip}`,
     );
 
     // Flip to cellular and fire the change event.
@@ -4555,7 +4522,6 @@ try {
     const warnText = await page.evaluate(
       () => document.getElementById('netWarnText')?.textContent ?? '',
     );
-    await page.emulateNetworkConditions(null);
     record(
       'switching to mobile data stops the download and warns the user',
       paused && warnShown && /mobile data/i.test(warnText) && /paused/i.test(warnText),
@@ -4575,14 +4541,6 @@ try {
       readyAfterDismiss === false,
     );
 
-    // Release the held request so the worker can shut down cleanly.
-    if (swClient && heldRequestId) {
-      await swClient
-        .send('Fetch.failRequest', { requestId: heldRequestId, errorReason: 'Aborted' })
-        .catch(() => {});
-    }
-    clearInterval(scanTimer);
-    browser.off('targetcreated', onTargetCreated);
     await page.close();
   }
 

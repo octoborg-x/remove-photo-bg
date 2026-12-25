@@ -94,4 +94,11 @@ export class SceneAssetCache {
     }
     this.entries.clear();
   }
+
+  /** Drops cached/failed state so the next render retries every asset. */
+  reset(): void {
+    this.clear();
+    this.inflight.clear();
+    this.failedAssets.clear();
+  }
 }

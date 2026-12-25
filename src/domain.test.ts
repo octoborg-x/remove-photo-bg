@@ -106,8 +106,8 @@ describe('Entitlements', () => {
     expect(FREE_ENTITLEMENT.models).toContain('birefnet-lite-engine-512-int8-fp16');
   });
   
-  it('vip entitlement has higher limits', () => {
-    expect(VIP_ENTITLEMENT.batchLimit).toBe(50);
+  it('vip entitlement leaves batches uncapped', () => {
+    expect(VIP_ENTITLEMENT.batchLimit).toBe(Number.POSITIVE_INFINITY);
     expect(VIP_ENTITLEMENT.models.length).toBeGreaterThanOrEqual(1);
   });
   

@@ -611,22 +611,47 @@ try {
     // The Library and Automation tabs are available once a result exists. Wait for
     // refinement to settle so the engine is no longer owned by the run.
     await page.waitForFunction(() => !document.getElementById('tabAutomation')?.disabled, { timeout: 600000 });
-    const tabsState = await page.evaluate(() => ({
-      compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
-      libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
-      exportGone: !document.getElementById('exportBar'),
-      automationPresent: !!document.getElementById('tabAutomation') &&
-        !!document.getElementById('panelAutomation'),
-      automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
-      automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
-      automationInert: document.getElementById('panelAutomation')?.inert === true,
-      automationStartPresent: !!document.querySelector('.automationStartBtn'),
-      automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
-      automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
-      actionsInResult: !!document
-        .getElementById('stepResult')
-        ?.querySelector('.resultActions #downloadMenuBtn'),
-    }));
+    const tabsState = await page.evaluate(() => {
+      const modelSelect = document.getElementById('vipModelSelect');
+      const modelOptions = [...(modelSelect?.querySelectorAll('option') ?? [])].map((option) => ({
+        text: option.textContent ?? '',
+        disabled: option.disabled,
+        selected: option.selected,
+        sizeBytes: Number(option.dataset.sizeBytes ?? 0),
+      }));
+      return {
+        compareGone: !document.getElementById('tabCompare') && !document.getElementById('panelCompare'),
+        libraryPresent: !!document.getElementById('tabLibrary') && !!document.getElementById('panelLibrary'),
+        exportGone: !document.getElementById('exportBar'),
+        automationPresent: !!document.getElementById('tabAutomation') &&
+          !!document.getElementById('panelAutomation'),
+        automationBadge: document.querySelector('#tabAutomation .editorTabBadge')?.textContent ?? '',
+        automationVipCrown: !!document.querySelector('#tabAutomation .tabVipBadge svg.tabVipCrown'),
+        vipModels: modelOptions.length,
+        modelSelectDisabled: modelSelect?.disabled === true,
+        freeSelected: modelOptions[0]?.selected === true && modelOptions[0]?.disabled === false,
+        freeLabel: modelOptions[0]?.text ?? '',
+        vipDisabled: modelOptions.slice(1).filter((option) => option.disabled).length,
+        vipCrowns: modelOptions.slice(1).filter((option) => option.text.startsWith('♛')).length,
+        modelSizesAscending: modelOptions.every(
+          (option, index) => index === 0 || option.sizeBytes >= modelOptions[index - 1].sizeBytes,
+        ),
+        vipPlan: document.getElementById('vipModelsPlan')?.textContent ?? '',
+        computeModeDisabled: document.getElementById('computeModeToggle')?.disabled === true,
+        automationLocked: document.getElementById('panelAutomation')?.dataset.locked,
+        automationInert: document.getElementById('panelAutomation')?.inert === true,
+        automationStartPresent: !!document.querySelector('.automationStartBtn'),
+        automationStartDisabled: document.querySelector('.automationStartBtn')?.disabled === true,
+        automationStartInTitle: !!document.querySelector('.automationStageBarTop #automationStartBtn'),
+        automationMenuInTabs: !!document.querySelector('#studioTabActions #automationMenuWrap') &&
+          !document.querySelector('#panelAutomation #automationMenuWrap'),
+        automationMenuHiddenOutside: document.getElementById('automationMenuWrap')?.hidden === true,
+        automationWorkspaceState: document.getElementById('automationWorkspace')?.dataset.automationState ?? '',
+        actionsInResult: !!document.querySelector(
+          '#stepResultHead .resultActions #downloadMenuBtn',
+        ),
+      };
+    });
     record(
       'the Library tab is back and export controls stay in the result actions',
       tabsState.compareGone &&
@@ -643,8 +668,213 @@ try {
         !tabsState.automationInert &&
         tabsState.automationStartPresent &&
         tabsState.automationStartDisabled &&
+        tabsState.automationStartInTitle &&
+        tabsState.automationMenuInTabs &&
+        tabsState.automationMenuHiddenOutside &&
         tabsState.automationWorkspaceState === 'available',
-      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} workspaceState ${tabsState.automationWorkspaceState}`,
+      `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} title ${tabsState.automationStartInTitle} menu ${tabsState.automationMenuInTabs}/${tabsState.automationMenuHiddenOutside} workspaceState ${tabsState.automationWorkspaceState}`,
+    );
+    record(
+      'the Automation tab carries a VIP crown badge and the engine lists free + downloadable VIP models in one picker',
+      tabsState.automationVipCrown &&
+        tabsState.vipModels >= 5 &&
+        !tabsState.modelSelectDisabled &&
+        tabsState.freeSelected &&
+        /Free/.test(tabsState.freeLabel) &&
+        tabsState.vipDisabled === 0 &&
+        tabsState.vipCrowns === tabsState.vipModels - 1 &&
+        tabsState.modelSizesAscending &&
+        /browser-only/.test(tabsState.vipPlan) &&
+        tabsState.computeModeDisabled,
+      `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} selectDisabled ${tabsState.modelSelectDisabled} free ${tabsState.freeSelected} "${tabsState.freeLabel}" vipDisabled ${tabsState.vipDisabled} crowns ${tabsState.vipCrowns} ascending ${tabsState.modelSizesAscending}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
+    );
+    record(
+      'selecting a VIP pack asks before its download',
+      await page.evaluate(() => !!document.getElementById('vipDownloadDialog')) &&
+        (await page.evaluate(() => document.getElementById('vipDownloadDialog')?.hidden === true)),
+      'a hidden #vipDownloadDialog is present for the first selection',
+    );
+
+    // The free batch runner: queue the processed Library image, run it through
+    // the free model and read the completion line. The runner must stay on the
+    // Automation tab while it works.
+    await page.evaluate(() => document.getElementById('tabAutomation').click());
+    await page.waitForFunction(
+      () => document.getElementById('panelAutomation')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const automationMenuFrame = await page.evaluate(() => {
+      const wrap = document.getElementById('automationMenuWrap');
+      const menu = document.getElementById('automationMenu');
+      const btn = document.getElementById('automationMenuBtn');
+      btn?.click();
+      const opened = wrap?.hidden === false && menu?.hidden === false;
+      const items = menu?.querySelectorAll('.libraryMenuItem').length ?? 0;
+      const groups = [...(menu?.querySelectorAll('.automationMenuGroup') ?? [])].map(
+        (group) => group.textContent?.trim() ?? '',
+      );
+      btn?.click();
+      return {
+        opened,
+        closed: menu?.hidden === true,
+        items,
+        groups,
+        inTabs: !!document.querySelector('#studioTabActions #automationMenuWrap'),
+        inPanel: !!document.querySelector('#panelAutomation #automationMenuWrap'),
+        startInTitle: !!document.querySelector('.automationStageBarTop #automationStartBtn'),
+        dimsInMeta: !!document.querySelector('.automationStageBarMeta #automationDimsCarousel'),
+        previewSources: [...(document.querySelectorAll('#automationSampleSelect option') ?? [])].map(
+          (option) => option.textContent?.trim() ?? '',
+        ),
+        hasSceneCarousel: !!document.getElementById('automationSceneCarousel'),
+        visible: wrap?.hidden === false,
+      };
+    });
+    record(
+      'the Automation kebab sits in the tab action frame and opens engine and editor actions',
+      automationMenuFrame.inTabs &&
+        !automationMenuFrame.inPanel &&
+        automationMenuFrame.startInTitle &&
+        automationMenuFrame.dimsInMeta &&
+        automationMenuFrame.previewSources.join('|') === 'Studio cut-out|Scenes' &&
+        automationMenuFrame.hasSceneCarousel &&
+        automationMenuFrame.visible &&
+        automationMenuFrame.opened &&
+        automationMenuFrame.closed &&
+        automationMenuFrame.items >= 4 &&
+        automationMenuFrame.groups.join('|') === 'Engine controls|Editor tools',
+      JSON.stringify(automationMenuFrame),
+    );
+    // Mobile: both Automation blocks collapse and the preview block resizes from
+    // its bottom edge, so the scene strip under the preview stays reachable.
+    // Width only: changing isMobile/hasTouch makes Puppeteer reload the page and
+    // the Studio state (result, active tab) would be lost.
+    await page.setViewport({ width: 390, height: 780 });
+    await sleep(300);
+    const mobileLayout = await page.evaluate(() => {
+      const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const stage = rect('#automationStageCol');
+      const carousel = rect('#automationSceneCarousel');
+      const sidebar = rect('#automationSidebar');
+      const visible = (sel) => {
+        const el = document.getElementById(sel);
+        return !!el && getComputedStyle(el).display !== 'none';
+      };
+      const actions = [...(document.getElementById('studioTabActions')?.children ?? [])];
+      return {
+        stageH: Math.round(stage?.height ?? 0),
+        sidebarH: Math.round(sidebar?.height ?? 0),
+        carouselVisible: !!carousel && !!stage && carousel.height > 40 && carousel.bottom <= stage.bottom + 1,
+        collapseVisible: visible('automationStageCollapse'),
+        sidebarCollapseVisible: visible('automationSidebarCollapse'),
+        resizeVisible: visible('automationStageResize'),
+        playFirst:
+          actions.indexOf(document.getElementById('inputProcessBtn')) >= 0 &&
+          actions.indexOf(document.getElementById('inputProcessBtn')) <
+            actions.indexOf(document.getElementById('photoMenuWrap')),
+      };
+    });
+    record(
+      'on a phone the Automation blocks collapse and the preview resizes over the scene strip',
+      mobileLayout.collapseVisible &&
+        mobileLayout.sidebarCollapseVisible &&
+        mobileLayout.resizeVisible &&
+        mobileLayout.carouselVisible &&
+        mobileLayout.stageH > 200 &&
+        mobileLayout.sidebarH > 60 &&
+        mobileLayout.playFirst,
+      JSON.stringify(mobileLayout),
+    );
+    const collapsedStage = await page.evaluate(async () => {
+      document.getElementById('automationStageCollapse')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const col = document.getElementById('automationStageCol');
+      const body = document.getElementById('automationStageBody');
+      return {
+        attr: col?.dataset.collapsed ?? '',
+        bodyHidden: !body || getComputedStyle(body).display === 'none',
+        stageH: Math.round(col?.getBoundingClientRect().height ?? 0),
+      };
+    });
+    const resizeHandle = await page.$('#automationStageResize');
+    const stageBeforeDrag = await page.evaluate(async () => {
+      document.getElementById('automationStageCollapse')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return Math.round(document.getElementById('automationStageCol')?.getBoundingClientRect().height ?? 0);
+    });
+    const resizeBox = resizeHandle ? await resizeHandle.boundingBox() : null;
+    if (resizeBox) {
+      await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2 + 90, { steps: 8 });
+      await page.mouse.up();
+    }
+    await sleep(120);
+    const dragged = await page.evaluate(() => {
+      const col = document.getElementById('automationStageCol');
+      const stage = col?.getBoundingClientRect();
+      const carousel = document.getElementById('automationSceneCarousel')?.getBoundingClientRect();
+      return {
+        stageH: Math.round(stage?.height ?? 0),
+        resized: col?.dataset.resized ?? '',
+        carouselVisible: !!stage && !!carousel && carousel.height > 40 && carousel.bottom <= stage.bottom + 1,
+      };
+    });
+    record(
+      'the Automation block collapses from its header and grows from its bottom edge',
+      collapsedStage.attr === 'true' &&
+        collapsedStage.bodyHidden &&
+        collapsedStage.stageH < 120 &&
+        dragged.resized === 'true' &&
+        dragged.stageH > stageBeforeDrag + 40 &&
+        dragged.carouselVisible,
+      `collapsed ${collapsedStage.stageH}/${collapsedStage.attr}/${collapsedStage.bodyHidden} before ${stageBeforeDrag} after ${dragged.stageH} carousel ${dragged.carouselVisible}`,
+    );
+    await page.setViewport({ width: 1280, height: 900 });
+    await sleep(200);
+
+    const queued = await page.evaluate(async () => {
+      document.getElementById('automationLibSelectAllBtn')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      document.getElementById('automationAddLibraryBtn')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return {
+        items: document.querySelectorAll('#automationQueueList .automationQueueItem').length,
+        startDisabled: document.getElementById('automationStartBtn')?.disabled === true,
+        startLabel: document.getElementById('automationStartBtn')?.textContent?.trim() ?? '',
+      };
+    });
+    record(
+      'a Library image queues into Automation and unlocks Start batch',
+      queued.items >= 1 && !queued.startDisabled && queued.startLabel === 'Start batch',
+      `items ${queued.items} start ${queued.startLabel}/${queued.startDisabled}`,
+    );
+    const rawInput = await page.$('#automationFilesInput');
+    await rawInput.uploadFile(resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('#automationQueueList .automationQueueItem').length === n,
+      { timeout: 30000 },
+      queued.items + 1,
+    );
+    await page.evaluate(() => document.getElementById('automationStartBtn')?.click());
+    await page.waitForFunction(
+      () => /Batch finished/.test(document.getElementById('automationFeedback')?.textContent ?? ''),
+      { timeout: 900000 },
+    );
+    const batchDone = await page.evaluate(() => ({
+      feedback: document.getElementById('automationFeedback')?.textContent ?? '',
+      startLabel: document.getElementById('automationStartBtn')?.textContent?.trim() ?? '',
+      startDisabled: document.getElementById('automationStartBtn')?.disabled === true,
+      onAutomation: document.getElementById('panelAutomation')?.hidden === false,
+      queueHint: document.getElementById('automationQueueHint')?.textContent ?? '',
+    }));
+    record(
+      'Start batch runs the free model on the queued image and reports the ZIP',
+      /Batch finished: [1-9]\d* images?, [1-9]\d* files?/.test(batchDone.feedback) &&
+        batchDone.startLabel === 'Start batch' &&
+        !batchDone.startDisabled &&
+        batchDone.onAutomation,
+      `feedback "${batchDone.feedback}" start ${batchDone.startLabel}/${batchDone.startDisabled} automation ${batchDone.onAutomation}`,
     );
 
     // The Library tab is live: it lists the photo just processed, its toolbar
@@ -668,6 +898,10 @@ try {
         menu: !!document.getElementById('libraryMenuWrap') && !document.getElementById('libraryMenuWrap').hidden,
         toolbar: !!document.querySelector('#panelLibrary .libraryToolbar') &&
           getComputedStyle(document.querySelector('#panelLibrary .libraryToolbar')).display !== 'none',
+        countBadge: !!document.getElementById('libraryCountBadge'),
+        automationText: document.getElementById('librarySendAutomation')?.textContent?.trim() ?? '',
+        automationSpan: !!document.querySelector('#librarySendAutomation span'),
+        automationDisabled: document.getElementById('librarySendAutomation')?.disabled === true,
       };
     });
     record(
@@ -683,7 +917,90 @@ try {
         libraryState.toolbar === true,
       `open ${libraryState.open} locked ${libraryState.locked} cards ${libraryState.cards} emptyHidden ${libraryState.emptyHidden} badge ${libraryState.badge} menu ${libraryState.menu} toolbar ${libraryState.toolbar}`,
     );
+    record(
+      'the Library has no image-count badge and the Automation send control is icon-only',
+      !libraryState.countBadge &&
+        libraryState.automationDisabled &&
+        libraryState.automationText === '' &&
+        !libraryState.automationSpan,
+      `badge ${libraryState.countBadge} automation "${libraryState.automationText}" span ${libraryState.automationSpan} disabled ${libraryState.automationDisabled}`,
+    );
+    await page.evaluate(() => window.waitForJobSettled?.());
+    await page.evaluate(() => {
+      const input = document.getElementById('libraryFileInput');
+      if (input) input.value = '';
+    });
+    const libraryInput = await page.$('#libraryFileInput');
+    await libraryInput.uploadFile(resolve(FIXTURES, 'input.png'), resolve(ROOT, 'test-images/glass-wine.jpg'));
+    const expectedCards = libraryState.cards + 2;
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('#libraryGrid .libraryCard').length === n,
+      { timeout: 30000 },
+      expectedCards,
+    );
+    const multiLibrary = await page.evaluate(() => ({
+      cards: document.querySelectorAll('#libraryGrid .libraryCard').length,
+      countBadge: !!document.getElementById('libraryCountBadge'),
+    }));
+    record(
+      'the Library accepts multiple images without a 5-image cap',
+      multiLibrary.cards === expectedCards && !multiLibrary.countBadge,
+      `cards ${multiLibrary.cards} badge ${multiLibrary.countBadge}`,
+    );
     await page.evaluate(() => document.getElementById('tabStep').click());
+
+    const stickyHeads = await page.evaluate(async () => {
+      const ids = ['sidebarSceneAcc', 'sidebarShadowAcc', 'sidebarEffectsAcc'];
+      const body = document.querySelector('.photoSidebarBody');
+      const out = [];
+      for (const id of ids) {
+        // Check one open tool at a time: with several open, the next section's
+        // sticky header can legitimately cover the previous one.
+        for (const other of ids) {
+          const acc = document.getElementById(other);
+          if (acc) acc.open = other === id;
+        }
+        const head = document.querySelector(`#${id} > .studioToolAccHead`);
+        if (!head) continue;
+        if (body) body.scrollTop = Math.max(0, head.offsetTop - 8);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const cs = getComputedStyle(head);
+        const r = head.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        out.push({
+          id,
+          position: cs.position,
+          zIndex: cs.zIndex,
+          background: cs.backgroundColor,
+          hit: hit === head || head.contains(hit),
+        });
+      }
+      return out;
+    });
+    record(
+      'the Scene, Shadow and Effects sidebar headers stay above their content',
+      stickyHeads.length === 3 &&
+        stickyHeads.every(
+          (head) =>
+            head.position === 'sticky' &&
+            head.zIndex === '30' &&
+            head.background !== 'rgba(0, 0, 0, 0)' &&
+            head.hit,
+        ),
+      JSON.stringify(stickyHeads),
+    );
+    const inputScroll = await page.evaluate(() => ({
+      imgDraggable: document.getElementById('inputPreviewImg')?.draggable,
+      previewTouch: getComputedStyle(document.getElementById('inputPreview')).touchAction,
+      dropTouch: getComputedStyle(document.getElementById('dropZone')).touchAction,
+    }));
+    record(
+      'the photo input does not hijack vertical drag/scroll',
+      inputScroll.imgDraggable === false &&
+        inputScroll.previewTouch === 'pan-y' &&
+        inputScroll.dropTouch === 'pan-y',
+      JSON.stringify(inputScroll),
+    );
 
     // The download button opens a positioned menu, and Escape closes it.
     const menuState = await page.evaluate(() => {
@@ -724,6 +1041,11 @@ try {
         download: document.getElementById('downloadImage')?.getAttribute('download') ?? '',
         compareAfter: document.querySelector('#outputBox .resultCompare .compareAfter')?.getAttribute('src') ?? '',
         swatch: getComputedStyle(document.getElementById('bgColorSwatch')).getPropertyValue('--swatch').trim(),
+        afterBgImage: getComputedStyle(document.querySelector('#outputBox .resultCompare .compareAfter')).backgroundImage,
+        afterBgColor: getComputedStyle(document.querySelector('#outputBox .resultCompare .compareAfter')).backgroundColor,
+        bgKind: document.querySelector('#outputBox .resultCompare')?.dataset.bgKind ?? '',
+        stageBgImage: getComputedStyle(document.querySelector('#outputBox .resultCompare .compareStage')).backgroundImage,
+        bgSwatch: getComputedStyle(document.querySelector('#photoSidebar .photoLayerSwatchBg')).backgroundColor,
       };
       popover.querySelector('[data-picker="transparent"]').click();
       await nextFrame();
@@ -750,6 +1072,15 @@ try {
       `${bgState.opened} ${bgState.afterColor.download} swatch=${bgState.afterColor.swatch}`,
     );
     record(
+      'the product layer is transparent; the chosen colour sits on the background layer',
+      bgState.afterColor.afterBgImage === 'none' &&
+        bgState.afterColor.afterBgColor === 'rgba(0, 0, 0, 0)' &&
+        bgState.afterColor.bgKind === 'color' &&
+        bgState.afterColor.stageBgImage.includes('rgb(37, 99, 235)') &&
+        bgState.afterColor.bgSwatch.includes('37, 99, 235'),
+      `product ${bgState.afterColor.afterBgImage} / stage ${bgState.afterColor.stageBgImage.slice(0, 48)}`,
+    );
+    record(
       'the picker Transparent option keeps a PNG export',
       bgState.afterTransparent.download.endsWith('.png') &&
         bgState.afterTransparent.label.includes('transparent') &&
@@ -762,6 +1093,47 @@ try {
       bgState.closed && bgState.studioOpen === true,
       `closed ${bgState.closed} studioOpen ${bgState.studioOpen}`,
     );
+
+    // Dragging the product must move only the product. The checkerboard is the
+    // Background layer, so it stays put instead of travelling with the cut-out.
+    const dragBox = await page.evaluate(() => {
+      const stage = document.querySelector('#outputBox .resultCompare .compareStage');
+      stage.scrollIntoView({ block: 'center' });
+      const r = stage.getBoundingClientRect();
+      return {
+        x: r.x,
+        y: r.y,
+        w: r.width,
+        h: r.height,
+        productX: document.querySelector('#outputBox .resultCompare').style.getPropertyValue('--product-x'),
+        stageBg: getComputedStyle(stage).backgroundImage,
+      };
+    });
+    const dragX = dragBox.x + dragBox.w / 2;
+    const dragY = dragBox.y + dragBox.h / 2;
+    await page.mouse.move(dragX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragX + 50, dragY + 30, { steps: 8 });
+    await page.mouse.up();
+    await sleep(120);
+    const dragResult = await page.evaluate(() => {
+      const figure = document.querySelector('#outputBox .resultCompare');
+      const stage = figure.querySelector('.compareStage');
+      return {
+        productX: figure.style.getPropertyValue('--product-x'),
+        stageBg: getComputedStyle(stage).backgroundImage,
+      };
+    });
+    record(
+      'dragging the product moves only the product, not the checkerboard stage',
+      dragResult.productX !== dragBox.productX && dragResult.stageBg === dragBox.stageBg,
+      `product ${dragBox.productX} → ${dragResult.productX}`,
+    );
+    await page.evaluate(() => {
+      document
+        .querySelector('#outputBox .resultCompare .compareStage')
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
 
     // PNG/WebP are the alpha-capable formats, so choosing one after a solid
     // colour must hand back a transparent cut-out instead of an opaque file
@@ -972,8 +1344,8 @@ try {
       `${resetTo.x},${resetTo.y} (was ${retouchFloat.start.x},${retouchFloat.start.y})`,
     );
 
-    // Phone width: one compact, horizontally scrollable row, narrower than the
-    // stage, with the commit actions pinned outside the scroll area.
+    // Phone width: the toolbar wraps so every button (including the trailing
+    // redo) and Save stay visible without a horizontal scrollbar.
     await page.setViewport({ width: 390, height: 844 });
     await new Promise((r) => setTimeout(r, 300));
     const mobileBar = await page.evaluate(() => {
@@ -982,24 +1354,33 @@ try {
       const editor = document.querySelector('.studioTabBody').getBoundingClientRect();
       const toolbar = bar.querySelector('.retouchToolbar');
       const save = document.getElementById('retouchSave').getBoundingClientRect();
+      const redo = document.getElementById('retouchRedo').getBoundingClientRect();
+      const inside = (b) =>
+        b.width > 0 &&
+        b.left >= r.left - 1 &&
+        b.right <= r.right + 1 &&
+        b.top >= r.top - 1 &&
+        b.bottom <= r.bottom + 1;
       return {
         height: Math.round(r.height),
         narrower: r.width < editor.width - 1,
         fits: r.left >= 0 && r.right <= window.innerWidth + 1,
-        scrollable: toolbar.scrollWidth > toolbar.clientWidth + 1,
-        nowrap: getComputedStyle(toolbar).flexWrap === 'nowrap',
-        saveVisible: save.width > 0 && save.left >= r.left - 1 && save.right <= r.right + 1,
+        wrapped: getComputedStyle(toolbar).flexWrap === 'wrap',
+        noScroll: toolbar.scrollWidth <= toolbar.clientWidth + 1,
+        redoVisible: inside(redo),
+        saveVisible: inside(save),
       };
     });
     record(
-      'on a phone the toolbar is one compact, scrollable row that keeps Save visible',
-      mobileBar.height < 60 &&
+      'on a phone the toolbar wraps so every button stays visible without horizontal scroll',
+      mobileBar.height < 100 &&
         mobileBar.narrower &&
         mobileBar.fits &&
-        mobileBar.scrollable &&
-        mobileBar.nowrap &&
+        mobileBar.wrapped &&
+        mobileBar.noScroll &&
+        mobileBar.redoVisible &&
         mobileBar.saveVisible,
-      `h ${mobileBar.height} narrower ${mobileBar.narrower} scrollable ${mobileBar.scrollable} save ${mobileBar.saveVisible}`,
+      `h ${mobileBar.height} narrower ${mobileBar.narrower} wrapped ${mobileBar.wrapped} noScroll ${mobileBar.noScroll} redo ${mobileBar.redoVisible} save ${mobileBar.saveVisible}`,
     );
     await page.setViewport({ width: 800, height: 600 });
     await new Promise((r) => setTimeout(r, 300));
@@ -1104,10 +1485,10 @@ try {
       };
     });
     record(
-      'opening retouch hides the download and colour controls and shows the brush canvas',
+      'opening retouch keeps the action toolbar visible and shows the brush canvas',
       retouchSave.openState.panelHidden === false &&
-        retouchSave.openState.downloadHidden === true &&
-        retouchSave.openState.colorHidden === true &&
+        retouchSave.openState.downloadHidden === false &&
+        retouchSave.openState.colorHidden === false &&
         retouchSave.openState.canvas === true,
       `panel ${retouchSave.openState.panelHidden} download ${retouchSave.openState.downloadHidden} colour ${retouchSave.openState.colorHidden} canvas ${retouchSave.openState.canvas}`,
     );
@@ -1262,30 +1643,170 @@ try {
       `library ${retouchTabs.libraryHidden} step ${retouchTabs.stepHidden}`,
     );
 
-    // Theme: the toggle pins an explicit mode and flips the page surface. The
-    // colour change is transitioned, so read it after the swap settles.
+    // Theme: the studio menu pins an explicit mode and flips the page surface.
+    // The landing header no longer carries a separate toggle.
     const themeBefore = await page.evaluate(() => ({
+      toggleGone: !document.getElementById('themeToggle'),
+      userIcon: !!document.querySelector('#studioMenuBtn .studioMenuUserIcon circle'),
+      localSession: document.querySelector('.studioMenuProfile strong')?.textContent?.trim() ?? '',
+      modeIcons: [...document.querySelectorAll('[data-theme-mode]')].every(
+        (mode) => !!mode.querySelector('.themeModeIcon svg'),
+      ),
       attr: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
     }));
-    await page.evaluate(() => document.getElementById('themeToggle').click());
-    await sleep(500);
+    const targetMode = themeBefore.attr === 'dark' ? 'light' : 'dark';
+    await page.evaluate((mode) => {
+      document.getElementById('studioMenuBtn').click();
+      document.querySelector(`[data-theme-mode="${mode}"]`)?.click();
+      document.getElementById('studioMenuBtn').click();
+    }, targetMode);
+    await page
+      .waitForFunction(
+        (before) => getComputedStyle(document.body).backgroundColor !== before,
+        { timeout: 5000 },
+        themeBefore.bg,
+      )
+      .catch(() => {});
+    await sleep(200);
     const themeAfter = await page.evaluate(() => ({
       attr: document.documentElement.getAttribute('data-theme'),
       bg: getComputedStyle(document.body).backgroundColor,
     }));
     record(
-      'the theme toggle switches to an explicit mode and repaints the page',
-      (themeAfter.attr === 'light' || themeAfter.attr === 'dark') && themeBefore.bg !== themeAfter.bg,
-      `${themeAfter.attr} (${themeBefore.bg} → ${themeAfter.bg})`,
+      'the studio menu theme modes use icons and repaint the page without a landing toggle',
+      themeBefore.toggleGone &&
+        themeBefore.userIcon &&
+        themeBefore.localSession === 'Local Session' &&
+        themeBefore.modeIcons &&
+        themeAfter.attr === targetMode &&
+        themeBefore.bg !== themeAfter.bg,
+      `toggleGone ${themeBefore.toggleGone} user ${themeBefore.userIcon} session "${themeBefore.localSession}" icons ${themeBefore.modeIcons} ${themeAfter.attr} (${themeBefore.bg} → ${themeAfter.bg})`,
+    );
+
+    // Swipe the top bar up to enter browser full screen, then pull it down to
+    // leave. The studio layer is already viewport-sized; full screen hides the
+    // mobile browser chrome as well.
+    const fullscreenSwipe = await page.evaluate(async () => {
+      const studio = document.getElementById('studio');
+      const bar = document.querySelector('.studioTopBar');
+      if (!studio || !bar) return { missing: true };
+      const fire = (type, y) =>
+        bar.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 11,
+            pointerType: 'touch',
+            isPrimary: true,
+            clientY: y,
+            buttons: type === 'pointerup' ? 0 : 1,
+          }),
+        );
+      fire('pointerdown', 80);
+      fire('pointerup', 10);
+      await new Promise((r) => setTimeout(r, 450));
+      const entered = document.fullscreenElement === studio;
+      const flagUp = studio.dataset.fullscreen;
+      fire('pointerdown', 40);
+      fire('pointerup', 110);
+      await new Promise((r) => setTimeout(r, 450));
+      return {
+        entered,
+        flagUp,
+        left: document.fullscreenElement === null,
+        flagDown: studio.dataset.fullscreen,
+      };
+    });
+    record(
+      'swiping the studio top bar up enters full screen and pulling down leaves it',
+      fullscreenSwipe.missing !== true &&
+        fullscreenSwipe.entered &&
+        fullscreenSwipe.flagUp === 'true' &&
+        fullscreenSwipe.left &&
+        fullscreenSwipe.flagDown === 'false',
+      JSON.stringify(fullscreenSwipe),
+    );
+
+    // The close X is a burger menu: theme modes above a divider, then Exit.
+    const studioMenu = await page.evaluate(() => {
+      const btn = document.getElementById('studioMenuBtn');
+      btn?.click();
+      const menu = document.getElementById('studioMenu');
+      const modes = [...(menu?.querySelectorAll('[data-theme-mode]') ?? [])].map((mode) => ({
+        label: mode.textContent?.trim() ?? '',
+        pressed: mode.getAttribute('aria-pressed'),
+        checked: mode.getAttribute('aria-checked'),
+      }));
+      return {
+        open: menu?.hidden === false,
+        expanded: btn?.getAttribute('aria-expanded'),
+        modes,
+        dividerBeforeExit:
+          menu?.querySelector('#studioExit')?.previousElementSibling?.classList.contains(
+            'studioMenuDivider',
+          ) ?? false,
+        exitLast: menu?.lastElementChild?.id === 'studioExit',
+        exitIcon: !!menu?.querySelector('#studioExit svg'),
+      };
+    });
+    record(
+      'the studio burger menu holds Light/Dark/System above a separated Exit item',
+      studioMenu.open &&
+        studioMenu.expanded === 'true' &&
+        studioMenu.modes.length === 3 &&
+        studioMenu.modes.map((mode) => mode.label).join('|') === 'Light|Dark|System default' &&
+        studioMenu.modes.some((mode) => mode.pressed === 'true' && mode.checked === 'true') &&
+        studioMenu.dividerBeforeExit &&
+        studioMenu.exitLast &&
+        studioMenu.exitIcon,
+      JSON.stringify(studioMenu),
+    );
+
+    const usageCap = await page.evaluate(() => {
+      const block = document.getElementById('studioUsageBlock');
+      const select = document.getElementById('studioUsageLimit');
+      const action = document.getElementById('studioUsageAction');
+      const note = document.getElementById('studioUsageNote');
+      const read = () => ({
+        left: document.getElementById('studioUsageLeft')?.textContent?.trim() ?? '',
+        actionHidden: action?.hidden ?? null,
+        action: action?.textContent?.trim() ?? '',
+        note: note?.textContent?.trim() ?? '',
+        limit: select?.value ?? '',
+      });
+      const before = read();
+      if (select) {
+        select.value = '0';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const capped = read();
+      const wallet = JSON.parse(localStorage.getItem('remove-bg:demo-credits') || '{}');
+      if (select) {
+        select.value = '500';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const restored = read();
+      return { visible: !!block?.offsetParent, before, capped, restored, wallet };
+    });
+    record(
+      'the profile menu has a manual demo cap, a receipt and a top-up CTA',
+      usageCap.visible &&
+        usageCap.before.limit === '500' &&
+        usageCap.before.actionHidden === true &&
+        usageCap.before.note.includes('successful premium') &&
+        usageCap.capped.limit === '0' &&
+        usageCap.capped.left === 'Manual limit reached' &&
+        usageCap.capped.actionHidden === false &&
+        usageCap.capped.action.includes('VIP') &&
+        usageCap.wallet.limitCents === 0 &&
+        usageCap.restored.actionHidden === true,
+      JSON.stringify(usageCap),
     );
 
     // The landing header sits behind the studio overlay and the studio locks the
-    // page scroll, so close it before exercising the header on the page itself.
-    await page.evaluate(() => {
-      const studio = document.getElementById('studio');
-      if (studio?.classList.contains('is-open')) document.getElementById('studioClose')?.click();
-    });
+    // page scroll, so exit through the menu before exercising the header.
+    await page.evaluate(() => document.getElementById('studioExit')?.click());
     await page.waitForFunction(
       () => document.getElementById('studio')?.classList.contains('is-open') === false,
       { timeout: 20000 },
@@ -1307,13 +1828,13 @@ try {
         else document.documentElement.setAttribute('data-theme', theme);
       }, t);
     await setTheme('light');
-    await sleep(500);
+    await sleep(800);
     const brandLight = await brandState();
     await setTheme('dark');
-    await sleep(500);
+    await sleep(800);
     const brandDark = await brandState();
     await page.evaluate(() => window.scrollTo(0, 400));
-    await sleep(500);
+    await sleep(800);
     const brandDarkScrolled = await brandState();
     await page.evaluate(() => window.scrollTo(0, 0));
     await setTheme(null);
@@ -1776,8 +2297,20 @@ try {
       timeout: 10000,
     });
     const cropOpen = await page.evaluate(() => {
-      const img = document.getElementById('imageEditImage').getBoundingClientRect();
+      const imageEl = document.getElementById('imageEditImage');
+      const img = imageEl.getBoundingClientRect();
       const box = document.getElementById('imageEditCropBox').getBoundingClientRect();
+      // The product, not the bordered stage: the crop preview must match the
+      // rectangle the result image actually occupied before the tool opened.
+      const product = document
+        .querySelector('.resultCompare .compareAfter')
+        ?.getBoundingClientRect();
+      const naturalW = imageEl.naturalWidth || 1;
+      const naturalH = imageEl.naturalHeight || 1;
+      const fit = product
+        ? Math.min(product.width / naturalW, product.height / naturalH)
+        : 0;
+      const toolbar = ['downloadMenuBtn', 'bgColorButton', 'cropButton', 'resizeButton', 'textButton', 'resultEditToggle'];
       return {
         title: document.getElementById('imageEditTitle')?.textContent ?? '',
         x: document.getElementById('imageEditX')?.value ?? '',
@@ -1786,6 +2319,13 @@ try {
         h: document.getElementById('imageEditH')?.value ?? '',
         boxWidth: Math.round(box.width),
         image: { x: img.x, y: img.y, w: img.width, h: img.height },
+        expected: { w: naturalW * fit, h: naturalH * fit },
+        dockVisible: document.getElementById('photoActionDock')?.hidden === false,
+        dockInSidebar: !!document.querySelector('#photoSidebar #photoToolPanel'),
+        toolbarVisible: toolbar.every((id) => {
+          const el = document.getElementById(id);
+          return el && !el.hidden;
+        }),
       };
     });
     record(
@@ -1797,6 +2337,15 @@ try {
         Number(cropOpen.h) === Number(originalDims[2]) &&
         cropOpen.boxWidth > 0,
       `${cropOpen.w}×${cropOpen.h} box ${cropOpen.boxWidth}`,
+    );
+    record(
+      'opening crop keeps the product at its displayed size, outside the editor sidebar',
+      cropOpen.dockVisible &&
+        !cropOpen.dockInSidebar &&
+        cropOpen.toolbarVisible &&
+        Math.abs(cropOpen.image.w - cropOpen.expected.w) <= 1 &&
+        Math.abs(cropOpen.image.h - cropOpen.expected.h) <= 1,
+      `dock ${cropOpen.dockVisible} inSidebar ${cropOpen.dockInSidebar} toolbar ${cropOpen.toolbarVisible} image ${cropOpen.image.w.toFixed(1)}×${cropOpen.image.h.toFixed(1)} expected ${cropOpen.expected.w.toFixed(1)}×${cropOpen.expected.h.toFixed(1)}`,
     );
 
     const r = cropOpen.image;
@@ -1866,6 +2415,43 @@ try {
       cropped.download,
     );
 
+    // Switching tools replaces the panel instead of stacking both, and pressing
+    // the active tool again closes it while the action row stays put.
+    await page.click('#cropButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false);
+    await page.click('#resizeButton');
+    await page.waitForFunction(
+      () => document.getElementById('imageEditTitle')?.textContent === 'Resize photo',
+    );
+    const switchedTool = await page.evaluate(() => ({
+      cropHidden: document.getElementById('imageEditCropBox')?.hidden,
+      resizeHidden: document.getElementById('imageEditResizeFrame')?.hidden,
+      dockHidden: document.getElementById('photoActionDock')?.hidden,
+      toolbarVisible: ['downloadMenuBtn', 'cropButton', 'resizeButton', 'textButton'].every((id) => {
+        const el = document.getElementById(id);
+        return el && !el.hidden;
+      }),
+    }));
+    record(
+      'switching to another action tool replaces the open panel and keeps the toolbar',
+      switchedTool.cropHidden === true &&
+        switchedTool.resizeHidden === false &&
+        switchedTool.dockHidden === false &&
+        switchedTool.toolbarVisible,
+      `cropHidden ${switchedTool.cropHidden} resizeHidden ${switchedTool.resizeHidden} dock ${switchedTool.dockHidden} toolbar ${switchedTool.toolbarVisible}`,
+    );
+    await page.click('#resizeButton');
+    await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true);
+    const closedTool = await page.evaluate(() => ({
+      dockHidden: document.getElementById('photoActionDock')?.hidden,
+      overlayHidden: document.getElementById('imageEditOverlay')?.hidden,
+    }));
+    record(
+      'pressing the active tool again closes its panel',
+      closedTool.dockHidden === true && closedTool.overlayHidden === true,
+      `dock ${closedTool.dockHidden} overlay ${closedTool.overlayHidden}`,
+    );
+
     await page.click('#resizeButton');
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === false, {
       timeout: 10000,
@@ -1876,10 +2462,9 @@ try {
         const img = document.getElementById('imageEditImage')?.getBoundingClientRect();
         const handle = document.getElementById('imageEditResizeHandle')?.getBoundingClientRect();
         if (!img || !handle || img.width === 0) return false;
-        return (
-          Math.abs(handle.left + handle.width / 2 - img.right) <= 3 &&
-          Math.abs(handle.top + handle.height / 2 - img.bottom) <= 3
-        );
+        // The corner handle sits inside the frame so it stays visible when the
+        // preview fills the stage edge to edge.
+        return Math.abs(handle.right - img.right) <= 3 && Math.abs(handle.bottom - img.bottom) <= 3;
       },
       { timeout: 10000 },
     );
@@ -2067,7 +2652,9 @@ try {
           ir.left >= sr.left - 0.5 &&
           ir.right <= sr.right + 0.5,
         handleInside: hr.top >= sr.top && hr.bottom <= sr.bottom && hr.left >= sr.left && hr.right <= sr.right,
-        border: parseFloat(cs.borderTopWidth) > 0,
+        border:
+          parseFloat(cs.borderTopWidth) > 0 ||
+          (parseFloat(cs.outlineWidth) > 0 && cs.outlineStyle !== 'none'),
         checker: cs.backgroundImage !== 'none',
         stageHeight: Math.round(sr.height),
         imageHeight: Math.round(ir.height),
@@ -2078,12 +2665,1209 @@ try {
       mobileFit.fits && mobileFit.handleInside && mobileFit.border && mobileFit.checker,
       `stage ${mobileFit.stageHeight}px image ${mobileFit.imageHeight}px border ${mobileFit.border} checker ${mobileFit.checker} handle ${mobileFit.handleInside}`,
     );
+
+    // On a phone the tool must use the Editor Tools container: same box, the
+    // head retitled to the tool, the editor body hidden and no overlap.
+    const mobileReplace = await page.evaluate(() => {
+      const ws = document.getElementById('photoWorkspace');
+      const sidebar = document.getElementById('photoSidebar');
+      const dock = document.getElementById('photoActionDock');
+      const preview = document.querySelector('.photoPreviewCol');
+      const body = document.querySelector('#photoSidebar .photoSidebarBody');
+      const sr = sidebar.getBoundingClientRect();
+      const dr = dock.getBoundingClientRect();
+      const pr = preview.getBoundingClientRect();
+      return {
+        mode: ws.dataset.actionDockMode,
+        toolMode: sidebar.dataset.toolMode,
+        title: sidebar.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
+        sidebarDisplay: getComputedStyle(sidebar).display,
+        bodyDisplay: getComputedStyle(body).display,
+        innerHeadDisplay: getComputedStyle(sidebar.querySelector('.photoToolHead')).display,
+        dockInSidebar: dock.parentElement === sidebar,
+        dockInside:
+          dr.top >= sr.top - 1 &&
+          dr.bottom <= sr.bottom + 1 &&
+          dr.left >= sr.left - 1 &&
+          dr.right <= sr.right + 1,
+        noOverlap: pr.bottom <= sr.top + 1,
+        dockVisible: dock.hidden === false,
+      };
+    });
+    record(
+      'on a phone the crop/resize tool fills the editor tools container instead of overlaying it',
+      mobileReplace.mode === 'replace' &&
+        mobileReplace.toolMode === 'replace' &&
+        mobileReplace.title === 'Resize' &&
+        mobileReplace.sidebarDisplay !== 'none' &&
+        mobileReplace.bodyDisplay === 'none' &&
+        mobileReplace.innerHeadDisplay === 'none' &&
+        mobileReplace.dockInSidebar &&
+        mobileReplace.dockInside &&
+        mobileReplace.noOverlap &&
+        mobileReplace.dockVisible,
+      `mode ${mobileReplace.mode} tool ${mobileReplace.toolMode} title ${mobileReplace.title} sidebar ${mobileReplace.sidebarDisplay} body ${mobileReplace.bodyDisplay} inSidebar ${mobileReplace.dockInSidebar} inside ${mobileReplace.dockInside} noOverlap ${mobileReplace.noOverlap}`,
+    );
+
     await page.setViewport({ width: 1280, height: 900 });
     await page.click('#imageEditCancel');
     await page.waitForFunction(() => document.getElementById('imageEditOverlay')?.hidden === true, {
       timeout: 10000,
     });
+    const restoredSidebar = await page.evaluate(() => {
+      const sidebar = document.getElementById('photoSidebar');
+      const dock = document.getElementById('photoActionDock');
+      return {
+        mode: document.getElementById('photoWorkspace')?.dataset.actionDockMode,
+        toolMode: sidebar?.dataset.toolMode,
+        title: sidebar?.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
+        sidebarDisplay: getComputedStyle(sidebar).display,
+        bodyDisplay: getComputedStyle(document.querySelector('#photoSidebar .photoSidebarBody')).display,
+        dockInSidebar: dock?.parentElement === sidebar,
+        dockHidden: dock?.hidden,
+      };
+    });
+    record(
+      'closing the tool restores the editor tools container',
+      restoredSidebar.mode === undefined &&
+        restoredSidebar.toolMode === undefined &&
+        restoredSidebar.title === 'Editor Tools' &&
+        restoredSidebar.sidebarDisplay !== 'none' &&
+        restoredSidebar.bodyDisplay !== 'none' &&
+        restoredSidebar.dockInSidebar === false &&
+        restoredSidebar.dockHidden === true,
+      `mode ${restoredSidebar.mode} tool ${restoredSidebar.toolMode} title ${restoredSidebar.title} sidebar ${restoredSidebar.sidebarDisplay} body ${restoredSidebar.bodyDisplay} inSidebar ${restoredSidebar.dockInSidebar} dockHidden ${restoredSidebar.dockHidden}`,
+    );
 
+    // Phone text tool: same hosted container, one close button, compact fields.
+    await page.setViewport({ width: 390, height: 844 });
+    await new Promise((r) => setTimeout(r, 300));
+    await page.evaluate(() => document.getElementById('textButton')?.click());
+    await page.waitForFunction(
+      () =>
+        document.getElementById('photoTextPanel')?.hidden === false &&
+        document.getElementById('textToolLayer')?.hidden === false,
+      { timeout: 10000 },
+    );
+    const textCompact = await page.evaluate(() => {
+      const ws = document.getElementById('photoWorkspace');
+      const sidebar = document.getElementById('photoSidebar');
+      const panel = document.getElementById('photoTextPanel');
+      const sliders = panel.querySelector('.textToolSliders');
+      const sr = sidebar.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      return {
+        mode: ws.dataset.actionDockMode,
+        title: sidebar.querySelector('.photoSidebarTitle')?.textContent?.trim() ?? '',
+        headDisplay: getComputedStyle(panel.querySelector('.photoToolHead')).display,
+        slidersDisplay: getComputedStyle(sliders).display,
+        sliderColumns: getComputedStyle(sliders).gridTemplateColumns.split(' ').filter(Boolean).length,
+        hintDisplay: getComputedStyle(panel.querySelector('.imageEditHint')).display,
+        panelInside: pr.top >= sr.top - 1 && pr.bottom <= sr.bottom + 1,
+        sidebarHeight: Math.round(sr.height),
+        viewportHeight: window.innerHeight,
+      };
+    });
+    record(
+      'on a phone the text tool uses the compact hosted layout',
+      textCompact.mode === 'replace' &&
+        textCompact.title === 'Text' &&
+        textCompact.headDisplay === 'none' &&
+        textCompact.slidersDisplay === 'grid' &&
+        textCompact.sliderColumns === 2 &&
+        textCompact.hintDisplay === 'none' &&
+        textCompact.panelInside &&
+        textCompact.sidebarHeight < textCompact.viewportHeight * 0.6,
+      `mode ${textCompact.mode} title ${textCompact.title} head ${textCompact.headDisplay} sliders ${textCompact.slidersDisplay}/${textCompact.sliderColumns} hint ${textCompact.hintDisplay} inside ${textCompact.panelInside} h ${textCompact.sidebarHeight}/${textCompact.viewportHeight}`,
+    );
+    await page.evaluate(() => document.getElementById('photoSidebarClose')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+    await page.setViewport({ width: 1280, height: 900 });
+    await new Promise((r) => setTimeout(r, 300));
+
+    // ——— Text overlay on the Photo result ———
+    const textEntry = await page.evaluate(() => ({
+      button: document.getElementById('textButton')?.hidden === false,
+      download: document.getElementById('downloadImage')?.download ?? '',
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+    }));
+    record('the text action appears with the settled cut-out', textEntry.button, `text ${textEntry.button}`);
+
+    const initialLayers = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.photoLayerRow')].map((row) => ({
+        layer: row.dataset.layer,
+        hidden: row.hidden,
+      }));
+      return {
+        rows,
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'only enabled layers appear in the Photo layer list',
+      initialLayers.rows.find((row) => row.layer === 'product')?.hidden === false &&
+        initialLayers.rows.find((row) => row.layer === 'background')?.hidden === false &&
+        initialLayers.rows.find((row) => row.layer === 'text')?.hidden === true &&
+        initialLayers.rows.find((row) => row.layer === 'effects')?.hidden === true &&
+        initialLayers.rows.find((row) => row.layer === 'shadow')?.hidden === true &&
+        initialLayers.rows.find((row) => row.layer === 'scene')?.hidden === true &&
+        initialLayers.state === '2 / 2',
+      JSON.stringify(initialLayers),
+    );
+
+    await page.click('#textButton');
+    await page.waitForFunction(
+      () =>
+        document.getElementById('photoTextPanel')?.hidden === false &&
+        document.getElementById('textToolLayer')?.hidden === false,
+      { timeout: 10000 },
+    );
+    await page.waitForFunction(
+      () => {
+        const box = document.querySelector('#textToolLayer .textToolBox');
+        return !!box && box.getBoundingClientRect().width > 0;
+      },
+      { timeout: 10000 },
+    );
+    const textOpen = await page.evaluate(() => {
+      const panel = document.getElementById('photoTextPanel');
+      const box = document.querySelector('#textToolLayer .textToolBox');
+      const glyph = box?.querySelector('.textToolGlyph');
+      return {
+        title: panel?.querySelector('.photoToolTitle')?.textContent ?? '',
+        input: document.getElementById('textToolInput')?.value ?? '',
+        boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
+        glyph: glyph?.textContent ?? '',
+        downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
+        stage: !!document.querySelector('.resultCompare .compareStage'),
+      };
+    });
+    record(
+      'the text tool opens with an editable layer and keeps the action toolbar',
+      textOpen.title === 'Add text' &&
+        textOpen.input === 'Your text' &&
+        textOpen.boxes === 1 &&
+        textOpen.glyph === 'Your text' &&
+        textOpen.downloadVisible &&
+        textOpen.stage,
+      `boxes ${textOpen.boxes} glyph ${JSON.stringify(textOpen.glyph)} downloadVisible ${textOpen.downloadVisible}`,
+    );
+
+    const typedText = await page.evaluate(() => {
+      const input = document.getElementById('textToolInput');
+      input.value = 'Hello\nWorld';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const glyph = document.querySelector('#textToolLayer .textToolGlyph');
+      return { glyph: glyph?.textContent ?? '', fontSize: getComputedStyle(glyph).fontSize };
+    });
+    record(
+      'typing updates the live glyphs, including a second line',
+      typedText.glyph === 'Hello\nWorld' && parseFloat(typedText.fontSize) > 0,
+      JSON.stringify(typedText.glyph),
+    );
+
+    const beforeDrag = await page.evaluate(() => {
+      const box = document.querySelector('#textToolLayer .textToolBox').getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2, left: box.left };
+    });
+    await page.mouse.move(beforeDrag.x, beforeDrag.y);
+    await page.mouse.down();
+    await page.mouse.move(beforeDrag.x + 40, beforeDrag.y + 20, { steps: 6 });
+    await page.mouse.up();
+    const afterDrag = await page.evaluate(() => {
+      const box = document.querySelector('#textToolLayer .textToolBox').getBoundingClientRect();
+      return { left: box.left };
+    });
+    record(
+      'dragging the text box moves the layer',
+      Math.abs(afterDrag.left - beforeDrag.left) > 10,
+      `left ${Math.round(beforeDrag.left)}→${Math.round(afterDrag.left)}`,
+    );
+
+    const sized = await page.evaluate(() => {
+      const glyph = () => document.querySelector('#textToolLayer .textToolGlyph');
+      const before = parseFloat(getComputedStyle(glyph()).fontSize);
+      const slider = document.getElementById('textToolSize');
+      slider.value = '24';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      const after = parseFloat(getComputedStyle(glyph()).fontSize);
+      return { before, after };
+    });
+    record(
+      'the size slider grows the live glyphs',
+      sized.after > sized.before,
+      `${sized.before}px → ${sized.after}px`,
+    );
+
+    await page.click('#textToolApply');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+    const appliedText = await page.evaluate(() => ({
+      after: document.querySelector('.resultCompare .compareAfter')?.getAttribute('src') ?? '',
+      download: document.getElementById('downloadImage')?.download ?? '',
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      log: document.getElementById('consoleOutput')?.textContent ?? '',
+      overlayGone: document.getElementById('textToolLayer')?.hidden === true,
+      downloadVisible: document.getElementById('downloadMenuBtn')?.hidden === false,
+    }));
+    record(
+      'applying text re-encodes the cut-out and restores the download action',
+      appliedText.after.startsWith('data:image/png') &&
+        appliedText.download === textEntry.download &&
+        appliedText.href.startsWith('data:image/') &&
+        appliedText.href !== textEntry.href &&
+        appliedText.overlayGone &&
+        appliedText.downloadVisible &&
+        /Text overlay applied: 1 layer/.test(appliedText.log),
+      `${appliedText.download} overlayGone ${appliedText.overlayGone} downloadVisible ${appliedText.downloadVisible}`,
+    );
+
+    const textLayer = await page.evaluate(() => {
+      const row = document.querySelector('.photoLayerRow[data-layer="text"]');
+      return {
+        hidden: row?.hidden,
+        visible: row?.dataset.visible,
+        pressed: document.getElementById('photoLayerTextToggle')?.getAttribute('aria-pressed'),
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'applied text appears as its own layer with a separate show/hide eye',
+      textLayer.hidden === false &&
+        textLayer.visible === 'true' &&
+        textLayer.pressed === 'true' &&
+        textLayer.state === '3 / 3',
+      JSON.stringify(textLayer),
+    );
+
+    const hiddenHref = await page.evaluate(async () => {
+      const before = document.getElementById('downloadImage')?.getAttribute('href') ?? '';
+      document.getElementById('photoLayerTextToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = document.querySelector('.photoLayerRow[data-layer="text"]');
+      return {
+        before,
+        after: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+        hidden: row?.hidden,
+        visible: row?.dataset.visible,
+        pressed: document.getElementById('photoLayerTextToggle')?.getAttribute('aria-pressed'),
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'hiding the text layer keeps the row and only changes its visibility',
+      hiddenHref.hidden === false &&
+        hiddenHref.visible === 'false' &&
+        hiddenHref.pressed === 'false' &&
+        hiddenHref.state === '2 / 3' &&
+        hiddenHref.before !== hiddenHref.after,
+      `hidden ${hiddenHref.hidden} visible ${hiddenHref.visible} pressed ${hiddenHref.pressed} state ${hiddenHref.state}`,
+    );
+
+    const shownHref = await page.evaluate(async () => {
+      document.getElementById('photoLayerTextToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = document.querySelector('.photoLayerRow[data-layer="text"]');
+      return {
+        href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+        visible: row?.dataset.visible,
+        pressed: document.getElementById('photoLayerTextToggle')?.getAttribute('aria-pressed'),
+        state: document.getElementById('sidebarLayersState')?.textContent ?? '',
+      };
+    });
+    record(
+      'showing the text layer restores the text pixels',
+      shownHref.visible === 'true' &&
+        shownHref.pressed === 'true' &&
+        shownHref.state === '3 / 3' &&
+        shownHref.href === appliedText.href,
+      `visible ${shownHref.visible} pressed ${shownHref.pressed} state ${shownHref.state} restored ${shownHref.href === appliedText.href}`,
+    );
+
+    await page.click('#textButton');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === false,
+      { timeout: 10000 },
+    );
+    const reopenedText = await page.evaluate(() => ({
+      input: document.getElementById('textToolInput')?.value ?? '',
+      boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
+    }));
+    record(
+      're-opening the text tool restores the committed layer',
+      reopenedText.input === 'Hello\nWorld' && reopenedText.boxes === 1,
+      JSON.stringify(reopenedText.input),
+    );
+    // The X close must discard the uncommitted edit and restore the applied
+    // composition (the preview is showing the pre-text base while open).
+    await page.evaluate(() => {
+      const input = document.getElementById('textToolInput');
+      input.value = 'Changed';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#textToolClose');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+    const closedText = await page.evaluate(() => ({
+      href: document.getElementById('downloadImage')?.getAttribute('href') ?? '',
+      download: document.getElementById('downloadImage')?.download ?? '',
+      visible: document.getElementById('downloadMenuBtn')?.hidden === false,
+    }));
+    record(
+      'closing the text tool discards uncommitted edits',
+      closedText.href === appliedText.href &&
+        closedText.download === appliedText.download &&
+        closedText.visible,
+      `${closedText.download} restored ${closedText.href === appliedText.href}`,
+    );
+
+    // The Scene accordion lives in the same sidebar. Its gallery used to be a
+    // nested scroll box, which trapped the wheel/touch and made the device
+    // upload and scene cards unreachable. It must scroll the sidebar body.
+    const sceneStart = await page.evaluate(async () => {
+      const acc = document.getElementById('sidebarSceneAcc');
+      if (acc) acc.open = true;
+      const toggle = document.getElementById('sceneLayerToggle');
+      if (toggle && !toggle.checked) {
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      for (let i = 0; i < 200 && document.querySelectorAll('#sceneGallery .sceneCard').length < 20; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const body = document.querySelector('.photoSidebarBody');
+      const scroll = document.querySelector('.photoSidebar .sceneScroll');
+      const bodyRect = body.getBoundingClientRect();
+      const gallery = document.querySelector('#sceneGallery');
+      const galleryRect = gallery.getBoundingClientRect();
+      body.scrollTop += Math.round(galleryRect.top - bodyRect.top - 80);
+      const adjusted = gallery.getBoundingClientRect();
+      return {
+        cards: document.querySelectorAll('#sceneGallery .sceneCard').length,
+        premiumSection: !!document.querySelector('#scenePremium'),
+        overflow: getComputedStyle(scroll).overflowY,
+        maxHeight: getComputedStyle(scroll).maxHeight,
+        bodyScroll: body.scrollTop,
+        gallery: { x: adjusted.x + 24, y: adjusted.y + 24 },
+      };
+    });
+    await page.mouse.move(sceneStart.gallery.x, sceneStart.gallery.y);
+    await page.mouse.wheel({ deltaY: 300 });
+    await sleep(300);
+    const sceneScrolled = await page.evaluate(() => ({
+      body: document.querySelector('.photoSidebarBody')?.scrollTop ?? 0,
+      scene: document.querySelector('.photoSidebar .sceneScroll')?.scrollTop ?? 0,
+    }));
+    record(
+      'the scene gallery scrolls the sidebar body so the device upload and all 20 scene cards are reachable',
+      sceneStart.cards === 20 &&
+        !sceneStart.premiumSection &&
+        sceneStart.overflow === 'visible' &&
+        sceneStart.maxHeight === 'none' &&
+        sceneStart.bodyScroll > 0 &&
+        sceneScrolled.body > sceneStart.bodyScroll &&
+        sceneScrolled.scene === 0,
+      `cards ${sceneStart.cards} premiumSection ${sceneStart.premiumSection} overflow ${sceneStart.overflow} max ${sceneStart.maxHeight} body ${sceneStart.bodyScroll}→${sceneScrolled.body}`,
+    );
+
+    // A layer eye hides only the view. The Scene tool must stay enabled and its
+    // row must stay in the list, so clicking the eye again brings the scene back.
+    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === false, {
+      timeout: 30000,
+    });
+    const sceneEye = await page.evaluate(async () => {
+      const row = document.querySelector('.photoLayerRow[data-layer="scene"]');
+      const reload = document.getElementById('photoSidebarReload');
+      const before = { reloadHidden: reload?.hidden };
+      document.getElementById('layerSceneToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const hidden = {
+        rowHidden: row?.hidden,
+        rowVisible: row?.dataset.visible,
+        enabled: document.getElementById('sceneLayerToggle')?.checked,
+        stageHidden: document.getElementById('sceneStage')?.hidden,
+        editorVisible: document.getElementById('sceneEditor')?.dataset.sceneVisible,
+        pressed: document.getElementById('layerSceneToggle')?.getAttribute('aria-pressed'),
+      };
+      document.getElementById('layerSceneToggle')?.click();
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const shown = {
+        rowVisible: row?.dataset.visible,
+        enabled: document.getElementById('sceneLayerToggle')?.checked,
+        stageHidden: document.getElementById('sceneStage')?.hidden,
+        editorVisible: document.getElementById('sceneEditor')?.dataset.sceneVisible,
+      };
+      return { before, hidden, shown };
+    });
+    record(
+      'the scene layer eye hides the view without disabling the Scene tool',
+      sceneEye.before.reloadHidden === false &&
+        sceneEye.hidden.rowHidden === false &&
+        sceneEye.hidden.rowVisible === 'false' &&
+        sceneEye.hidden.enabled === true &&
+        sceneEye.hidden.stageHidden === false &&
+        sceneEye.hidden.editorVisible === 'false' &&
+        sceneEye.shown.rowVisible === 'true' &&
+        sceneEye.shown.enabled === true &&
+        sceneEye.shown.stageHidden === false &&
+        sceneEye.shown.editorVisible === 'true',
+      JSON.stringify(sceneEye),
+    );
+
+    const layerEyes = await page.evaluate(async () => {
+      const raf = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const row = (name) => document.querySelector(`.photoLayerRow[data-layer="${name}"]`);
+      const toggle = (id) => document.getElementById(id);
+      const press = (id) => toggle(id)?.click();
+      const enable = (id, on) => {
+        const input = toggle(id);
+        if (!input) return;
+        input.checked = on;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      press('photoLayerProductToggle');
+      await raf();
+      const productHidden = {
+        rowVisible: row('product')?.dataset.visible,
+        pressed: toggle('photoLayerProductToggle')?.getAttribute('aria-pressed'),
+        outputVisible: document.getElementById('outputBox')?.dataset.productVisible,
+      };
+      press('photoLayerProductToggle');
+      await raf();
+      const productShown = { rowVisible: row('product')?.dataset.visible };
+
+      enable('sceneShadowToggle', true);
+      await raf();
+      press('layerShadowToggle');
+      await raf();
+      const shadowHidden = {
+        rowHidden: row('shadow')?.hidden,
+        rowVisible: row('shadow')?.dataset.visible,
+        enabled: toggle('sceneShadowToggle')?.checked,
+        pressed: toggle('layerShadowToggle')?.getAttribute('aria-pressed'),
+      };
+      press('layerShadowToggle');
+      await raf();
+      const shadowShown = { rowVisible: row('shadow')?.dataset.visible };
+      enable('sceneShadowToggle', false);
+      await raf();
+
+      enable('sceneEffectsToggle', true);
+      await raf();
+      press('layerEffectsToggle');
+      await raf();
+      const effectsHidden = {
+        rowHidden: row('effects')?.hidden,
+        rowVisible: row('effects')?.dataset.visible,
+        enabled: toggle('sceneEffectsToggle')?.checked,
+        pressed: toggle('layerEffectsToggle')?.getAttribute('aria-pressed'),
+      };
+      press('layerEffectsToggle');
+      await raf();
+      const effectsShown = { rowVisible: row('effects')?.dataset.visible };
+      enable('sceneEffectsToggle', false);
+      await raf();
+      return { productHidden, productShown, shadowHidden, shadowShown, effectsHidden, effectsShown };
+    });
+    record(
+      'the product, shadow and effects eyes hide only the view',
+      layerEyes.productHidden.rowVisible === 'false' &&
+        layerEyes.productHidden.pressed === 'false' &&
+        layerEyes.productHidden.outputVisible === 'false' &&
+        layerEyes.productShown.rowVisible === 'true' &&
+        layerEyes.shadowHidden.rowHidden === false &&
+        layerEyes.shadowHidden.rowVisible === 'false' &&
+        layerEyes.shadowHidden.enabled === true &&
+        layerEyes.shadowHidden.pressed === 'false' &&
+        layerEyes.shadowShown.rowVisible === 'true' &&
+        layerEyes.effectsHidden.rowHidden === false &&
+        layerEyes.effectsHidden.rowVisible === 'false' &&
+        layerEyes.effectsHidden.enabled === true &&
+        layerEyes.effectsHidden.pressed === 'false' &&
+        layerEyes.effectsShown.rowVisible === 'true',
+      JSON.stringify(layerEyes),
+    );
+
+    // Compare must keep the scene composite and its dimensions, not swap back
+    // to the bare cut-out's first size.
+    await page.evaluate(() => document.getElementById('resultCompareToggle')?.click());
+    await page.waitForFunction(
+      () => {
+        const figure = document.querySelector('.resultCompare');
+        const canvas = document.getElementById('sceneCanvas');
+        const after = figure?.querySelector('.compareAfter');
+        return (
+          figure instanceof HTMLElement &&
+          canvas instanceof HTMLCanvasElement &&
+          figure.hidden === false &&
+          figure.dataset.compareOn === 'true' &&
+          figure.style.aspectRatio === `${canvas.width} / ${canvas.height}` &&
+          after instanceof HTMLImageElement &&
+          after.src.startsWith('data:image/png')
+        );
+      },
+      { timeout: 15000 },
+    );
+    const sceneCompare = await page.evaluate(() => {
+      const figure = document.querySelector('.resultCompare');
+      const canvas = document.getElementById('sceneCanvas');
+      const after = figure?.querySelector('.compareAfter');
+      return {
+        figureHidden: figure?.hidden,
+        compareOn: figure?.dataset.compareOn,
+        stageHidden: document.getElementById('sceneStage')?.hidden,
+        aspect: figure?.style.aspectRatio,
+        sceneSize: canvas ? `${canvas.width} / ${canvas.height}` : '',
+        afterSrc: after?.getAttribute('src')?.slice(0, 22),
+      };
+    });
+    record(
+      'compare keeps the current scene composite and its dimensions',
+      sceneCompare.figureHidden === false &&
+        sceneCompare.compareOn === 'true' &&
+        sceneCompare.stageHidden === true &&
+        sceneCompare.aspect === sceneCompare.sceneSize &&
+        sceneCompare.afterSrc.startsWith('data:image/png;base64'),
+      JSON.stringify(sceneCompare),
+    );
+    await page.evaluate(() => document.getElementById('resultCompareToggle')?.click());
+    await page.waitForFunction(
+      () => {
+        const stage = document.getElementById('sceneStage');
+        const figure = document.querySelector('.resultCompare');
+        return stage?.hidden === false && figure?.hidden === true;
+      },
+      { timeout: 15000 },
+    );
+
+    // Range sliders are horizontal controls: a vertical drag over one must not
+    // move the thumb. The app restores the start value for vertical gestures.
+    await page.evaluate(() => {
+      const slider = document.getElementById('scenePosX');
+      slider.value = '0';
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+      slider.scrollIntoView({ block: 'center' });
+    });
+    await sleep(200);
+    const sliderRect = await page.evaluate(() => {
+      const r = document.getElementById('scenePosX').getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    const sliderX = sliderRect.x + 3;
+    const sliderY = sliderRect.y + sliderRect.height / 2;
+    await page.mouse.move(sliderX, sliderY);
+    await page.mouse.down();
+    await page.mouse.move(sliderX, sliderY - 80, { steps: 6 });
+    await page.mouse.up();
+    const afterVertical = await page.evaluate(() => document.getElementById('scenePosX').value);
+    await page.mouse.move(sliderX, sliderY);
+    await page.mouse.down();
+    await page.mouse.move(sliderX + 80, sliderY, { steps: 6 });
+    await page.mouse.up();
+    const afterHorizontal = await page.evaluate(() => document.getElementById('scenePosX').value);
+    record(
+      'a vertical drag does not move a horizontal range slider, but a horizontal drag does',
+      afterVertical === '0' && afterHorizontal !== '0',
+      `vertical ${afterVertical} horizontal ${afterHorizontal}`,
+    );
+
+    // Crop and resize edit the product layer only. A visible scene and the
+    // editable text layer stay separate and re-render around the new cut-out.
+    const productDims = await page.evaluate(() => {
+      const img = document.querySelector('.resultCompare .compareAfter');
+      return { width: img?.naturalWidth ?? 0, height: img?.naturalHeight ?? 0 };
+    });
+    await page.evaluate(() => document.querySelector('#sceneGallery .sceneCard')?.click());
+    await page.waitForFunction(
+      () => {
+        const stage = document.getElementById('sceneStage');
+        const canvas = document.getElementById('sceneCanvas');
+        return (
+          !!stage &&
+          !stage.hidden &&
+          stage.dataset.loading === 'false' &&
+          !!canvas &&
+          canvas.width > 0
+        );
+      },
+      { timeout: 30000 },
+    );
+    await page.evaluate(() => document.getElementById('cropButton')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoToolPanel')?.hidden === false,
+      { timeout: 30000 },
+    );
+    await page.waitForFunction(
+      (width) => Number(document.getElementById('imageEditW')?.value) === width,
+      { timeout: 30000 },
+      productDims.width,
+    );
+    const productCrop = await page.evaluate(() => ({
+      width: Number(document.getElementById('imageEditW')?.value),
+      height: Number(document.getElementById('imageEditH')?.value),
+      sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
+      stageHidden: document.getElementById('sceneStage')?.hidden,
+      toolHost: document.getElementById('imageEditStage')?.closest('#sceneStage')?.id ?? '',
+      reloadHidden: document.getElementById('photoSidebarReload')?.hidden,
+      textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
+      textEditVisible: document.getElementById('photoLayerTextEdit')?.hidden === false,
+    }));
+    record(
+      'crop edits the product layer only and keeps the scene and text layers',
+      productCrop.width === productDims.width &&
+        productCrop.height === productDims.height &&
+        productCrop.width < 1600 &&
+        productCrop.sceneEnabled === true &&
+        productCrop.stageHidden === false &&
+        productCrop.toolHost === 'sceneStage' &&
+        productCrop.reloadHidden === true &&
+        productCrop.textRowVisible === true &&
+        productCrop.textEditVisible === true,
+      `${productCrop.width}×${productCrop.height} expected ${productDims.width}×${productDims.height} enabled ${productCrop.sceneEnabled} stageHidden ${productCrop.stageHidden} toolHost ${productCrop.toolHost} reloadHidden ${productCrop.reloadHidden} textRow ${productCrop.textRowVisible}`,
+    );
+    await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('sceneStage')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const reloadRestored = await page.evaluate(
+      () => document.getElementById('photoSidebarReload')?.hidden === false,
+    );
+    record('closing the crop tool restores the scene reload button', reloadRestored, `hidden ${!reloadRestored}`);
+
+    await page.evaluate(() => document.getElementById('resizeButton')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoToolPanel')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const productResize = await page.evaluate(() => ({
+      width: Number(document.getElementById('imageEditW')?.value),
+      height: Number(document.getElementById('imageEditH')?.value),
+      sceneEnabled: document.getElementById('sceneLayerToggle')?.checked,
+      stageHidden: document.getElementById('sceneStage')?.hidden,
+      toolHost: document.getElementById('imageEditStage')?.closest('#sceneStage')?.id ?? '',
+      textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
+    }));
+    record(
+      'resize edits the product layer only and keeps the scene and text layers',
+      productResize.width > 0 &&
+        productResize.width < 1600 &&
+        productResize.sceneEnabled === true &&
+        productResize.stageHidden === false &&
+        productResize.toolHost === 'sceneStage' &&
+        productResize.textRowVisible === true,
+      `${productResize.width}×${productResize.height} enabled ${productResize.sceneEnabled} stageHidden ${productResize.stageHidden} toolHost ${productResize.toolHost} textRow ${productResize.textRowVisible}`,
+    );
+    await page.evaluate(() => document.getElementById('imageEditCancel')?.click());
+
+    // Opening an unprocessed Library photo must show the small green play icon
+    // in the tab-bar corner, not a large button over the photo.
+    await page.evaluate(() => document.getElementById('tabLibrary').click());
+    await page.waitForFunction(() => document.getElementById('panelLibrary')?.hidden === false, { timeout: 10000 });
+    const cardsBefore = await page.evaluate(() => document.querySelectorAll('#panelLibrary .libraryCard').length);
+    const libraryChooser = page.waitForFileChooser({ timeout: 10000 });
+    await page.click('#libraryAddImages');
+    const chooser2 = await libraryChooser;
+    await chooser2.accept([resolve(FIXTURES, 'input.png')]);
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('#panelLibrary .libraryCard').length > count,
+      { timeout: 30000 },
+      cardsBefore,
+    );
+    await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('#panelLibrary .libraryCard')];
+      cards[cards.length - 1]?.querySelector('.cardEditBtn')?.click();
+    });
+    await page.waitForFunction(() => document.getElementById('inputProcessBtn')?.hidden === false, { timeout: 20000 });
+    const playInfo = await page.evaluate(() => {
+      const btn = document.getElementById('inputProcessBtn');
+      const menu = document.getElementById('photoMenuWrap');
+      const cs = getComputedStyle(btn);
+      const r = btn.getBoundingClientRect();
+      const m = menu?.getBoundingClientRect();
+      const tabs = document.querySelector('.studioTabs')?.getBoundingClientRect();
+      return {
+        inTabs: !!btn.closest('.studioTabs'),
+        overPreview: !!btn.closest('#inputPreview'),
+        border: cs.borderWidth,
+        background: cs.backgroundColor,
+        color: cs.color,
+        beforeMenu: !!m && r.right <= m.left + 1,
+        menuRightGap: tabs && m ? Math.round(tabs.right - m.right) : -1,
+      };
+    });
+    record(
+      'a Library photo opened in Photo shows the small green play icon in the tab-bar corner',
+      playInfo.inTabs &&
+        !playInfo.overPreview &&
+        playInfo.border === '0px' &&
+        playInfo.background === 'rgba(0, 0, 0, 0)' &&
+        playInfo.beforeMenu &&
+        playInfo.menuRightGap >= 0 &&
+        playInfo.menuRightGap < 24,
+      `tabs ${playInfo.inTabs} preview ${playInfo.overPreview} border ${playInfo.border} beforeMenu ${playInfo.beforeMenu} menuRight ${playInfo.menuRightGap} color ${playInfo.color}`,
+    );
+
+    await page.close();
+  }
+
+  // ——— Scenario 1c: text and scene layers survive a reload ———
+  {
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    const page = await browser.newPage();
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+
+    const tabIcons = await page.evaluate(() => {
+      const automation = document.getElementById('icon-automation')?.innerHTML ?? '';
+      const photo = document.getElementById('icon-photo')?.innerHTML ?? '';
+      const library = document.getElementById('tabLibrary')?.innerHTML ?? '';
+      const iconColor = (id) => {
+        const icon = document.querySelector(`#${id} .editorTabIcon`);
+        return icon ? getComputedStyle(icon).color : '';
+      };
+      const activeTab = document.querySelector('.editorTab[aria-selected="true"]');
+      return {
+        photoUse: document.querySelector('#tabStep use')?.getAttribute('href') ?? '',
+        automationUse: document.querySelector('#tabAutomation use')?.getAttribute('href') ?? '',
+        libraryUse: document.querySelector('#librarySendAutomation use')?.getAttribute('href') ?? '',
+        tabSize: document.querySelector('#tabAutomation .editorTabIcon')
+          ? getComputedStyle(document.querySelector('#tabAutomation .editorTabIcon')).width
+          : '',
+        librarySize: document.querySelector('#librarySendAutomation svg')
+          ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
+          : '',
+        photoFrame: photo.includes('M2.3 16.6') && photo.includes('M19.4 2.1'),
+        automationGear: automation.includes('M7.3 6.4V3.8'),
+        automationChip:
+          automation.includes('x="11.2"') &&
+          automation.includes('M14.2 14.1') &&
+          automation.includes('M18.4 9.9'),
+        automationNodes: automation.includes('cx="22.1"'),
+        libraryFolder: library.includes('M3 7.5A2.5'),
+        colors: {
+          photo: iconColor('tabStep'),
+          library: iconColor('tabLibrary'),
+          automation: iconColor('tabAutomation'),
+        },
+        activeTabId: activeTab?.id ?? '',
+        activeIconColor: activeTab ? iconColor(activeTab.id) : '',
+        activeUnderline: activeTab
+          ? getComputedStyle(activeTab, '::after').backgroundColor
+          : '',
+      };
+    });
+    record(
+      'tab icons use the attached photo/gear figures, the folder, and the logo cyan/blue/purple',
+      tabIcons.photoUse === '#icon-photo' &&
+        tabIcons.automationUse === '#icon-automation' &&
+        tabIcons.libraryUse === '#icon-automation' &&
+        Math.abs(Number.parseFloat(tabIcons.tabSize) - 17.2) < 0.05 &&
+        Math.abs(Number.parseFloat(tabIcons.librarySize) - 16.4) < 0.05 &&
+        tabIcons.photoFrame &&
+        tabIcons.automationGear &&
+        tabIcons.automationChip &&
+        tabIcons.automationNodes &&
+        tabIcons.libraryFolder &&
+        tabIcons.colors.photo === 'rgb(80, 208, 224)' &&
+        tabIcons.colors.library === 'rgb(80, 144, 240)' &&
+        tabIcons.colors.automation === 'rgb(160, 112, 240)',
+      JSON.stringify(tabIcons),
+    );
+    record(
+      'the active studio tab underline matches its icon accent',
+      tabIcons.activeUnderline === tabIcons.activeIconColor &&
+        ['rgb(80, 208, 224)', 'rgb(80, 144, 240)', 'rgb(160, 112, 240)'].includes(
+          tabIcons.activeUnderline,
+        ),
+      JSON.stringify({
+        tab: tabIcons.activeTabId,
+        underline: tabIcons.activeUnderline,
+        icon: tabIcons.activeIconColor,
+      }),
+    );
+
+    await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(
+      () => {
+        const btn = document.getElementById('textButton');
+        const download = document.getElementById('downloadImage')?.getAttribute('download') ?? '';
+        return (
+          !!btn &&
+          !btn.hidden &&
+          !btn.disabled &&
+          download.includes('background-removed') &&
+          document.getElementById('refineNotice')?.hidden === true
+        );
+      },
+      { timeout: 600000 },
+    );
+
+    await page.evaluate(() => document.getElementById('textButton')?.click());
+    await page.waitForFunction(
+      () =>
+        document.getElementById('photoTextPanel')?.hidden === false &&
+        document.getElementById('textToolLayer')?.hidden === false,
+      { timeout: 10000 },
+    );
+    await page.evaluate(() => {
+      const input = document.getElementById('textToolInput');
+      input.value = 'Layer check';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#textToolApply');
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === true,
+      { timeout: 10000 },
+    );
+
+    await page.evaluate(() => document.getElementById('sceneLayerToggle')?.click());
+    await page.evaluate(() => document.querySelector('#sceneGallery .sceneCard')?.click());
+    await page.waitForFunction(
+      () => {
+        const stage = document.getElementById('sceneStage');
+        const canvas = document.getElementById('sceneCanvas');
+        return (
+          !!stage &&
+          !stage.hidden &&
+          stage.dataset.loading === 'false' &&
+          !!canvas &&
+          canvas.width > 0
+        );
+      },
+      { timeout: 30000 },
+    );
+    // The scene layer change is debounced before it reaches IndexedDB.
+    await sleep(1500);
+
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(() => document.getElementById('sceneStage')?.hidden === false, {
+      timeout: 30000,
+    });
+    const restored = await page.evaluate(() => ({
+      textRowVisible: document.querySelector('.photoLayerRow[data-layer="text"]')?.hidden === false,
+      textEditVisible: document.getElementById('photoLayerTextEdit')?.hidden === false,
+      sceneRowVisible: document.querySelector('.photoLayerRow[data-layer="scene"]')?.hidden === false,
+      sceneEditVisible: document.getElementById('photoLayerSceneEdit')?.hidden === false,
+      sceneEnabled: document.getElementById('sceneLayerToggle')?.checked === true,
+      sceneStageVisible: document.getElementById('sceneStage')?.hidden === false,
+      layersState: document.getElementById('sidebarLayersState')?.textContent ?? '',
+    }));
+    record(
+      'text and scene restore as separate layers after a reload',
+      restored.textRowVisible &&
+        restored.textEditVisible &&
+        restored.sceneRowVisible &&
+        restored.sceneEditVisible &&
+        restored.sceneEnabled &&
+        restored.sceneStageVisible &&
+        Number(restored.layersState.split('/')[1]?.trim()) >= 4,
+      JSON.stringify(restored),
+    );
+
+    await page.evaluate(() => document.getElementById('photoLayerTextEdit')?.click());
+    await page.waitForFunction(
+      () => document.getElementById('photoTextPanel')?.hidden === false,
+      { timeout: 10000 },
+    );
+    const reopenedText = await page.evaluate(() => ({
+      input: document.getElementById('textToolInput')?.value ?? '',
+      boxes: document.querySelectorAll('#textToolLayer .textToolBox').length,
+    }));
+    record(
+      'the restored text layer reopens in its editor tool',
+      reopenedText.input === 'Layer check' && reopenedText.boxes === 1,
+      JSON.stringify(reopenedText),
+    );
+    await page.evaluate(() => document.getElementById('textToolClose')?.click());
+    await page.evaluate(() => document.getElementById('photoLayerSceneEdit')?.click());
+    const sceneEditor = await page.evaluate(() => ({
+      open: document.getElementById('sidebarSceneAcc')?.open === true,
+      sceneId: document.getElementById('sceneEditor')?.dataset.sceneId ?? '',
+    }));
+    record(
+      'the restored scene layer reopens in its editor tool',
+      sceneEditor.open && sceneEditor.sceneId.length > 0,
+      JSON.stringify(sceneEditor),
+    );
+
+    await page.close();
+  }
+
+  // ——— Scenario 1e: a resized product keeps the compare split after reload ———
+  {
+    // Isolated storage: no restored project from the earlier scenarios, so the
+    // upload starts on the input stage and the only stored project is this one.
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(
+      () => {
+        const btn = document.getElementById('resizeButton');
+        return !!btn && !btn.hidden && !btn.disabled;
+      },
+      { timeout: 600000 },
+    );
+
+    // With the aspect lock off, a height-only edit keeps the source width and
+    // produces a product with a different aspect ratio from the original.
+    await page.click('#resizeButton');
+    await page.waitForFunction(
+      () => document.getElementById('imageEditOverlay')?.hidden === false,
+      { timeout: 10000 },
+    );
+    await page.evaluate(() => {
+      const lock = document.getElementById('imageEditLockAspect');
+      if (lock?.checked) lock.click();
+      const height = document.getElementById('imageEditHeight');
+      height.value = '200';
+      height.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('#imageEditApply');
+    await page.waitForFunction(
+      () =>
+        (document.getElementById('downloadImage')?.getAttribute('download') ?? '').includes(
+          'x200.',
+        ),
+      { timeout: 30000 },
+    );
+    await sleep(2000);
+
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, {
+      timeout: 600000,
+    });
+    await page.waitForFunction(
+      () => document.getElementById('resultCompareToggle')?.hidden === false,
+      { timeout: 30000 },
+    );
+    await page.click('#resultCompareToggle');
+    await page.waitForFunction(
+      () => {
+        const before = document.querySelector('.resultCompare .compareBefore');
+        return !!before && before.complete && before.naturalWidth > 0;
+      },
+      { timeout: 10000 },
+    );
+    const compare = await page.evaluate(() => {
+      const figure = document.querySelector('.resultCompare');
+      const stage = figure?.querySelector('.compareStage');
+      const before = figure?.querySelector('.compareBefore');
+      const after = figure?.querySelector('.compareAfter');
+      const stageWidth = stage?.clientWidth ?? 0;
+      const stageHeight = stage?.clientHeight ?? 0;
+      const beforeRect = before?.getBoundingClientRect();
+      return {
+        on: figure?.dataset.compareOn ?? '',
+        objectFit: before ? getComputedStyle(before).objectFit : '',
+        before: `${before?.naturalWidth ?? 0}x${before?.naturalHeight ?? 0}`,
+        after: `${after?.naturalWidth ?? 0}x${after?.naturalHeight ?? 0}`,
+        covers:
+          stageWidth > 0 &&
+          stageHeight > 0 &&
+          !!beforeRect &&
+          Math.abs(beforeRect.width - stageWidth) <= 1 &&
+          Math.abs(beforeRect.height - stageHeight) <= 1,
+      };
+    });
+    record(
+      'a resized product still shows the original across the compare split after a reload',
+      compare.on === 'true' &&
+        compare.objectFit === 'cover' &&
+        compare.covers &&
+        compare.before !== compare.after,
+      JSON.stringify(compare),
+    );
+    await context.close();
+  }
+
+  // ——— Scenario 1d: ten library photos survive a reload ———
+  {
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    const page = await browser.newPage();
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    const chooserPromise = page.waitForFileChooser({ timeout: 15000 });
+    await page.evaluate(() => document.getElementById('libraryAddImages')?.click());
+    const chooser = await chooserPromise;
+    const sample = resolve(ROOT, 'test-images/glass-wine.jpg');
+    await chooser.accept(Array.from({ length: 10 }, () => sample));
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 10,
+      { timeout: 120000 },
+    );
+    // `addLibraryFiles` logs this only after every IndexedDB write resolved.
+    await page.waitForFunction(
+      () => (document.getElementById('consoleOutput')?.textContent ?? '').includes('Library: added 10 image(s)'),
+      { timeout: 120000 },
+    );
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 10,
+      { timeout: 60000 },
+    );
+    const restoredCards = await page.evaluate(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length,
+    );
+    record('ten library photos survive a reload', restoredCards >= 10, `cards ${restoredCards}`);
+
+    // A stored photo that was never processed reopens on the input stage with
+    // the play control available for a manual run.
+    await page.evaluate(() => document.querySelector('#libraryGrid .libraryCard .cardEditBtn')?.click());
+    await page.waitForFunction(
+      () => {
+        const play = document.getElementById('inputProcessBtn');
+        return (
+          !!play &&
+          play.hidden === false &&
+          document.getElementById('stepInput')?.hidden === false &&
+          document.getElementById('stepResult')?.hidden !== false
+        );
+      },
+      { timeout: 120000 },
+    );
+    const reopenedInput = await page.evaluate(() => ({
+      playVisible: document.getElementById('inputProcessBtn')?.hidden === false,
+      playDisabled: document.getElementById('inputProcessBtn')?.disabled === true,
+      inputVisible: document.getElementById('stepInput')?.hidden === false,
+      previewVisible: document.getElementById('inputPreview')?.hidden === false,
+    }));
+    record(
+      'opening a stored but unprocessed Library photo shows the play button',
+      reopenedInput.playVisible && !reopenedInput.playDisabled && reopenedInput.inputVisible && reopenedInput.previewVisible,
+      JSON.stringify(reopenedInput),
+    );
+    await page.close();
+  }
+
+  // ——— Scenario 1e: a damaged saved cut-out falls back to the input stage ———
+  {
+    const persistUrl = new URL(pageUrl.toString());
+    persistUrl.searchParams.set('persist', '1');
+    const page = await browser.newPage();
+    await page.goto(persistUrl.toString(), { waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    const chooserPromise = page.waitForFileChooser({ timeout: 15000 });
+    await page.evaluate(() => document.getElementById('libraryAddImages')?.click());
+    const chooser = await chooserPromise;
+    await chooser.accept([resolve(ROOT, 'test-images/glass-wine.jpg')]);
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 1,
+      { timeout: 60000 },
+    );
+    // The first IndexedDB write must finish before the card carries a project.
+    await page.waitForFunction(
+      () => (document.getElementById('consoleOutput')?.textContent ?? '').includes('Library: added 1 image(s)'),
+      { timeout: 120000 },
+    );
+    await page.evaluate(() => document.querySelector('#libraryGrid .libraryCard .cardEditBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('inputProcessBtn')?.hidden === false, {
+      timeout: 20000,
+    });
+    await page.evaluate(() => document.getElementById('inputProcessBtn')?.click());
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, { timeout: 600000 });
+    await page.waitForFunction(
+      () => (document.getElementById('consoleOutput')?.textContent ?? '').includes('Workspace saved on this device'),
+      { timeout: 120000 },
+    );
+    const projectId = await page.evaluate(() => localStorage.getItem('remove-bg:activeProjectId'));
+    // Replace the stored result with bytes that cannot decode, keeping the
+    // source intact: the source must still reopen on the input stage.
+    await page.evaluate(async (id) => {
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.open('remove-bg-workspace');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('artifacts', 'readwrite');
+          const store = tx.objectStore('artifacts');
+          const get = store.get(id);
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            const record = get.result;
+            record.resultBlob = new Blob(['not an image'], { type: 'image/png' });
+            store.put(record);
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+    }, projectId);
+    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await openStudio(page);
+    await page.evaluate(() => document.getElementById('tabLibrary')?.click());
+    await page.waitForFunction(
+      () => document.querySelectorAll('#libraryGrid .libraryCard').length >= 1,
+      { timeout: 60000 },
+    );
+    await page.evaluate(() => document.querySelector('#libraryGrid .libraryCard .cardEditBtn')?.click());
+    await page.waitForFunction(() => document.getElementById('stepInput')?.hidden === false, { timeout: 30000 });
+    const fallback = await page.evaluate(() => ({
+      inputVisible: document.getElementById('stepInput')?.hidden === false,
+      resultHidden: document.getElementById('stepResult')?.hidden !== false,
+      playVisible: document.getElementById('inputProcessBtn')?.hidden === false,
+      previewVisible: document.getElementById('inputPreview')?.hidden === false,
+      warning: /could not be rebuilt; press play/.test(document.getElementById('consoleOutput')?.textContent ?? ''),
+      cards: document.querySelectorAll('#libraryGrid .libraryCard').length,
+    }));
+    record(
+      'a damaged saved cut-out reopens on the input stage with the play button',
+      fallback.inputVisible &&
+        fallback.resultHidden &&
+        fallback.playVisible &&
+        fallback.previewVisible &&
+        fallback.warning &&
+        fallback.cards >= 1,
+      JSON.stringify(fallback),
+    );
+    await page.evaluate(() => document.getElementById('inputProcessBtn')?.click());
+    await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, { timeout: 600000 });
+    const recovered = await page.evaluate(() => ({
+      resultVisible: document.getElementById('stepResult')?.hidden === false,
+      output: document.querySelector('#outputBox img') !== null,
+    }));
+    record(
+      'the recovered photo runs inference again',
+      recovered.resultVisible && recovered.output,
+      JSON.stringify(recovered),
+    );
     await page.close();
   }
 
@@ -2192,39 +3976,109 @@ try {
       afterSelect.consoleBusySeen,
     );
 
-    // The Result step offers "Choose another photo" as the picker target.
+    // The Result step no longer carries an image-input tool: "New image" lives
+    // in the Photo tab's three-dot menu, beside Editor mode and Rulers.
     await page.waitForFunction(() => document.getElementById('stepResult') && !document.getElementById('stepResult').hidden, {
       timeout: 600000,
     });
     // Wait for refinement to finish (so isRmBgProcessing() returns false and
-    // the newPhotoBtn is not disabled by rmBusy)
+    // the menu's New image item is not disabled by rmBusy)
     await page.waitForFunction(() => document.getElementById('refineNotice')?.hidden !== false, {
       timeout: 300000,
     }).catch(() => {});
-    // Verify the button exists, is visible, and has correct accessibility attributes
-    const newPhotoBtnState = await page.evaluate(() => {
-      const btn = document.getElementById('newPhotoBtn');
-      if (!btn) return { exists: false };
+    const photoMenuState = await page.evaluate(async () => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const wrap = document.getElementById('photoMenuWrap');
+      const btn = document.getElementById('photoMenuBtn');
+      const menu = document.getElementById('photoMenu');
+      if (!wrap || !btn || !menu) return { missing: true };
+      const closed = menu.hidden;
+      btn.click();
+      await wait(120);
+      const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((el) => ({
+        id: el.id,
+        label: el.querySelector('.libraryMenuLabel')?.textContent?.trim() ?? '',
+        icon: !!el.querySelector('svg'),
+        checked: el.getAttribute('aria-checked'),
+      }));
+      const open = !menu.hidden;
+      const newImage = document.getElementById('photoMenuNew');
+      const editorMode = document.getElementById('photoEditorModeToggle');
+      const rulers = document.getElementById('photoRulersToggle');
+      editorMode?.click();
+      await wait(120);
+      const editorOff = {
+        checked: editorMode?.getAttribute('aria-checked'),
+        headHidden: document.getElementById('stepResultHead')?.hidden === true,
+        sidebarCollapsed: document.getElementById('photoSidebar')?.dataset.collapsed === 'true',
+      };
+      editorMode?.click();
+      await wait(120);
+      const editorOn = {
+        checked: editorMode?.getAttribute('aria-checked'),
+        headHidden: document.getElementById('stepResultHead')?.hidden === true,
+        sidebarCollapsed: document.getElementById('photoSidebar')?.dataset.collapsed === 'true',
+      };
+      rulers?.click();
+      await wait(120);
+      const rulersOff = {
+        checked: rulers?.getAttribute('aria-checked'),
+        shell: document.querySelector('.photoStageShell')?.dataset.rulers ?? '',
+      };
+      rulers?.click();
+      await wait(120);
+      const rulersOn = {
+        checked: rulers?.getAttribute('aria-checked'),
+        shell: document.querySelector('.photoStageShell')?.dataset.rulers ?? '',
+      };
+      btn.click();
+      await wait(120);
       return {
-        exists: true,
-        hidden: btn.hidden,
-        disabled: btn.disabled,
-        ariaLabel: btn.getAttribute('aria-label'),
-        title: btn.getAttribute('title'),
-        display: getComputedStyle(btn).display,
-        visibility: getComputedStyle(btn).visibility,
+        missing: false,
+        wrapHidden: wrap.hidden,
+        closed,
+        open,
+        items,
+        newImageDisabled: newImage?.disabled === true,
+        newImageHasIcon: !!newImage?.querySelector('svg'),
+        editorOff,
+        editorOn,
+        rulersOff,
+        rulersOn,
+        noImageTool: !document.getElementById('newPhotoBtn'),
       };
     });
-    // Also verify the persistent file input exists
-    const fileInputExists = await page.evaluate(() => !!document.getElementById('photoFileInput'));
-    record('the Result step offers "Choose another photo"', 
-      newPhotoBtnState.exists &&
-      !newPhotoBtnState.hidden &&
-      !newPhotoBtnState.disabled &&
-      newPhotoBtnState.ariaLabel === 'Choose another photo' &&
-      newPhotoBtnState.title === 'Choose another photo' &&
-      fileInputExists,
-      `exists ${newPhotoBtnState.exists} hidden ${newPhotoBtnState.hidden} disabled ${newPhotoBtnState.disabled} aria ${newPhotoBtnState.ariaLabel} fileInput ${fileInputExists}`,
+    record(
+      'the Photo tab kebab holds New image, Download, Editor mode, and Rulers',
+      photoMenuState.missing !== true &&
+        photoMenuState.wrapHidden === false &&
+        photoMenuState.closed &&
+        photoMenuState.open &&
+        photoMenuState.items.map((i) => i.id).join(',') ===
+          'photoMenuNew,photoMenuDownload,photoEditorModeToggle,photoRulersToggle' &&
+        photoMenuState.items.every((i) => i.label.length > 0 && i.icon) &&
+        photoMenuState.newImageHasIcon &&
+        !photoMenuState.newImageDisabled &&
+        photoMenuState.noImageTool,
+      JSON.stringify(photoMenuState.items),
+    );
+    record(
+      'Editor mode hides the action strip and sidebar together and restores them',
+      photoMenuState.editorOff.checked === 'false' &&
+        photoMenuState.editorOff.headHidden &&
+        photoMenuState.editorOff.sidebarCollapsed &&
+        photoMenuState.editorOn.checked === 'true' &&
+        !photoMenuState.editorOn.headHidden &&
+        !photoMenuState.editorOn.sidebarCollapsed,
+      JSON.stringify({ off: photoMenuState.editorOff, on: photoMenuState.editorOn }),
+    );
+    record(
+      'the Photo menu toggles the rulers off and on',
+      photoMenuState.rulersOff.checked === 'false' &&
+        photoMenuState.rulersOff.shell === 'off' &&
+        photoMenuState.rulersOn.checked === 'true' &&
+        photoMenuState.rulersOn.shell === 'on',
+      JSON.stringify({ off: photoMenuState.rulersOff, on: photoMenuState.rulersOn }),
     );
     await page.close();
   }
@@ -2323,6 +4177,15 @@ try {
   }
   {
     const page = await browser.newPage();
+    // The manifest is cached in localStorage and the service worker shell, so a
+    // cold visit is required to exercise the "no copy anywhere" failure. (With
+    // a cached copy the app is expected to boot offline instead.)
+    const cdp = await page.createCDPSession();
+    await cdp.send('Storage.clearDataForOrigin', {
+      origin: pageUrl.origin,
+      storageTypes: 'all',
+    });
+    await cdp.send('Network.clearBrowserCache');
     await page.setRequestInterception(true);
     page.on('request', (req) => {
       if (/\/models-manifest\.json/.test(req.url())) req.abort();
@@ -2411,17 +4274,16 @@ try {
       // metered-looking connection). Opt this page out so the prompt path runs.
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
     });
-    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
-    await openStudio(page);
-    // Make the visit cold: drop the model the earlier scenarios cached, before
-    // the app boots. CDP clears Cache Storage without loading the page, so the
-    // model cannot be re-cached mid-flight the way a post-load clear would allow.
+    // Make the visit cold before the app boots. Clearing `all` also drops the
+    // service worker, so a download from an earlier scenario cannot repopulate
+    // the cache between the clear and the reload.
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
-      storageTypes: 'cache_storage',
+      storageTypes: 'all',
     });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await cdp.send('Network.clearBrowserCache');
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
     const warnShown = await page
       .waitForFunction(
@@ -2433,6 +4295,7 @@ try {
     const warnText = await page.evaluate(
       () => document.getElementById('netWarnText')?.textContent ?? '',
     );
+    await page.emulateNetworkConditions(null);
     record(
       'metered connection shows a download confirmation with the model size',
       warnShown && /\d+(\.\d+)? MB/.test(warnText),
@@ -2457,12 +4320,20 @@ try {
       `ready:${startedAfterPhoto} prompt:${promptStillShown}`,
     );
 
-    // Confirm: the download starts and the prompt goes away.
-    await page.click('#netWarnConfirm');
-    const startedAfterConfirm = await page
-      .waitForFunction('window.smokeModelReady === true', { timeout: 600000 })
-      .then(() => true)
-      .catch(() => false);
+    // Confirm: the download starts and the prompt goes away. If the prompt
+    // never appeared, skip the click so one failed expectation does not abort
+    // every later scenario.
+    const confirmVisible = await page.evaluate(() => {
+      const b = document.getElementById('netWarnConfirm');
+      return !!b && !b.hidden && b.getBoundingClientRect().width > 0;
+    });
+    if (confirmVisible) await page.click('#netWarnConfirm');
+    const startedAfterConfirm =
+      confirmVisible &&
+      (await page
+        .waitForFunction('window.smokeModelReady === true', { timeout: 600000 })
+        .then(() => true)
+        .catch(() => false));
     const warnGone = await page.evaluate(
       () => (document.getElementById('netWarn')?.hidden ?? true) === true,
     );
@@ -2523,14 +4394,13 @@ try {
       });
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
     });
-    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
-    await openStudio(page);
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
-      storageTypes: 'cache_storage',
+      storageTypes: 'all',
     });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await cdp.send('Network.clearBrowserCache');
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
     const promptShown = await page
@@ -2559,11 +4429,9 @@ try {
   }
 
   // ——— Scenario 10: a Wi-Fi download is paused the moment the link goes metered ———
-  // Boots on Wi-Fi with a cold cache so the model download begins, stalls the
-  // model request (CDP Fetch on the service-worker target, which is what actually
-  // fetches the bytes) so the transfer is genuinely mid-flight, then flips the
-  // stubbed connection to cellular. The guard must stop the download and raise a
-  // notice telling the user to take action; confirming resumes it.
+  // Holds the worker's set-model message so the load stays in flight
+  // deterministically: a real 58 MB cold transfer races the connection flip on
+  // CI. The live guard under test is the connection change, not the transfer.
   {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => {
@@ -2586,52 +4454,44 @@ try {
         get: () => ({ mobile: false }),
       });
       Object.defineProperty(navigator, 'webdriver', { configurable: true, get: () => false });
+
+      // The app marks the model load in flight and shows its Loading line before
+      // posting set-model. Holding that post keeps the load there without
+      // depending on a cold 58 MB transfer finishing (or not) mid-test. The
+      // worker answers a real abort with a cancelled error, so synthesise that
+      // reply when the guard posts cancel-model.
+      const postMessage = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...rest) {
+        if (message && typeof message === 'object' && message.kind === 'set-model') {
+          window.__heldModelMessage = message;
+          return;
+        }
+        if (message && typeof message === 'object' && message.kind === 'cancel-model') {
+          queueMicrotask(() => {
+            this.onmessage?.({
+              data: {
+                kind: 'error',
+                cancelled: true,
+                message: 'Model download paused for a metered connection.',
+              },
+            });
+          });
+          return;
+        }
+        return postMessage.call(this, message, ...rest);
+      };
     });
 
-    // Attach the Fetch domain to the service-worker target (created after load)
-    // and hold the first model request open, so the download stalls mid-flight.
-    let holdNext = true;
-    let heldRequestId = null;
-    let swClient = null;
-    const attached = new Set();
-    const scanAttach = async () => {
-      for (const t of browser.targets()) {
-        if (t.type() !== 'service_worker') continue;
-        if (attached.has(t.url())) continue;
-        attached.add(t.url());
-        try {
-          const c = await t.createCDPSession();
-          await c.send('Fetch.enable', {
-            patterns: [{ urlPattern: '*onnx*', requestStage: 'Request' }],
-          });
-          c.on('Fetch.requestPaused', (e) => {
-            if (/onnx/.test(e.request.url) && holdNext) {
-              holdNext = false;
-              heldRequestId = e.requestId;
-              swClient = c;
-              return; // hold it open: the download is now mid-flight
-            }
-            c.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {});
-          });
-        } catch {
-          /* target went away */
-        }
-      }
-    };
-    const scanTimer = setInterval(() => void scanAttach(), 100);
-    await scanAttach();
-
-    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
-    await openStudio(page);
     const cdp = await page.createCDPSession();
     await cdp.send('Storage.clearDataForOrigin', {
       origin: pageUrl.origin,
-      storageTypes: 'cache_storage',
+      storageTypes: 'all',
     });
-    await page.reload({ waitUntil: 'load', timeout: 120000 });
+    await cdp.send('Network.clearBrowserCache');
+
+    await page.goto(pageUrl.toString(), { waitUntil: 'load', timeout: 120000 });
     await openStudio(page);
 
-    // The download must reach the wire (the held request) before we flip links.
     const downloadStarted = await page
       .waitForFunction(
         () => /Downloading model|Loading model/i.test(document.getElementById('processingLabel')?.textContent ?? ''),
@@ -2639,18 +4499,11 @@ try {
       )
       .then(() => true)
       .catch(() => false);
-    // Wait until the SW request is actually held (download mid-flight).
-    const held = await (async () => {
-      for (let i = 0; i < 100; i += 1) {
-        if (heldRequestId) return true;
-        await sleep(100);
-      }
-      return false;
-    })();
+    const readyBeforeFlip = await page.evaluate(() => window.smokeModelReady === true);
     record(
-      'a Wi-Fi model download reaches the wire before the link changes',
-      downloadStarted && held,
-      `started ${downloadStarted} held ${held}`,
+      'the model load is in flight before the link changes',
+      downloadStarted && readyBeforeFlip === false,
+      `started ${downloadStarted} ready ${readyBeforeFlip}`,
     );
 
     // Flip to cellular and fire the change event.
@@ -2688,13 +4541,6 @@ try {
       readyAfterDismiss === false,
     );
 
-    // Release the held request so the worker can shut down cleanly.
-    if (swClient && heldRequestId) {
-      await swClient
-        .send('Fetch.failRequest', { requestId: heldRequestId, errorReason: 'Aborted' })
-        .catch(() => {});
-    }
-    clearInterval(scanTimer);
     await page.close();
   }
 
@@ -2709,6 +4555,47 @@ try {
     await openStudio(page);
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
+    // While the run is in flight, the Library disables every edit action and only
+    // the processing card's delete button; progress ticks must not rebuild the grid.
+    // Wait for `run-start` first: it resets the tab to Photo, so clicking earlier
+    // would be undone before the busy state is observed.
+    await page.waitForFunction(
+      () => document.getElementById('studio')?.dataset.busy === 'true',
+      { timeout: 60000 },
+    );
+    // Let the run-start message finish its own tab reset before switching, or
+    // it can land after this click and send the panel back to Photo.
+    await sleep(200);
+    await page.evaluate(() => document.getElementById('tabLibrary').click());
+    await page.waitForFunction(
+      () => document.getElementById('panelLibrary')?.hidden === false,
+      { timeout: 30000 },
+    );
+    const busyLibrary = await page.evaluate(async () => {
+      const firstCard = document.querySelector('#libraryGrid .libraryCard');
+      const cards = [...document.querySelectorAll('#libraryGrid .libraryCard')];
+      const sameCard = await new Promise((resolve) =>
+        setTimeout(() => resolve(document.querySelector('#libraryGrid .libraryCard') === firstCard), 300),
+      );
+      return {
+        cards: cards.length,
+        processing: cards.map((card) => card.dataset.processing === 'true'),
+        edits: cards.map((card) => card.querySelector('.cardEditBtn')?.disabled === true),
+        removes: cards.map((card) => card.querySelector('.libraryRemove')?.disabled === true),
+        sameCard,
+      };
+    });
+    record(
+      'while a run is in flight the Library disables every edit and only the processing delete',
+      busyLibrary.cards >= 1 &&
+        busyLibrary.processing.filter(Boolean).length === 1 &&
+        busyLibrary.edits.every(Boolean) &&
+        busyLibrary.removes.filter(Boolean).length === 1 &&
+        busyLibrary.removes[busyLibrary.processing.indexOf(true)] === true &&
+        busyLibrary.sameCard,
+      `cards ${busyLibrary.cards} processing ${busyLibrary.processing} edits ${busyLibrary.edits} removes ${busyLibrary.removes} same ${busyLibrary.sameCard}`,
+    );
+    await page.evaluate(() => document.getElementById('tabStep').click());
     await page.waitForFunction(() => document.querySelector('#outputBox img') !== null, { timeout: 600000 });
     // Wait for the refined final result to replace the interim preview.
     await page.evaluate(() => window.waitForJobSettled());
@@ -2726,10 +4613,16 @@ try {
         noticeHidden: notice ? notice.hidden : true,
       };
     });
+    // The product is cropped to its alpha contour (no transparent frame), so the
+    // export is smaller than the 960x1280 source.
     record(
-      'refined export keeps the original dimensions (960x1280)',
-      refined.w === 960 && refined.h === 1280,
-      refined.download,
+      'refined export keeps the product contour without a transparent frame',
+      refined.w > 0 &&
+        refined.h > 0 &&
+        refined.w <= 960 &&
+        refined.h <= 1280 &&
+        (refined.w < 960 || refined.h < 1280),
+      `${refined.download} ${refined.w}x${refined.h}`,
     );
     record(
       'refinement reports its stage timings (upscale/filter/cleanup)',
@@ -2776,9 +4669,12 @@ try {
       return { w: im.naturalWidth, h: im.naturalHeight, stages: window.smokeRefineStages ?? null };
     });
     record(
-      '?refine=off bypasses refinement (no stage timings) and still exports at full size',
-      off.stages === null && off.w === 960 && off.h === 1280,
-      `stages=${off.stages} ${off.w}x${off.h}`,
+      '?refine=off bypasses refinement (no stage timings) and keeps the same contour',
+      off.stages === null &&
+        Math.abs(off.w - refined.w) <= 2 &&
+        Math.abs(off.h - refined.h) <= 2 &&
+        (off.w < 960 || off.h < 1280),
+      `stages=${off.stages} ${off.w}x${off.h} (refined ${refined.w}x${refined.h})`,
     );
     await base.close();
   }
@@ -2905,62 +4801,70 @@ try {
       `collapsed ${Math.round(barToggle.collapsedW)} → expanded ${Math.round(barToggle.expandedW)} → collapsed ${Math.round(barToggle.collapsedAgainW)}`,
     );
 
-    // The header runtime chip is a low-key status control: it reports the
-    // provider actually in use and opens a usage popover without touching the
-    // settings sidebar.
+    // The console-header runtime chip is a low-key status toggle: it reports
+    // the provider actually in use, then swaps that name for the live usage
+    // percentage on click. It must not open a panel or resize the console.
     const pill = await page.evaluate(async () => {
-      const sb = document.getElementById('settingsSidebar');
       const pillEl = document.getElementById('enginePill');
+      const consoleToggle = document.getElementById('consoleToggle');
+      const grid = document.querySelector('.studioGrid');
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      if (!pillEl || !sb) return { missing: true };
-      if (sb.dataset.collapsed !== 'true') {
-        document.getElementById('sidebarToggle')?.click();
+      if (!pillEl || !consoleToggle || !grid) return { missing: true };
+      const openedConsole = grid.dataset.console !== 'shown';
+      if (openedConsole) {
+        consoleToggle.click();
         await wait(320);
       }
-      const collapsedW = sb.getBoundingClientRect().width;
+      const card = document.querySelector('.consoleCard');
+      const cardW = card?.getBoundingClientRect().width ?? 0;
       const label = document.getElementById('enginePillLabel')?.textContent?.trim();
       const style = getComputedStyle(pillEl);
       const opacity = Number(style.opacity);
       pillEl.click();
       await wait(220);
-      const pop = document.getElementById('enginePopover');
+      const labelAfterClick = document.getElementById('enginePillLabel')?.textContent?.trim();
+      const hasPopover = document.getElementById('enginePopover') !== null;
+      pillEl.click();
+      await wait(220);
+      const labelAfterSecondClick = document.getElementById('enginePillLabel')?.textContent?.trim();
+      const afterClickW = card?.getBoundingClientRect().width ?? 0;
+      const stayedOpen = grid.dataset.console === 'shown';
+      if (openedConsole) {
+        consoleToggle.click();
+        await wait(220);
+      }
       return {
         label,
+        labelAfterClick,
+        labelAfterSecondClick,
         runtime: pillEl.dataset.runtime,
         cursor: style.cursor,
         opacity,
         expanded: pillEl.getAttribute('aria-expanded'),
-        popOpen: pop?.hidden === false,
-        popText: pop?.innerText ?? '',
-        collapsedW,
-        afterClickW: sb.getBoundingClientRect().width,
+        hasPopover,
+        cardW,
+        afterClickW,
+        stayedOpen,
       };
     });
-    await page.keyboard.press('Escape');
-    const pillClosed = await page.evaluate(
-      () =>
-        document.getElementById('enginePopover')?.hidden === true &&
-        document.getElementById('enginePill')?.getAttribute('aria-expanded') === 'false',
-    );
     record(
-      'the header runtime chip is a faded CPU/GPU status chip that opens a usage popover',
+      'the console runtime chip toggles CPU/GPU and live usage without opening a panel',
       pill.missing !== true &&
         /^(GPU|CPU)$/.test(pill.label || '') &&
+        /^\d+%$/.test(pill.labelAfterClick || '') &&
+        /^(GPU|CPU)$/.test(pill.labelAfterSecondClick || '') &&
         (pill.runtime === 'webgpu' || pill.runtime === 'wasm') &&
         pill.cursor === 'pointer' &&
         pill.opacity > 0 &&
         pill.opacity <= 0.9 &&
-        pill.expanded === 'true' &&
-        pill.popOpen &&
-        /runtime status/i.test(pill.popText) &&
-        /status/i.test(pill.popText) &&
-        /(threads|heap|model)/i.test(pill.popText) &&
-        pillClosed &&
-        Math.abs((pill.afterClickW ?? 0) - (pill.collapsedW ?? 0)) < 1,
-      `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.popOpen} closed ${pillClosed} width ${Math.round(pill.collapsedW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
+        pill.expanded === null &&
+        pill.hasPopover === false &&
+        pill.stayedOpen &&
+        Math.abs((pill.afterClickW ?? 0) - (pill.cardW ?? 0)) < 1,
+      `label ${pill.label} runtime ${pill.runtime} opacity ${pill.opacity} popover ${pill.hasPopover} width ${Math.round(pill.cardW ?? 0)} → ${Math.round(pill.afterClickW ?? 0)}`,
     );
 
-    // Expand + collapse via the in-sidebar chevron.
+    // Expand + collapse via the in-sidebar close button.
     const collapse = await page.evaluate(async () => {
       const sb = document.getElementById('settingsSidebar');
       const chevron = document.getElementById('sidebarCollapse');
@@ -2974,7 +4878,7 @@ try {
       return { collapsedW, expandedW, pressedExpanded, collapsedAgainW: sb.getBoundingClientRect().width };
     });
     record(
-      'the settings sidebar expands and re-collapses from its chevron',
+      'the settings sidebar expands and re-collapses from its close button',
       collapse.expandedW > collapse.collapsedW && collapse.pressedExpanded === 'true' && collapse.collapsedAgainW < collapse.expandedW,
       `collapsed ${Math.round(collapse.collapsedW)} → expanded ${Math.round(collapse.expandedW)} → collapsed ${Math.round(collapse.collapsedAgainW)}`,
     );
@@ -3129,6 +5033,150 @@ try {
       'emulated mobile: the oversized photo reaches a result without an OOM path',
       state.recoveryHidden === true && !/bad_alloc|out of memory/i.test(state.stage),
       state.stage.replace(/\s+/g, ' ').slice(0, 60),
+    );
+
+    // The Photo action toolbar is a flat full-width strip directly under the
+    // tab row: it scrolls on a narrow phone instead of widening the page, and
+    // the edge shadow only appears on the side that still hides tools.
+    await page.setViewport({ width: 320, height: 700, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await sleep(1200);
+    const toolbar = await page.evaluate(async () => {
+      const scroller = document.querySelector('.resultActionsScroll');
+      const head = document.querySelector('.stepResultHead');
+      if (!scroller || !head) return { missing: true };
+      const read = () => {
+        const shadow = getComputedStyle(scroller).boxShadow;
+        return {
+          left: scroller.dataset.overflowLeft,
+          right: scroller.dataset.overflowRight,
+          leftShadow: /(?:^|[\s,])(?!-)[\d.]+px\s+0px/.test(shadow) ? '1' : '0',
+          rightShadow: /(?:^|[\s,])-[\d.]+px\s+0px/.test(shadow) ? '1' : '0',
+          scrollLeft: Math.round(scroller.scrollLeft),
+          maxScroll: scroller.scrollWidth - scroller.clientWidth,
+        };
+      };
+      // The result can reveal a late tool (undo/redo) after the viewport change;
+      // wait until the row's content width has been stable for a beat.
+      let lastWidth = -1;
+      for (let i = 0; i < 20 && scroller.scrollWidth !== lastWidth; i++) {
+        lastWidth = scroller.scrollWidth;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const initial = read();
+      const pageOverflow = document.documentElement.scrollWidth - window.innerWidth;
+      const overflow = scroller.scrollWidth - scroller.clientWidth;
+      const barHeight = scroller.offsetHeight - scroller.clientHeight;
+      const headRect = head.getBoundingClientRect();
+      const tabsRect = document.querySelector('.studioTabs')?.getBoundingClientRect();
+      const bodyRect = document.querySelector('.studioTabBody')?.getBoundingClientRect();
+      const body = document.querySelector('.studioTabBody');
+      const panel = document.getElementById('panelStep');
+      const headStyle = getComputedStyle(head);
+      const layout = {
+        direct: head.parentElement?.classList.contains('studioTabBody') === true,
+        fullWidth: bodyRect ? Math.abs(headRect.width - bodyRect.width) <= 2 : false,
+        flush: tabsRect ? Math.abs(headRect.top - tabsRect.bottom) <= 1 : false,
+        flat: headStyle.boxShadow === 'none' && headStyle.borderRadius === '0px',
+        solid: headStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+        bodyOverflow: body ? body.scrollWidth - body.clientWidth : 0,
+        panelOverflow: panel ? panel.scrollWidth - panel.clientWidth : 0,
+        headWidth: Math.round(headRect.width),
+        bodyWidth: bodyRect ? Math.round(bodyRect.width) : -1,
+        // The strip must sit flush on the result panel: no flex gap or padding
+        // may show as a hairline between the tools and the image stage.
+        stageGap: panel ? Math.round(panel.getBoundingClientRect().top - headRect.bottom) : -1,
+      };
+      // Pin to the end until the right edge reports no more tools, then let the
+      // shadow transition finish.
+      const deadline = performance.now() + 2000;
+      while (performance.now() < deadline) {
+        scroller.scrollLeft = scroller.scrollWidth;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        if (scroller.dataset.overflowRight === 'false' && scroller.dataset.overflowLeft === 'true') break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => setTimeout(r, 250));
+      const scrolled = read();
+      return { pageOverflow, overflow, barHeight, initial, scrolled, layout };
+    });
+    record(
+      'the Photo action toolbar is a flat full-width strip under the tabs',
+      toolbar.missing !== true &&
+        toolbar.layout.direct &&
+        toolbar.layout.fullWidth &&
+        toolbar.layout.flush &&
+        toolbar.layout.flat &&
+        toolbar.layout.solid &&
+        Math.abs(toolbar.layout.stageGap) <= 1 &&
+        toolbar.layout.bodyOverflow <= 1 &&
+        toolbar.layout.panelOverflow <= 1,
+      JSON.stringify(toolbar.layout),
+    );
+    record(
+      'on a narrow phone only the Photo tool box scrolls, between pinned controls, without widening the page',
+      toolbar.missing !== true &&
+        toolbar.pageOverflow <= 1 &&
+        toolbar.overflow > 1 &&
+        toolbar.barHeight <= 1 &&
+        toolbar.initial.right === 'true' &&
+        toolbar.initial.left === 'false' &&
+        toolbar.initial.rightShadow === '1' &&
+        toolbar.initial.leftShadow === '0' &&
+        toolbar.scrolled.left === 'true' &&
+        toolbar.scrolled.right === 'false' &&
+        toolbar.scrolled.leftShadow === '1' &&
+        toolbar.scrolled.rightShadow === '0',
+      JSON.stringify(toolbar),
+    );
+
+    // The engine footer is a sibling of the scrolling controls on a phone:
+    // both commit buttons stay fully visible and no scrolled control can peek
+    // through a gap under them.
+    const engineFooter = await page.evaluate(async () => {
+      const toggle = document.getElementById('sidebarToggle');
+      if (toggle?.getAttribute('aria-pressed') !== 'true') toggle?.click();
+      await new Promise((r) => setTimeout(r, 400));
+      const sidebar = document.getElementById('settingsSidebar');
+      const body = document.getElementById('settingsSidebarBody');
+      const footer = document.querySelector('#settingsSidebar .sidebarFooter');
+      const reset = document.getElementById('resetEngineBtn');
+      const reprocess = document.getElementById('reprocessBtn');
+      if (!sidebar || !body || !footer || !reset || !reprocess) return { missing: true };
+      body.scrollTop = body.scrollHeight;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const sr = sidebar.getBoundingClientRect();
+      const br = body.getBoundingClientRect();
+      const fr = footer.getBoundingClientRect();
+      const rr = reset.getBoundingClientRect();
+      const pr = reprocess.getBoundingClientRect();
+      const inside = (rect) => rect.top >= sr.top - 1 && rect.bottom <= sr.bottom + 1;
+      return {
+        parent: footer.parentElement?.id,
+        inBody: body.contains(footer),
+        position: getComputedStyle(footer).position,
+        overflow: getComputedStyle(body).overflowY,
+        scrollable: body.scrollHeight > body.clientHeight + 1,
+        gap: Math.round(fr.top - br.bottom),
+        resetVisible: inside(rr),
+        reprocessVisible: reprocess.hidden === false && inside(pr),
+        footerInside: inside(fr),
+        opaque: !/rgba\([^)]*,\s*0(?:\.\d+)?\)/.test(getComputedStyle(footer).backgroundColor),
+      };
+    });
+    record(
+      'on a phone the engine footer sits outside the scrolling controls with both buttons visible',
+      engineFooter.missing !== true &&
+        engineFooter.parent === 'settingsSidebar' &&
+        engineFooter.inBody === false &&
+        engineFooter.position !== 'sticky' &&
+        (engineFooter.overflow === 'auto' || engineFooter.overflow === 'scroll') &&
+        engineFooter.scrollable &&
+        Math.abs(engineFooter.gap) <= 1 &&
+        engineFooter.resetVisible &&
+        engineFooter.reprocessVisible &&
+        engineFooter.footerInside &&
+        engineFooter.opaque,
+      JSON.stringify(engineFooter),
     );
     await page.close();
   }

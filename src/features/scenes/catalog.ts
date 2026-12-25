@@ -3,14 +3,16 @@
 // compositor and the tests all read one source of truth and a new scene pack is
 // added here without touching the UI or the rendering code.
 
-export type SceneCategory = 'cosmetics' | 'electronics' | 'fashion' | 'food';
+export type SceneCategory =
+  | 'cosmetics'
+  | 'electronics'
+  | 'fashion'
+  | 'food'
+  | 'events'
+  | 'interiors';
 
 export type SceneCategoryFilter = 'all' | SceneCategory;
 
-/** A free scene belongs to the free pack; the other ids are locked collections. */
-export type ScenePackId = 'free' | 'luxury' | 'seasonal' | 'moroccan' | 'studio' | 'lifestyle';
-
-export type PremiumBadge = 'PRO' | 'SOON';
 
 /**
  * Where the product sits in the scene, in normalised scene coordinates.
@@ -38,23 +40,12 @@ export interface Scene {
   id: string;
   name: string;
   category: SceneCategory;
-  pack: ScenePackId;
   /** Small WebP shown in the gallery. */
   thumbnail: string;
   /** Full-resolution WebP composited behind the product. */
   background: string;
   placement: ScenePlacement;
   shadow: SceneShadow;
-}
-
-/** A locked collection shown in the selector; it has no downloadable assets. */
-export interface ScenePack {
-  id: ScenePackId;
-  name: string;
-  badge: PremiumBadge;
-  description: string;
-  /** Representative placeholder gradient (never a fake photograph). */
-  accent: readonly [string, string];
 }
 
 export interface SceneCategoryOption {
@@ -65,7 +56,6 @@ export interface SceneCategoryOption {
 export const SCENE_ASSET_ROOT = '/scenes';
 export const SCENE_THUMBNAIL_ROOT = `${SCENE_ASSET_ROOT}/thumbnails`;
 export const SCENE_FREE_ROOT = `${SCENE_ASSET_ROOT}/free`;
-export const SCENE_PREMIUM_ROOT = `${SCENE_ASSET_ROOT}/premium`;
 
 export const SCENE_CATEGORY_OPTIONS: readonly SceneCategoryOption[] = [
   { id: 'all', label: 'All' },
@@ -73,6 +63,8 @@ export const SCENE_CATEGORY_OPTIONS: readonly SceneCategoryOption[] = [
   { id: 'electronics', label: 'Electronics' },
   { id: 'fashion', label: 'Fashion' },
   { id: 'food', label: 'Food' },
+  { id: 'events', label: 'Events' },
+  { id: 'interiors', label: 'Interiors' },
 ];
 
 export const SCENE_CATEGORY_LABELS: Readonly<Record<SceneCategory, string>> = {
@@ -80,6 +72,8 @@ export const SCENE_CATEGORY_LABELS: Readonly<Record<SceneCategory, string>> = {
   electronics: 'Electronics & Technology',
   fashion: 'Fashion & Footwear',
   food: 'Food & Lifestyle',
+  events: 'Events & Celebrations',
+  interiors: 'Interiors & Studio',
 };
 
 function freeScene(
@@ -93,7 +87,6 @@ function freeScene(
     id,
     name,
     category,
-    pack: 'free',
     thumbnail: `${SCENE_THUMBNAIL_ROOT}/${id}.webp`,
     background: `${SCENE_FREE_ROOT}/${id}.webp`,
     placement,
@@ -185,103 +178,54 @@ export const FREE_SCENES: readonly Scene[] = [
     maxWidth: 0.4,
     maxHeight: 0.5,
   }, { opacity: 0.55, blur: 26, offsetY: 14 }),
-];
-
-/**
- * Locked collections. They are informational: the cards show a placeholder
- * gradient, a badge and the description, and can never be selected.
- */
-export const PREMIUM_PACKS: readonly ScenePack[] = [
-  {
-    id: 'luxury',
-    name: 'Luxury Collection',
-    badge: 'PRO',
-    description: 'Premium environments for high-end product photography.',
-    accent: ['#1c1917', '#78716c'],
-  },
-  {
-    id: 'seasonal',
-    name: 'Seasonal Collection',
-    badge: 'SOON',
-    description: 'Backgrounds for seasonal campaigns and special occasions.',
-    accent: ['#7c2d12', '#f59e0b'],
-  },
-  {
-    id: 'moroccan',
-    name: 'Moroccan Collection',
-    badge: 'SOON',
-    description: 'Distinctive environments inspired by Moroccan materials and architecture.',
-    accent: ['#9a3412', '#0f766e'],
-  },
-  {
-    id: 'studio',
-    name: 'Professional Studio Collection',
-    badge: 'PRO',
-    description: 'Advanced studio environments for consistent product catalogs.',
-    accent: ['#1e293b', '#94a3b8'],
-  },
-  {
-    id: 'lifestyle',
-    name: 'Lifestyle Collection',
-    badge: 'PRO',
-    description: 'Beautiful environments for everyday lifestyle products.',
-    accent: ['#365314', '#a3e635'],
-  },
-];
-
-/**
- * Premium artwork that is prepared but not selectable yet. These entries give
- * the landing preview and future scene wiring one source of truth; they are
- * deliberately kept out of `FREE_SCENES` and every entry stays `coming-soon`
- * until entitlement, selection and export work end-to-end.
- */
-export type PremiumSceneStatus = 'coming-soon';
-
-export interface PremiumScenePreview {
-  id: string;
-  pack: ScenePackId;
-  name: string;
-  occasion: string | null;
-  /** Small WebP used by the landing preview. */
-  thumbnail: string;
-  /** Full concept background. */
-  background: string;
-  status: PremiumSceneStatus;
-}
-
-function premiumScene(
-  id: string,
-  pack: ScenePackId,
-  name: string,
-  file: string,
-  occasion: string | null = null,
-): PremiumScenePreview {
-  return {
-    id: `premium-${id}`,
-    pack,
-    name,
-    occasion,
-    thumbnail: `${SCENE_THUMBNAIL_ROOT}/premium-${id}.webp`,
-    background: `${SCENE_PREMIUM_ROOT}/${file}.webp`,
-    status: 'coming-soon',
-  };
-}
-
-export const PREMIUM_SCENES: readonly PremiumScenePreview[] = [
-  premiumScene('luxury-editorial', 'luxury', 'Luxury Editorial', 'luxury-editorial'),
-  premiumScene('seasonal-botanical', 'seasonal', 'Seasonal Botanical', 'seasonal-botanical'),
-  premiumScene('moroccan-riad', 'moroccan', 'Moroccan Riad', 'moroccan-riad'),
-  premiumScene('professional-studio', 'studio', 'Professional Studio', 'professional-studio'),
-  premiumScene('lifestyle-home', 'lifestyle', 'Lifestyle Home', 'lifestyle-home'),
-  premiumScene('ramadan-nights', 'seasonal', 'Ramadan Nights', 'ramadan-nights', 'Ramadan'),
-  premiumScene('eid-celebration', 'seasonal', 'Eid Celebration', 'eid-celebration', 'Eid'),
-  premiumScene(
-    'national-celebration',
-    'seasonal',
-    'National Celebration',
-    'national-celebration',
-    'National celebrations',
-  ),
+  freeScene('free-events-ramadan-nights', 'Ramadan Nights', 'events', {
+    x: 0.5,
+    y: 0.6,
+    maxWidth: 0.34,
+    maxHeight: 0.48,
+  }, { opacity: 0.42, blur: 24, offsetY: 14 }),
+  freeScene('free-events-eid-celebration', 'Eid Celebration', 'events', {
+    x: 0.5,
+    y: 0.6,
+    maxWidth: 0.36,
+    maxHeight: 0.5,
+  }, { opacity: 0.32, blur: 22 }),
+  freeScene('free-events-national-celebration', 'National Celebration', 'events', {
+    x: 0.5,
+    y: 0.58,
+    maxWidth: 0.38,
+    maxHeight: 0.5,
+  }, { opacity: 0.3, blur: 22 }),
+  freeScene('free-events-seasonal-botanical', 'Seasonal Botanical', 'events', {
+    x: 0.48,
+    y: 0.56,
+    maxWidth: 0.4,
+    maxHeight: 0.52,
+  }, { opacity: 0.22, blur: 18 }),
+  freeScene('free-interiors-moroccan-riad', 'Moroccan Riad', 'interiors', {
+    x: 0.5,
+    y: 0.6,
+    maxWidth: 0.4,
+    maxHeight: 0.52,
+  }, { opacity: 0.34, blur: 22 }),
+  freeScene('free-interiors-professional-studio', 'Professional Studio', 'interiors', {
+    x: 0.5,
+    y: 0.55,
+    maxWidth: 0.42,
+    maxHeight: 0.54,
+  }, { opacity: 0.2, blur: 18 }),
+  freeScene('free-interiors-lifestyle-home', 'Lifestyle Home', 'interiors', {
+    x: 0.5,
+    y: 0.58,
+    maxWidth: 0.44,
+    maxHeight: 0.52,
+  }, { opacity: 0.24, blur: 20 }),
+  freeScene('free-interiors-luxury-editorial', 'Luxury Editorial', 'interiors', {
+    x: 0.5,
+    y: 0.55,
+    maxWidth: 0.4,
+    maxHeight: 0.52,
+  }, { opacity: 0.3, blur: 22 }),
 ];
 
 export const FREE_PACK_SCENE_COUNT = FREE_SCENES.length;
@@ -303,7 +247,9 @@ export function defaultScene(): Scene {
 }
 
 export function sceneCountByCategory(): Record<SceneCategory, number> {
-  const counts: Record<SceneCategory, number> = { cosmetics: 0, electronics: 0, fashion: 0, food: 0 };
+  const counts = Object.fromEntries(
+    SCENE_CATEGORY_OPTIONS.filter((option) => option.id !== 'all').map((option) => [option.id, 0]),
+  ) as Record<SceneCategory, number>;
   for (const scene of FREE_SCENES) counts[scene.category] += 1;
   return counts;
 }
@@ -313,12 +259,7 @@ export function freeSceneAssetPaths(): string[] {
   return FREE_SCENES.flatMap((scene) => [scene.thumbnail, scene.background]);
 }
 
-/** Every asset the premium preview references, for preflight and tests. */
-export function premiumSceneAssetPaths(): string[] {
-  return PREMIUM_SCENES.flatMap((scene) => [scene.thumbnail, scene.background]);
-}
-
-export type SceneCardState = 'free' | 'unavailable' | 'locked';
+export type SceneCardState = 'free' | 'unavailable';
 
 /**
  * The card's state. A scene whose background failed to load is marked
@@ -328,11 +269,5 @@ export function sceneCardState(
   scene: Scene,
   failedAssets: ReadonlySet<string> = new Set<string>(),
 ): SceneCardState {
-  if (scene.pack !== 'free') return 'locked';
   return failedAssets.has(scene.background) ? 'unavailable' : 'free';
-}
-
-/** Locked packs are rendered with this copy next to the badge. */
-export function premiumBadgeLabel(pack: ScenePack): string {
-  return pack.badge === 'PRO' ? 'PRO' : 'SOON';
 }

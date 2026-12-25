@@ -4,6 +4,8 @@ import {
   cropLetterboxMask,
   upscaleMask,
   applyMaskAdjust,
+  sharpenAlphaTransition,
+  DEFAULT_EDGE_CONTRAST,
   isMaskAdjust,
   DEFAULT_MASK_ADJUST,
 } from './mask-postprocess';
@@ -113,6 +115,34 @@ describe('applyMaskAdjust', () => {
     const out = applyMaskAdjust(src, 16, 1, { threshold: 50, feather: 2 });
     expect(out[0]).toBe(0);
     expect(out[15]).toBe(255);
+  });
+});
+
+describe('sharpenAlphaTransition', () => {
+  it('is a no-op at contrast 1', () => {
+    const mask = new Uint8ClampedArray([0, 40, 128, 200, 255]);
+    expect(sharpenAlphaTransition(mask, 1)).toBe(mask);
+  });
+
+  it('collapses the faint fringe and keeps a narrow anti-aliased edge', () => {
+    const out = sharpenAlphaTransition(new Uint8ClampedArray([0, 40, 64, 128, 192, 220, 255]));
+    expect(Array.from(out)).toEqual([0, 0, 0, 129, 255, 255, 255]);
+  });
+
+  it('narrows a linear ramp', () => {
+    const ramp = new Uint8ClampedArray(256);
+    for (let i = 0; i < 256; i++) ramp[i] = i;
+    const out = sharpenAlphaTransition(ramp);
+    const mid = (m: Uint8ClampedArray) => Array.from(m).filter((v) => v > 0 && v < 255).length;
+    expect(mid(out)).toBeLessThan(mid(ramp));
+    expect(out.length).toBe(ramp.length);
+    expect(out[0]).toBe(0);
+    expect(out[255]).toBe(255);
+  });
+
+  it('uses the documented default', () => {
+    expect(DEFAULT_EDGE_CONTRAST).toBeGreaterThan(1);
+    expect(Array.from(sharpenAlphaTransition(new Uint8ClampedArray([128])))).toEqual([129]);
   });
 });
 

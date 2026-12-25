@@ -5,11 +5,22 @@ Scene, Bulk or Social editors. This note maps the reusable entry points that the
 pipeline will call, and the gaps that need a small refactor before the first real
 run.
 
-Status: **Preset library available; batch runner not enabled.** The Automation
-tab is live and shows the pipeline, saved presets and batch limits. The start
-button is disabled and `AUTOMATION_RELEASE_ENABLED` in
-`src/features/automation/automation-limits.ts` is `false`; do not enable it to
-fake VIP access.
+Status (2026-12-25): **preset library, batch runner and premium models live for
+every plan.** `AUTOMATION_RELEASE_ENABLED` in
+`src/features/automation/automation-limits.ts` is `true`. `Start batch` walks the
+queue one image at a time, asks `main.ts` for a cut-out (`cutoutForItem` — a
+stored Library cut-out is reused as-is, a raw image runs the active model through
+`runSmoke`), composites the preselected Photo, Scene and Social output and
+downloads a ZIP. Free batches stay capped at `FREE_BATCH_LIMIT` (5); VIP is
+uncapped. The four real VIP model packs live in
+`src/domain/models/vip-models.ts`; the engine sidebar downloads one to this device
+after a confirmation. The limits box quotes the queue (`quoteBatch`: handling fee
++ active model's per-image rate; already-cut-out Library items are free), and
+`chargeBatch` reserves that quote in the $5 demo wallet. The runner refunds the
+per-image part for every queued image it never reached, including the handling
+fee when it reaches none. Only a batch or a successful premium cut-out charges;
+editing and free-model removal never do. The manual limit in the Studio profile
+menu caps both.
 
 ## What already exists
 
@@ -36,7 +47,7 @@ can run unattended. Do not copy the orchestration into Automation.
 
 | Module | Reusable entry point | Notes |
 |---|---|---|
-| `catalog.ts` | `sceneById`, `PREMIUM_SCENES` | `sceneById` is free-only; `PREMIUM_SCENES` is locked preview metadata. |
+| `catalog.ts` | `sceneById`, `FREE_SCENES` | Every scene is free; there is no locked tier. |
 | `scene-editor.ts` | `SceneEditorState`, reducers | The Scene preset captures this state. |
 | `placement.ts` | `clampAdjustments`, `productRect`, `resolveOutputSize` | Pure geometry. |
 | `shadow.ts` | `shadowPlan`, `anchorShadow` | Pure. |
@@ -85,7 +96,11 @@ not the Bulk DOM state.
   fallback. Key: `remove-bg:automation-presets`.
 - `automation-limits.ts` — Free 5 / VIP 50 batch caps, `checkBatchSize`, the
   release flag and `AUTOMATION_MAX_CONCURRENCY = 1`.
-- `automation-panel.ts` — the live preset library and batch-limit panel.
+- `automation-panel.ts` — the live preset library and batch-limit panel. It
+  owns its preselections: there is no "Apply to Studio" action, and the
+  `Studio cut-out` preview source mirrors the Photo tab's active scene through
+  `getStudioScene` so the preview and the batch output composite the same scene
+  the user sees there.
 
 Presets never store source photos, masks, blobs or object URLs. A custom scene
 background is stored as a name plus a session marker and is reported as
@@ -93,12 +108,15 @@ session-only after a reload.
 
 ## Next milestones
 
-1. Extract `processPhoto()` from `main.ts` and a pure `renderSceneFrame()` from
-   the Scene panel; cover both with tests.
-2. Add "Save as preset" to the Photo, Scene and Social tabs, writing through
+1. ~~Extract the photo pipeline and the Scene frame renderer.~~ The runner reuses
+   `runSmoke` and the Scene panel's own `drawScene` path.
+2. ~~Add "Save as preset" to the Photo, Scene and Social tabs.~~ Shipped through
    `presetStore`.
-3. Build the bounded batch runner (`AUTOMATION_MAX_CONCURRENCY`), per-image
-   status, retry and cancellation.
-4. Add the preview/summary step and ZIP download grouped by Social preset.
-5. Implement real VIP entitlement and the batch runner, then flip
-   `AUTOMATION_RELEASE_ENABLED`.
+3. ~~Bounded batch runner with per-image status and cancellation.~~ Shipped:
+   `AUTOMATION_MAX_CONCURRENCY = 1`, `Stop batch` cancels after the current image.
+4. ~~Preview/summary step and ZIP download.~~ Shipped; outputs follow the
+   preselected Social formats (or the Scene size / Photo size when none).
+5. ~~Package the VIP model packs.~~ Shipped: `#vipModelSelect` lists four real
+   Hugging Face ONNX packs, a Free account downloads one after confirmation and
+   it runs in the same browser worker. Keep `#computeModeToggle` disabled until a
+   server-side path and its consent exist.

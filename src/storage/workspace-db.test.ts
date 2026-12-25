@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  MAX_STORED_BYTES,
   MAX_STORED_PROJECTS,
   loadProjectArtifacts,
   listProjects,
@@ -131,5 +132,14 @@ describe('selectProjectsToPrune', () => {
       ['b', 200],
     ]);
     expect(selectProjectsToPruneByBytes(records, sizes, 100)).toEqual(['a']);
+  });
+
+  it('keeps ten large library photos inside the default byte budget', () => {
+    const records = Array.from({ length: 10 }, (_, index) => ({
+      id: `photo-${index}`,
+      updatedAt: index,
+    }));
+    const sizes = new Map(records.map((record) => [record.id, 40 * 1024 * 1024]));
+    expect(selectProjectsToPruneByBytes(records, sizes, MAX_STORED_BYTES)).toEqual([]);
   });
 });

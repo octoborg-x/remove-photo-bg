@@ -57,6 +57,18 @@
   --obsidian-bg-hover: light-dark(#1e293b, #ffffff);
   --obsidian-fg: light-dark(#ffffff, #070a10);
 
+  /* Brand colours sampled from public/assets/brand/smartcutai-mark.png.
+     Each studio tab owns one: Photo cyan, Library blue, Automation purple. */
+  --logo-cyan: #50d0e0;
+  --logo-blue: #5090f0;
+  --logo-purple: #a070f0;
+  --brand-gradient: linear-gradient(
+    90deg,
+    var(--logo-cyan) 0%,
+    var(--logo-blue) 52%,
+    var(--logo-purple) 100%
+  );
+
   /* Ultra-soft ambient shadow reserved for floating overlays/modals/header */
   --shadow-float: light-dark(
     0 2px 8px rgba(15, 23, 42, 0.05),
@@ -74,6 +86,7 @@
   --color-emerald-600: light-dark(#059669, #34d399);
   --color-amber-50: light-dark(#fffbeb, #2a200d);
   --color-amber-100: light-dark(#fef3c7, #3d2e11);
+  --color-amber-600: light-dark(#d97706, #fbbf24);
   --color-amber-800: light-dark(#92400e, #fcd34d);
   --color-amber-900: light-dark(#78350f, #fde68a);
   --color-red-50: light-dark(#fef2f2, #2b1216);
@@ -148,6 +161,11 @@
 
   body {
     font-family: var(--font-sans);
+  }
+  /* A horizontal slider must not take a vertical scroll/drag: let the page pan
+     vertically and keep the value stable unless the gesture is horizontal. */
+  input[type='range'] {
+    touch-action: pan-y;
   }
   code,
   pre,
@@ -350,6 +368,11 @@
   }
   .heroCompareFigure .compareStage {
     border-radius: 0.75rem;
+    height: 28rem; /* 448px - consistent height matching showcase */
+  }
+  .heroCompareFigure .compareImg {
+    height: 100%;
+    object-fit: contain;
   }
 
   /* ——— Command Palette (⌘K) ——— */
@@ -498,51 +521,6 @@
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   }
 
-  /* ——— Theme toggle ——— */
-  .themeToggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.75rem;
-    color: var(--color-slate-600);
-    background: transparent;
-    border: 1px solid transparent;
-    cursor: pointer;
-    transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
-  }
-  .themeToggle:hover {
-    color: var(--color-slate-900);
-    background: var(--color-slate-100);
-  }
-  .themeToggle svg {
-    width: 1.15rem;
-    height: 1.15rem;
-  }
-  /* Show only the icon for the mode the button would switch TO. */
-  .themeToggle .icon-sun,
-  .themeToggle .icon-moon {
-    display: none;
-  }
-  [data-theme='dark'] .themeToggle .icon-sun {
-    display: block;
-  }
-  [data-theme='light'] .themeToggle .icon-moon {
-    display: block;
-  }
-  /* No explicit override yet: fall back to the system setting. */
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme='light']) .themeToggle .icon-sun {
-      display: block;
-    }
-  }
-  @media (prefers-color-scheme: light) {
-    :root:not([data-theme='dark']) .themeToggle .icon-moon {
-      display: block;
-    }
-  }
-
   /* ——— Hero tagline: a seamless right-to-left text banner ———
      The line must never wrap, so it is one nowrap run inside a padded box whose
      overflow is hidden — the padding is preserved and anything past it is simply
@@ -650,7 +628,8 @@
     background-size: 16px 16px;
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
     cursor: grab;
-    touch-action: none;
+    /* Vertical drags scroll the page; horizontal drags move the divider. */
+    touch-action: pan-y;
   }
   .compare:not(.resultCompare)[data-dragging='true'] .compareStage {
     cursor: grabbing;
@@ -866,6 +845,12 @@
     font-weight: 800;
     color: var(--color-slate-900);
     line-height: 1;
+    white-space: nowrap;
+  }
+  .planPriceUnit {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--color-slate-500);
   }
   .planDescription {
     margin: 0;
@@ -2065,6 +2050,25 @@
     border-color: var(--color-blue-500);
     color: var(--color-blue-700);
   }
+  .menuThemeMode,
+  .studioThemeMode {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+  }
+  .themeModeIcon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
+  }
+  .themeModeIcon svg {
+    width: 100%;
+    height: 100%;
+  }
 
   /* ——— Studio overlay layer ———
      Full-screen: fixed to the viewport with no margin, so it masks the whole
@@ -2179,6 +2183,8 @@
      size, the editor takes 80% of what is left and the console the other 20%.
      Every panel scrolls inside its own column, so the shell itself never does. */
   .studioTopBar {
+    position: relative;
+    z-index: 30;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2187,8 +2193,26 @@
     border-bottom: 1px solid var(--color-slate-200);
     background: color-mix(in oklab, var(--color-white) 90%, transparent);
     backdrop-filter: blur(8px);
+    touch-action: none;
   }
-  .studioCloseBtn {
+  .studioFullscreenGrip {
+    position: absolute;
+    top: 0.32rem;
+    left: 50%;
+    width: 2.2rem;
+    height: 0.2rem;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    background: light-dark(rgb(15 23 42 / 0.18), rgb(255 255 255 / 0.24));
+    pointer-events: none;
+  }
+  .studio-layer[data-fullscreen='true'] .studioFullscreenGrip {
+    opacity: 0;
+  }
+  .studioMenuWrap {
+    position: relative;
+  }
+  .studioMenuBtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2201,9 +2225,278 @@
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
   }
-  .studioCloseBtn:hover {
+  .studioMenuBtn:hover {
     background: var(--color-slate-200);
     color: var(--color-slate-900);
+  }
+  .studioMenuBtn svg {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+  .studioMenuBtn--user {
+    border-radius: 50%;
+    background: var(--brand-gradient);
+    color: #ffffff;
+    box-shadow: 0 1px 2px color-mix(in oklab, var(--color-slate-900) 18%, transparent);
+  }
+  .studioMenuBtn--user:hover {
+    background: var(--brand-gradient);
+    color: #ffffff;
+    filter: brightness(1.06);
+  }
+  .studioMenuProfile {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.2rem 0.25rem 0.55rem;
+    margin-bottom: 0.15rem;
+    border-bottom: 1px solid var(--color-slate-100);
+  }
+  .studioMenuProfile .menuAvatar {
+    width: 2.1rem;
+    height: 2.1rem;
+    font-size: 0.72rem;
+  }
+  .studioMenuProfile .menuProfileText strong {
+    font-size: 0.8rem;
+  }
+  .studioMenuProfile .menuProfileText small {
+    font-size: 0.64rem;
+  }
+  .studioMenu {
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    right: 0;
+    z-index: 90;
+    width: 18rem;
+    max-width: calc(100vw - 1.5rem);
+    max-height: calc(100dvh - 5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.75rem;
+    background: var(--color-white);
+    box-shadow: var(--shadow-modal);
+  }
+  .studioMenu[hidden] {
+    display: none;
+  }
+  .studioUsageBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.55rem 0.6rem 0.6rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.6rem;
+    background: linear-gradient(180deg, var(--color-slate-50), var(--color-white));
+  }
+  .studioUsageHead,
+  .studioUsageBalanceRow {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .studioUsageKicker {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-slate-400);
+  }
+  .studioUsagePlan {
+    padding: 0.1rem 0.4rem;
+    border-radius: 999px;
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .studioUsageBalance {
+    font-size: 1.25rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    color: var(--color-slate-900);
+    font-variant-numeric: tabular-nums;
+  }
+  .studioUsageLeft {
+    font-size: 0.64rem;
+    font-weight: 600;
+    color: var(--color-slate-500);
+    font-variant-numeric: tabular-nums;
+  }
+  .studioUsageTrack {
+    height: 0.35rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--color-slate-200);
+  }
+  .studioUsageBar {
+    display: block;
+    width: 0%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--brand-gradient);
+    transition: width 0.25s ease;
+  }
+  .studioUsageBreakdown {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: 0.1rem 0 0;
+  }
+  .studioUsageBreakdown div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+    min-width: 0;
+  }
+  .studioUsageBreakdown dt {
+    font-size: 0.58rem;
+    font-weight: 600;
+    color: var(--color-slate-400);
+  }
+  .studioUsageBreakdown dd {
+    margin: 0;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--color-slate-700);
+    font-variant-numeric: tabular-nums;
+  }
+  .studioUsageLimitRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.62rem;
+    font-weight: 600;
+    color: var(--color-slate-500);
+  }
+  .studioUsageLimit {
+    padding: 0.12rem 0.3rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.35rem;
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+  }
+  .studioUsageHistory {
+    display: grid;
+    gap: 0.18rem;
+    margin: 0.1rem 0 0;
+    padding: 0.3rem 0 0;
+    border-top: 1px dashed var(--color-slate-200);
+    list-style: none;
+  }
+  .studioUsageHistory[hidden],
+  .studioUsageAction[hidden] {
+    display: none;
+  }
+  .studioUsageHistory li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.45rem;
+  }
+  .studioUsageHistory span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.58rem;
+    color: var(--color-slate-500);
+  }
+  .studioUsageHistory b {
+    flex: none;
+    font-size: 0.6rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-slate-700);
+  }
+  .studioUsageHistory .is-refund b {
+    color: var(--color-emerald-600, #059669);
+  }
+  .studioUsageNote {
+    margin: 0;
+    font-size: 0.6rem;
+    line-height: 1.35;
+    color: var(--color-slate-500);
+  }
+  .studioUsageAction {
+    width: 100%;
+    padding: 0.42rem 0.5rem;
+    border: 0;
+    border-radius: 0.45rem;
+    background: var(--brand-gradient);
+    color: #ffffff;
+    font-size: 0.66rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .studioUsageAction:hover {
+    filter: brightness(1.06);
+  }
+  .studioMenuLabel {
+    margin: 0 0 0.35rem;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-slate-400);
+  }
+  .studioThemeModes {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.3rem;
+  }
+  .studioThemeMode {
+    flex: 0 1 auto;
+    padding: 0.4rem 0.45rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.5rem;
+    background: var(--color-slate-50);
+    color: var(--color-slate-600);
+    font-size: 0.68rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .studioThemeMode[aria-pressed='true'] {
+    border-color: var(--color-blue-500);
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
+  }
+  .studioMenuDivider {
+    height: 1px;
+    margin: 0.45rem 0;
+    background: var(--color-slate-200);
+  }
+  .studioMenuItem {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.55rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--color-slate-700);
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .studioMenuItem:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .studioMenuItem svg {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
   }
   .studioBarBtn {
     display: inline-flex;
@@ -2357,16 +2650,99 @@
   #stepInput {
     gap: 0.75rem;
   }
+  /* The Photo result actions are a flat, full-width strip directly under the
+     studio tab row: solid surface, one hairline, no floating card or shadow. */
   .stepResultHead {
     flex: none;
     display: flex;
+    align-items: center;
     justify-content: flex-end;
-    margin-bottom: 0.6rem;
+    min-width: 0;
+    /* Cancel the tab-body inset on three sides and its flex gap below, so the
+       strip sits flush against the image stage with no hairline of air. */
+    margin: -0.5rem -0.5rem -0.75rem;
+    padding: 0.3rem 0.5rem;
+    background: var(--studio-rail, var(--color-slate-50));
+    border-bottom: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  }
+  .stepResultHead[hidden] {
+    display: none;
+  }
+  /* The row scrolls on narrow screens instead of widening the studio page.
+     Only the brush → compare tools live in the scroll box; the history and the
+     export/sidebar controls stay pinned at the two ends. */
+  .resultActionsShell {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
   .resultActions {
-    display: inline-flex;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.35rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .resultActionsFixed {
+    display: flex;
+    flex: 0 0 auto;
     align-items: center;
     gap: 0.35rem;
+  }
+  .resultActionsScroll {
+    position: relative;
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    transition: box-shadow 0.15s ease;
+  }
+  /* Keep every tool at its full touch size; the box scrolls instead of
+     squeezing buttons into unusable targets. */
+  .resultActionsScroll > * {
+    flex: none;
+  }
+  .resultActionsScroll::-webkit-scrollbar {
+    display: none;
+  }
+  /* Inset shadow only on the side that still hides a tool. Dark mode uses a
+     white glow so the edge reads against the near-black strip. */
+  .resultActionsScroll[data-overflow-left='true'] {
+    box-shadow: inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3));
+  }
+  .resultActionsScroll[data-overflow-right='true'] {
+    box-shadow: inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3));
+  }
+  .resultActionsScroll[data-overflow-left='true'][data-overflow-right='true'] {
+    box-shadow:
+      inset 1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3)),
+      inset -1.1rem 0 0.9rem -0.9rem light-dark(rgb(15 23 42 / 0.3), rgb(255 255 255 / 0.3));
+  }
+  /* Flat tools on the solid strip: no raised button boxes. */
+  .resultActions .resultIconBtn {
+    border-color: transparent;
+    border-radius: 0;
+    background: transparent;
+  }
+  .resultActions .resultIconBtn:hover {
+    border-color: transparent;
+    background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
+    color: light-dark(#09090b, #ffffff);
+  }
+  .resultActions .resultIconBtn[aria-pressed='true'],
+  .resultActions .resultIconBtn[aria-expanded='true'] {
+    border-color: transparent;
+    background: var(--color-blue-50);
+    color: var(--color-blue-700);
   }
   .toolbarSep {
     width: 1px;
@@ -2505,6 +2881,7 @@
     position: relative;
     flex: 1;
     min-height: 0;
+    touch-action: pan-y;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2539,6 +2916,8 @@
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
+    -webkit-user-drag: none;
+    user-select: none;
   }
   .inputPreviewBadge {
     position: absolute;
@@ -2574,43 +2953,39 @@
     opacity: 1;
     transform: translateX(-50%) translateY(0);
   }
-  /* Manual start: an image opened from the Library or Bulk queue waits here
-     until the user presses play. */
+  /* Manual start: an image opened from the Library or Bulk queue waits until
+     the user presses the green play icon in the tab-bar corner. It sits before
+     the tab's three-dot menu so the primary action comes first. */
   .inputProcessBtn {
-    position: absolute;
-    right: 0.85rem;
-    top: 50%;
-    transform: translateY(-50%);
+    flex: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 3rem;
-    height: 3rem;
+    width: 1.65rem;
+    height: 1.65rem;
     padding: 0;
-    border-radius: 9999px;
-    border: 1px solid color-mix(in oklab, var(--color-blue-500) 55%, transparent);
-    background: color-mix(in oklab, var(--color-white) 88%, transparent);
-    color: var(--color-blue-700);
-    box-shadow: 0 8px 22px rgb(15 23 42 / 0.22);
+    border: 0;
+    border-radius: 0.35rem;
+    background: transparent;
+    color: var(--color-green-600);
+    box-shadow: none;
     cursor: pointer;
-    z-index: 3;
-    transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease;
+    transition: transform 0.12s ease, color 0.12s ease;
   }
   .inputProcessBtn:hover {
-    background: var(--color-white);
-    color: var(--color-blue-800, #1e40af);
-    transform: translateY(-50%) scale(1.05);
+    background: transparent;
+    color: var(--color-green-700);
+    transform: scale(1.1);
   }
   .inputProcessBtn svg {
-    width: 1.35rem;
-    height: 1.35rem;
-    margin-left: 0.1rem;
+    width: 1rem;
+    height: 1rem;
+    margin-left: 0.05rem;
   }
   .inputProcessBtn[hidden] {
     display: none;
   }
   .inputProcessBtn:disabled,
-  .newPhotoBtn:disabled,
   .resultIconBtn:disabled {
     opacity: 0.42;
     cursor: not-allowed;
@@ -2624,6 +2999,7 @@
   }
   .dropZone {
     flex: none;
+    touch-action: pan-y;
   }
   /* Once a photo is chosen the preview replaces the drop zone entirely, so the
      input tab shows just the image (click it to pick another). `!important`
@@ -2650,7 +3026,9 @@
     overflow: hidden;
     padding: 0.75rem !important;
   }
-  #outputBox img {
+  /* Compare layers size themselves; `contain` here would override the source
+     layer's cover and letterbox the original beside the edited product. */
+  #outputBox img:not(.compareImg) {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
@@ -2759,9 +3137,31 @@
   }
   .resultCompare .compareAfter {
     clip-path: none;
+    /* The product layer is the transparent cut-out only. The checkerboard and
+       the chosen background colour belong to the stage behind it, so a product
+       drag never carries a background with it. */
+    background: none;
+  }
+  /* The chosen colour is a layer behind the product, over the checkerboard. A
+     see-through colour lets the checkerboard show through, exactly like the
+     composited preview did. `data-bg-visible='false'` below still wins and
+     replaces both with the flat matte. */
+  .resultCompare[data-bg-kind='color'] .compareStage {
+    background-image:
+      linear-gradient(var(--result-bg, transparent), var(--result-bg, transparent)),
+      linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+    background-size: 100% 100%, 16px 16px, 16px 16px, 16px 16px, 16px 16px;
+    background-position: 0 0, 0 0, 0 8px, 8px -8px, -8px 0;
   }
   .resultCompare .compareBefore {
     clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
+    /* The stored "before" is the source photo; a crop or resize can leave it
+       with a different aspect ratio than the edited product. Covering the stage
+       keeps the split hiding the edited product completely on the left. */
+    object-fit: cover;
   }
   .resultCompare .compareRange {
     /* The vertical divider is the only visible control in the result editor.
@@ -2802,7 +3202,7 @@
   /* Compare and retouch sit in the result action row beside "choose another
      photo". Both use the shared round icon-button shell; only the pressed state
      differs. */
-  #studio .resultCompareToggle[aria-pressed='true'] {
+  #studio .resultActions .resultIconBtn[aria-pressed='true'] {
     background: color-mix(in oklab, var(--color-blue-500) 22%, transparent);
     border-color: color-mix(in oklab, var(--color-blue-400) 40%, transparent);
     color: #ffffff;
@@ -2881,18 +3281,15 @@
     display: flex;
     flex-direction: column;
   }
-  /* The commit actions never scroll out of reach: on short screens the settings
-     above them scroll and this footer stays pinned to the bottom of the panel. */
+  /* The commit actions are a sibling of the scrolling body, not a sticky child:
+     the controls scroll above this footer and can never peek through it. */
   .sidebarFooter {
-    position: sticky;
-    bottom: 0;
-    margin: auto -0.75rem -0.75rem;
+    flex: none;
     padding: 0.55rem 0.75rem 0.75rem;
     display: flex;
     flex-direction: column;
     gap: 0.45rem;
-    background: color-mix(in srgb, var(--color-slate-50) 92%, transparent);
-    backdrop-filter: blur(10px);
+    background: var(--color-slate-50);
     border-top: 1px solid var(--color-slate-200);
     z-index: 2;
   }
@@ -3379,41 +3776,37 @@
     }
   }
 
-  /* Phones: keep the bar to one compact row that is narrower than the stage.
-     The buttons scroll horizontally instead of wrapping, so the bar never
-     covers a third of the photo. The grip and the hint stay in place. */
+  /* Phones: wrap the buttons so every control (including the trailing redo)
+     stays visible without a horizontal scrollbar. The bar stays narrower than
+     the stage and grows to a second row when needed. */
   @media (max-width: 639px) {
     .retouchPanel {
-      max-width: min(calc(100vw - 3rem), 19rem);
-      gap: 0.3rem;
-      padding: 0.22rem 0.35rem 0.22rem 0.22rem;
+      max-width: min(calc(100vw - 3rem), 22rem);
+      gap: 0.25rem;
+      padding: 0.2rem 0.3rem 0.2rem 0.2rem;
+      border-radius: 0.9rem;
     }
     .retouchGrip {
-      width: 1.35rem;
-      height: 2rem;
+      width: 1.25rem;
+      height: 1.9rem;
     }
     .retouchIconBtn {
-      width: 2rem;
-      height: 2rem;
+      width: 1.9rem;
+      height: 1.9rem;
     }
     .retouchIconBtn svg {
-      width: 1rem;
-      height: 1rem;
+      width: 0.95rem;
+      height: 0.95rem;
     }
     .retouchDivider {
-      height: 1.1rem;
-      margin: 0 0.1rem;
+      height: 1rem;
+      margin: 0 0.05rem;
     }
     .retouchToolbar {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      overflow-y: hidden;
-      scrollbar-width: none;
-      touch-action: pan-x;
-      -webkit-overflow-scrolling: touch;
-    }
-    .retouchToolbar::-webkit-scrollbar {
-      display: none;
+      flex-wrap: wrap;
+      min-width: 0;
+      overflow: visible;
+      touch-action: auto;
     }
   }
 
@@ -3775,10 +4168,12 @@
 
   /* ——— Editor tabs ——— */
   .editorTab {
+    --tab-accent: var(--logo-blue);
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    padding: 0.4rem 0.9rem;
+    padding: 0.4rem 0.9rem 0.5rem;
     border-radius: 0.7rem;
     font-size: 0.75rem;
     font-weight: 600;
@@ -3789,9 +4184,44 @@
     cursor: pointer;
     transition: color 0.2s ease, background 0.2s ease;
   }
+  .iconSprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+  #tabStep {
+    --tab-accent: var(--logo-cyan);
+  }
+  #tabLibrary {
+    --tab-accent: var(--logo-blue);
+  }
+  #tabAutomation {
+    --tab-accent: var(--logo-purple);
+  }
+  .editorTabIcon {
+    width: 0.95rem;
+    height: 0.95rem;
+    flex: none;
+    color: var(--tab-accent);
+  }
+  #tabAutomation .editorTabIcon {
+    width: calc(0.95rem + 2px);
+    height: calc(0.95rem + 2px);
+  }
   .editorTab[aria-selected='true'] {
     color: var(--color-blue-700);
     background: var(--color-blue-50);
+  }
+  .editorTab[aria-selected='true']::after {
+    content: '';
+    position: absolute;
+    left: 0.15rem;
+    right: 0.15rem;
+    bottom: 0.05rem;
+    height: 2.5px;
+    border-radius: 9999px;
+    background: var(--tab-accent);
   }
   .editorTab:disabled {
     opacity: 0.4;
@@ -3964,6 +4394,12 @@
     color: var(--color-slate-900);
     border-color: var(--color-slate-300);
   }
+  /* The runtime chip now lives in the console header beside Copy report. */
+  .consoleEnginePill {
+    height: 1.7rem;
+    padding: 0 0.6rem;
+    font-size: 0.68rem;
+  }
   .consoleCloseBtn:hover {
     background: var(--color-slate-200);
     color: var(--color-slate-900);
@@ -4028,6 +4464,14 @@
     opacity: 1;
     animation: consoleIconShine 1.5s linear infinite;
   }
+  /* A warning or error printed while the console was closed keeps the top-bar
+     glyph tinted until the console is opened (opening acknowledges it). */
+  #studio #consoleToggle[data-alert='warn'] .consoleToggleIcon {
+    color: var(--color-amber-600);
+  }
+  #studio #consoleToggle[data-alert='error'] .consoleToggleIcon {
+    color: var(--color-red-600);
+  }
   /* The live status is the terminal's last line — a pinned footer row styled
      exactly like a log line, so it reads as the newest terminal output while it
      stays visible (the scroll area above it never hides it). */
@@ -4037,11 +4481,11 @@
     padding: 0.5rem 0.9rem 0.7rem;
     border-top: 1px solid var(--color-slate-100);
     font-family: var(--font-mono);
-    line-height: 1.55;
+    line-height: 1.37;
   }
   .consoleStatusText {
     font-size: 0.7rem;
-    font-weight: 600;
+    font-weight: 400;
   }
   .consoleStatusText.working {
     animation: workingText 1.6s ease-in-out infinite;
@@ -4073,7 +4517,7 @@
     gap: 0.1rem;
     font-family: var(--font-mono);
     font-size: 0.7rem;
-    line-height: 1.55;
+    line-height: 1.37;
   }
   .consoleLine {
     display: flex;
@@ -4088,8 +4532,9 @@
     /* Match the log text's type scale: the status line inherits a larger font
        from the card, which used to sit the chevron lower than the text. */
     font-size: 0.7rem;
-    line-height: 1.55;
-    color: var(--color-blue-600);
+    font-weight: 400;
+    line-height: 1.37;
+    color: var(--color-slate-500);
     user-select: none;
   }
   .consoleLineText {
@@ -4221,6 +4666,119 @@
       width: min(380px, calc(100vw - 1.5rem));
       max-height: calc(100dvh - 1.5rem);
     }
+  }
+
+  /* VIP pack download confirmation: a real modal, because the choice starts a
+     multi-hundred-MB transfer on the user's connection. */
+  .vipDownloadDialog {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgb(15 23 42 / 0.45);
+    backdrop-filter: blur(2px);
+  }
+  .vipDownloadDialog[hidden] {
+    display: none;
+  }
+  .vipDownloadCard {
+    width: min(420px, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    padding: 1.1rem 1.15rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.9rem;
+    background: var(--color-white);
+    box-shadow: var(--shadow-modal);
+    animation: toastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .vipDownloadHead {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.5rem;
+  }
+  .vipDownloadCrown {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 0.55rem;
+    background: var(--color-violet-100);
+    color: var(--color-violet-600);
+    font-size: 0.95rem;
+  }
+  .vipDownloadTitle {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--color-slate-900);
+  }
+  .vipDownloadSummary {
+    margin: 0 0 0.7rem;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    color: var(--color-slate-600);
+  }
+  .vipDownloadMeta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 0.7rem;
+    margin: 0 0 0.7rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 0.55rem;
+    background: var(--color-slate-50);
+  }
+  .vipDownloadMeta dt {
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-slate-400);
+  }
+  .vipDownloadMeta dd {
+    margin: 0;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--color-slate-800);
+    overflow-wrap: anywhere;
+  }
+  .vipDownloadPrivacy {
+    margin: 0 0 0.85rem;
+    font-size: 0.68rem;
+    line-height: 1.4;
+    color: var(--color-slate-500);
+  }
+  .vipDownloadActions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .vipDownloadBtn {
+    padding: 0.5rem 0.8rem;
+    border-radius: 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .vipDownloadBtn:hover {
+    background: var(--color-slate-50);
+  }
+  .vipDownloadBtn--primary {
+    border-color: transparent;
+    background: var(--brand-gradient);
+    color: #ffffff;
+  }
+  .vipDownloadBtn--primary:hover {
+    filter: brightness(1.06);
+    background: var(--brand-gradient);
   }
 
   /* Phones: toasts stay anchored to the top-right corner and fixed over the
@@ -4926,22 +5484,7 @@ button {
     height: 8px;
     cursor: ns-resize;
   }
-  .scenePremiumHead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-top: 0.2rem;
-  }
-  .scenePremiumHead h4 {
-    margin: 0;
-    font-size: 0.78rem;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-    color: var(--color-slate-900);
-  }
-  .sceneCatalogBadge,
-  .scenePremiumBadge {
+  .sceneCatalogBadge {
     font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
     font-size: 0.64rem;
     font-variant-numeric: tabular-nums;
@@ -5327,103 +5870,6 @@ button {
   .sceneCard.is-selected .sceneCardCheck {
     opacity: 1;
     transform: scale(1);
-  }
-
-  /* Locked premium packs: a representative gradient, never a fake photo. */
-  .scenePremiumHead {
-    margin-top: 0.35rem;
-    padding-top: 0.6rem;
-    border-top: 1px solid var(--color-slate-100);
-  }
-  .scenePremiumNote {
-    margin: 0;
-    font-size: 0.62rem;
-    line-height: 1.35;
-    color: var(--color-slate-500);
-  }
-  .scenePremium {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0.45rem;
-  }
-  .scenePackCard {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    text-align: left;
-    border: 1px dashed var(--color-slate-300);
-    border-radius: 0.7rem;
-    background: var(--color-slate-50);
-    padding: 0.4rem;
-    cursor: not-allowed;
-  }
-  .scenePackCard:disabled {
-    opacity: 1;
-  }
-  .scenePackThumb {
-    position: relative;
-    flex: none;
-    width: 4.2rem;
-    aspect-ratio: 4 / 3;
-    border-radius: 0.5rem;
-    overflow: hidden;
-    background: linear-gradient(135deg, var(--pack-a), var(--pack-b));
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .scenePackThumb::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgb(9 9 11 / 0.05), rgb(9 9 11 / 0.35));
-  }
-  .scenePackLock {
-    position: relative;
-    z-index: 1;
-    width: 1.15rem;
-    height: 1.15rem;
-    color: rgb(255 255 255 / 0.92);
-    filter: drop-shadow(0 1px 2px rgb(9 9 11 / 0.45));
-  }
-  .scenePackLock svg {
-    width: 100%;
-    height: 100%;
-  }
-  .scenePackBadge {
-    position: absolute;
-    z-index: 1;
-    top: 0.2rem;
-    right: 0.2rem;
-    font-size: 0.5rem;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    padding: 0.08rem 0.28rem;
-    border-radius: 0.25rem;
-    color: #fff;
-  }
-  .scenePackBadge--pro {
-    background: rgb(9 9 11 / 0.8);
-  }
-  .scenePackBadge--soon {
-    background: rgb(37 99 235 / 0.9);
-  }
-  .scenePackBody {
-    display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
-    min-width: 0;
-  }
-  .scenePackName {
-    font-size: 0.7rem;
-    font-weight: 650;
-    color: var(--color-slate-800);
-    line-height: 1.2;
-  }
-  .scenePackDesc {
-    font-size: 0.6rem;
-    line-height: 1.3;
-    color: var(--color-slate-500);
   }
 
     /* Dropdown menus for adjust / shadow / background, anchored under their
@@ -5995,16 +6441,122 @@ button {
   }
 }
 
-/* ——— Photo result workspace: product stage + right sidebar ——— */
+/* ——— Photo result workspace: product stage above a full-width tool panel ——— */
 .photoWorkspace {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) min(var(--photo-side-size, 18.5rem), 34vw);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-side-height, 42%), 60%);
   gap: 0.6rem;
 }
 .photoWorkspace[data-sidebar-open='false'] {
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+/* ——— Active photo tool dock ———
+   The crop/resize/text panel lives beside the image, never inside the Editor
+   Tools sidebar. It is perpendicular to that sidebar: when the editor tools are
+   at the bottom, the tool dock takes the right column; when they are on the
+   right, the dock takes the bottom row. When there is not enough width for a
+   real column, the dock overlays the editor sidebar instead of squeezing the
+   product. */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-side-height, 42%), 60%);
+  grid-template-areas:
+    'preview action'
+    'sidebar action';
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'][data-editor-side='right'] {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 42%);
+  grid-template-rows: minmax(0, 1fr) min(var(--photo-action-height, 38%), 60%);
+  grid-template-areas:
+    'preview sidebar'
+    'action sidebar';
+}
+.photoWorkspace[data-sidebar-open='false'][data-action-dock='open'][data-action-dock-mode='side'] {
+  grid-template-columns: minmax(0, 1fr) min(22rem, 42%);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'preview action';
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoPreviewCol {
+  grid-area: preview;
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoSidebar {
+  grid-area: sidebar;
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side'] .photoActionDock {
+  grid-area: action;
+}
+/* A tool's content sets the height of the right-hand dock; stretching it to the
+   full column left a tall empty panel under the compact text controls. */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='side']:not([data-editor-side='right']) .photoActionDock {
+  align-self: start;
+  max-height: 100%;
+}
+.photoActionDock {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  border-radius: 0.75rem;
+  background: var(--studio-surface, var(--color-white));
+  overflow: hidden;
+}
+.photoActionDock[hidden] {
+  display: none;
+}
+.photoActionDock .photoToolPanel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 0;
+}
+/* Overlay fallback: the dock covers the Editor Tools sidebar (bottom on the
+   default desktop layout, right when the editor tools are on the right). */
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='overlay'] .photoActionDock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* Above the sidebar's sticky accordion headers (z-index 30): an overlay dock
+     must not sit underneath them, or their heads swallow the tool's clicks. */
+  z-index: 40;
+  height: min(var(--photo-action-height, 42%), 60%);
+  box-shadow: 0 18px 40px rgb(15 23 42 / 0.22);
+}
+.photoWorkspace[data-action-dock='open'][data-action-dock-mode='overlay'][data-editor-side='right'] .photoActionDock {
+  left: auto;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: min(22rem, 78%);
+  height: auto;
+}
+/* Replace: on small screens the active tool moves into the Editor Tools
+   container. The head is retitled to the tool and the editor body is hidden,
+   so the tool fills the exact same box and nothing can spill past its edge. */
+.photoSidebar[data-tool-mode='replace'] .photoSidebarBody {
+  display: none;
+}
+/* The sidebar head already shows the tool name and its close button. */
+.photoSidebar[data-tool-mode='replace'] .photoToolHead {
+  display: none;
+}
+.photoSidebar[data-tool-mode='replace'] .photoActionDock {
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+}
+.photoSidebar[data-tool-mode='replace'] .photoToolPanel {
+  border-bottom: 0;
 }
 .photoPreviewCol {
   min-width: 0;
@@ -6020,6 +6572,16 @@ button {
   grid-template-rows: minmax(0, 1fr) 1.35rem;
   grid-template-areas: "left stage" ". bottom";
   gap: 0.15rem;
+}
+/* Rulers off: drop both ruler tracks so the stage takes the freed space. */
+.photoStageShell[data-rulers='off'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "stage";
+  gap: 0;
+}
+.photoStageShell[data-rulers='off'] .photoRuler {
+  display: none;
 }
 .photoStageWrap {
   grid-area: stage;
@@ -6097,32 +6659,79 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.45rem 0.55rem;
+  padding: 0.3rem 0.55rem; /* Reduced height */
   border-bottom: 1px solid var(--studio-hairline, var(--color-slate-200));
   background: var(--studio-surface, var(--color-white));
 }
 .photoSidebarTitle {
-  font-size: 0.68rem;
-  font-weight: 700;
+  font-size: 0.6rem; /* Smaller */
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--color-slate-700);
+  color: var(--color-slate-500); /* Greyer, less attention */
 }
-.photoSidebarCollapse {
+.photoSidebarClose {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: 0.4rem;
-  border: 1px solid var(--studio-hairline, var(--color-slate-200));
-  background: var(--studio-surface-raised, var(--color-white));
-  color: var(--color-slate-600);
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 0.35rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-slate-400);
   cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.photoSidebarCollapse svg {
-  width: 0.9rem;
-  height: 0.9rem;
+.photoSidebarClose:hover {
+  background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
+  color: var(--color-slate-700);
+}
+.photoSidebarClose svg {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+.photoSidebarHeadActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.photoSidebarReload:hover {
+  color: var(--color-blue-600);
+}
+.photoSidebarReload[hidden] {
+  display: none;
+}
+/* Resize handle on the panel's TOP edge (same pattern as the Console). */
+.photoSidebarResize {
+  order: -1;
+  flex: none;
+  height: 0.6rem;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: row-resize;
+  background: transparent;
+  touch-action: none;
+  z-index: 2;
+}
+.photoSidebarResizeGrip {
+  width: 2.5rem;
+  height: 0.22rem;
+  border-radius: 999px;
+  background: var(--color-slate-300);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+.photoSidebarResize:hover .photoSidebarResizeGrip,
+.photoSidebarResize:focus-visible .photoSidebarResizeGrip {
+  background: var(--color-blue-500);
+  width: 3.6rem;
+}
+body.photo-sidebar-resizing,
+body.photo-sidebar-resizing * {
+  cursor: row-resize !important;
+  user-select: none !important;
 }
 .photoSidebarBody {
   flex: 1;
@@ -6153,7 +6762,12 @@ button {
   transition: background 0.12s ease;
   position: sticky;
   top: 0;
-  z-index: 1;
+  /* Sticky headers sit above every scrolling tool panel. The embedded
+     `.sceneMenu` keeps its base z-index, which would otherwise apply because it
+     is a flex item; reset it below so the header wins. */
+  z-index: 30;
+  background: var(--studio-surface, var(--color-white));
+  box-shadow: 0 1px 0 var(--studio-hairline, var(--color-slate-200));
 }
 .studioToolAccHead::-webkit-details-marker {
   display: none;
@@ -6228,6 +6842,7 @@ button {
 /* Tool menus embedded inside Photo Tools sidebar stay static and flush */
 .photoSidebar .sceneMenu {
   position: static;
+  z-index: auto;
   width: auto;
   max-height: none;
   overflow: visible;
@@ -6237,13 +6852,23 @@ button {
   background: transparent;
   box-shadow: none;
 }
+/* `.sceneField` is flex-grown inside the horizontal export bar; inside the
+   vertical scene menus that would stretch each field to fill the menu height. */
+.photoSidebar .sceneMenu .sceneField {
+  flex: none;
+}
 .photoSidebar .sceneEditor {
   padding: 0;
   overflow: visible;
 }
 .photoSidebar .sceneScroll {
-  max-height: 15.5rem;
-  padding-right: 0.15rem;
+  /* The Photo sidebar body is the single scroll container. A nested scroll
+     area here trapped wheel/touch over the gallery, so the device-upload and
+     scene cards below it could not be reached. */
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+  padding-right: 0;
 }
 .photoSidebar .sceneGallery {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6300,6 +6925,9 @@ button {
   border: 1px solid var(--studio-hairline, var(--color-slate-200));
   background: light-dark(rgb(255 255 255 / 0.92), rgb(15 19 27 / 0.94));
   transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+.photoLayerRow[hidden] {
+  display: none;
 }
 .photoLayerRow[data-visible='false'] {
   opacity: 0.55;
@@ -6359,6 +6987,13 @@ button {
 .photoLayerSwatchScene {
   background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 52%, #94a3b8 53%, #475569 100%);
 }
+.photoLayerSwatchText {
+  background: linear-gradient(135deg, #0f172a 0%, #334155 100%);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1;
+}
 .photoLayerSwatchProduct img {
   width: 100%;
   height: 100%;
@@ -6372,6 +7007,27 @@ button {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.photoLayerEdit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-slate-500);
+  cursor: pointer;
+}
+.photoLayerEdit:hover {
+  color: var(--color-blue-700);
+  background: light-dark(rgb(15 23 42 / 0.06), rgb(255 255 255 / 0.08));
+}
+.photoLayerEdit svg {
+  width: 0.78rem;
+  height: 0.78rem;
 }
 .photoToolPanel {
   border-bottom: 1px solid var(--studio-hairline, var(--color-slate-200));
@@ -6416,6 +7072,17 @@ button {
   flex-direction: column;
   gap: 0.5rem;
 }
+/* The text tool has the most controls, so it runs on a tighter rhythm on every
+   screen size; its drag hint is repeated by the on-photo handles. */
+#photoTextPanel .photoToolBody {
+  gap: 0.4rem;
+}
+#photoTextPanel .imageEditHint {
+  display: none;
+}
+#photoTextPanel .textToolField textarea {
+  min-height: 2rem;
+}
 .photoToolActions {
   display: flex;
   justify-content: flex-end;
@@ -6453,7 +7120,20 @@ button {
   min-height: 0;
   max-height: none;
   border-radius: 0;
-  border: 1px solid var(--color-slate-200);
+  /* No layout border and no extra inset: the preview must occupy exactly the
+     same rectangle as the result product. The visual edge is an outline, which
+     paints without taking a pixel from the product. */
+  border: 0;
+  outline: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  outline-offset: -1px;
+}
+.imageEditOverlayScene .imageEditStage {
+  outline: none;
+}
+.imageEditOverlayScene .imageEditImage {
+  max-width: none;
+  max-height: none;
+  transform-origin: center;
 }
 .imageEditStage {
   position: relative;
@@ -6467,7 +7147,7 @@ button {
 }
 .imageEditCanvasWrap {
   position: absolute;
-  inset: 0.75rem;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6484,7 +7164,11 @@ button {
 .imageEditCropBox {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px solid var(--color-blue-600);
+  /* The frame is an outline, not a border: the rectangle itself still maps 1:1
+     to the product pixels and the overlay does not shrink the photo. */
+  border: 0;
+  outline: 1.5px solid var(--color-blue-600);
+  outline-offset: -1.5px;
   box-shadow: 0 0 0 9999px rgb(15 23 42 / 0.45);
   cursor: move;
   touch-action: none;
@@ -6509,18 +7193,20 @@ button {
   border: 1.5px solid var(--color-blue-600);
   background: var(--color-white);
 }
-.imageEditHandle[data-handle='nw'] { left: -0.3rem; top: -0.3rem; cursor: nwse-resize; }
-.imageEditHandle[data-handle='n'] { left: 50%; top: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
-.imageEditHandle[data-handle='ne'] { right: -0.3rem; top: -0.3rem; cursor: nesw-resize; }
-.imageEditHandle[data-handle='e'] { right: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
-.imageEditHandle[data-handle='se'] { right: -0.3rem; bottom: -0.3rem; cursor: nwse-resize; }
-.imageEditHandle[data-handle='s'] { left: 50%; bottom: -0.3rem; transform: translateX(-50%); cursor: ns-resize; }
-.imageEditHandle[data-handle='sw'] { left: -0.3rem; bottom: -0.3rem; cursor: nesw-resize; }
-.imageEditHandle[data-handle='w'] { left: -0.3rem; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditHandle[data-handle='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.imageEditHandle[data-handle='n'] { left: 50%; top: 0; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='ne'] { right: 0; top: 0; cursor: nesw-resize; }
+.imageEditHandle[data-handle='e'] { right: 0; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.imageEditHandle[data-handle='se'] { right: 0; bottom: 0; cursor: nwse-resize; }
+.imageEditHandle[data-handle='s'] { left: 50%; bottom: 0; transform: translateX(-50%); cursor: ns-resize; }
+.imageEditHandle[data-handle='sw'] { left: 0; bottom: 0; cursor: nesw-resize; }
+.imageEditHandle[data-handle='w'] { left: 0; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
 .imageEditResizeFrame {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px dashed var(--color-blue-600);
+  border: 0;
+  outline: 1.5px dashed var(--color-blue-600);
+  outline-offset: -1.5px;
   pointer-events: none;
 }
 .imageEditResizeFrame .imageEditGrid {
@@ -6538,7 +7224,7 @@ button {
 /* Past the stage the product is clipped, so the frame's dashed edge and guides
    would sit on the container, not on the photo. Keep only the corner handles. */
 .imageEditResizeFrame[data-clipped='true'] {
-  border-color: transparent;
+  outline-color: transparent;
 }
 .imageEditResizeFrame[data-clipped='true'] .imageEditGrid {
   display: none;
@@ -6554,10 +7240,10 @@ button {
   pointer-events: auto;
   touch-action: none;
 }
-.imageEditResizeCorner[data-corner='nw'] { left: -0.4rem; top: -0.4rem; cursor: nwse-resize; }
-.imageEditResizeCorner[data-corner='ne'] { right: -0.4rem; top: -0.4rem; cursor: nesw-resize; }
-.imageEditResizeCorner[data-corner='sw'] { left: -0.4rem; bottom: -0.4rem; cursor: nesw-resize; }
-.imageEditResizeCorner[data-corner='se'] { right: -0.4rem; bottom: -0.4rem; cursor: nwse-resize; }
+.imageEditResizeCorner[data-corner='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.imageEditResizeCorner[data-corner='ne'] { right: 0; top: 0; cursor: nesw-resize; }
+.imageEditResizeCorner[data-corner='sw'] { left: 0; bottom: 0; cursor: nesw-resize; }
+.imageEditResizeCorner[data-corner='se'] { right: 0; bottom: 0; cursor: nwse-resize; }
 .imageEditFieldGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6657,6 +7343,19 @@ button {
   }
   .photoSidebar[data-collapsed='true'] {
     display: none;
+  }
+  .photoSidebar[data-tool-mode='replace'] .photoToolPanel {
+    padding: 0.45rem;
+    gap: 0.4rem;
+  }
+  #photoTextPanel .photoToolBody {
+    gap: 0.4rem;
+  }
+  #photoTextPanel .imageEditHint {
+    display: none;
+  }
+  #photoTextPanel .textToolField textarea {
+    min-height: 2rem;
   }
 }
 
@@ -6803,6 +7502,9 @@ button {
     right: 0.3rem;
     width: 1.2rem;
     height: 1.2rem;
+    /* The × sits 1px right and 1px up inside the circle: 2px of padding on the
+       left and bottom moves the centred glyph by half of that on each axis. */
+    padding: 0 0 2px 2px;
     border-radius: 9999px;
     border: 0;
     background: rgb(15 23 42 / 0.6);
@@ -6814,16 +7516,10 @@ button {
   .libraryRemove:hover {
     background: rgb(15 23 42 / 0.85);
   }
-  .libraryCountBadge {
-    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-    font-size: 0.65rem;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    padding: 0.25rem 0.5rem;
-    border: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
-    background: var(--studio-surface-raised, var(--color-slate-100));
-    color: var(--color-slate-700);
-    white-space: nowrap;
+  .libraryRemove:disabled,
+  .cardEditBtn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
 
   /* Thumbnail wrapper + edit pencil action on Library cards (opens image in Photo). */
@@ -6981,9 +7677,19 @@ button {
     color: var(--color-slate-500);
   }
   .librarySendBtn svg {
-    width: 0.9rem;
-    height: 0.9rem;
+    width: calc(0.9rem + 2px);
+    height: calc(0.9rem + 2px);
     flex: none;
+  }
+  .studioTabActions {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    flex: none;
+    margin-left: auto;
+  }
+  .studioTabActions .libraryMenuWrap {
+    margin-left: 0;
   }
   .libraryMenuWrap {
     position: relative;
@@ -7059,10 +7765,24 @@ button {
     font-weight: 600;
     color: var(--color-slate-800);
   }
+  .libraryMenuIcon {
+    width: 1rem;
+    height: 1rem;
+    flex: none;
+    color: var(--color-slate-500);
+  }
   .libraryMenuState {
     font-size: 0.65rem;
     font-weight: 700;
     color: var(--color-slate-500);
+  }
+  .libraryMenuDivider {
+    height: 1px;
+    margin: 0.3rem 0.3rem;
+    background: var(--color-slate-100);
+  }
+  .libraryMenuItem[data-off='true'] .libraryMenuState {
+    color: var(--color-slate-400);
   }
   .libraryStats {
     display: flex;
@@ -7301,34 +8021,6 @@ button {
     justify-content: space-between;
     gap: 0.6rem;
     flex-wrap: wrap;
-  }
-  .socialSourceSwitch {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.15rem;
-    gap: 0.15rem;
-    border: 1px solid var(--color-slate-200);
-    border-radius: 0.55rem;
-    background: var(--color-slate-100);
-  }
-  .socialSourceOption {
-    padding: 0.3rem 0.7rem;
-    border: 0;
-    border-radius: 0.4rem;
-    background: transparent;
-    font-size: 0.7rem;
-    font-weight: 650;
-    color: var(--color-slate-500);
-    cursor: pointer;
-  }
-  .socialSourceOption[aria-pressed='true'] {
-    background: var(--color-white);
-    color: var(--color-blue-700);
-    box-shadow: 0 1px 2px rgb(15 23 42 / 0.12);
-  }
-  .socialSourceOption:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
   }
   .socialStatus {
     margin: 0;
@@ -7710,7 +8402,7 @@ button {
 }
 /* Square every studio surface and control. Spinners and the runtime status
    dot are the only shapes that must stay round. */
-.studio-layer *:not(.studioSplashSpinner):not(.sceneSpinner):not(.aiModelPillDot) {
+.studio-layer *:not(.studioSplashSpinner):not(.sceneSpinner):not(.aiModelPillDot):not(.studioFullscreenGrip) {
   border-radius: 0 !important;
 }
 
@@ -7777,6 +8469,95 @@ button {
     line-height: 1.5;
   }
 
+  /* VIP marker after the Automation tab title: the tab itself is free, the
+     premium model packs are what the badge advertises. */
+  .tabVipBadge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.32rem;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #ffffff;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    line-height: 1.5;
+  }
+  .tabVipBadge {
+    margin-left: 0.3rem;
+    padding: 0.12rem 0.22rem;
+    vertical-align: 0.05rem;
+  }
+  .tabVipCrown {
+    display: block;
+    width: 0.72rem;
+    height: 0.72rem;
+    fill: currentColor;
+  }
+  .vipModelsPlan {
+    margin: 0.35rem 0 0;
+    font-size: 0.66rem;
+    line-height: 1.45;
+    color: var(--color-slate-500);
+  }
+
+  /* Model-location switch: browser-only today, server-side once the VIP pack
+     ships. Disabled, so it renders as a preview of the control. */
+  .computeModeToggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.6rem;
+    background: var(--color-slate-50);
+    color: var(--color-slate-600);
+    font-size: 0.7rem;
+    font-weight: 650;
+    cursor: not-allowed;
+    opacity: 0.8;
+  }
+  .computeModeSide {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }
+  .computeModeSide svg {
+    width: 0.9rem;
+    height: 0.9rem;
+  }
+  .computeModeSide--on {
+    color: var(--color-blue-700);
+  }
+  .computeModeTrack {
+    position: relative;
+    width: 1.8rem;
+    height: 0.9rem;
+    margin-left: auto;
+    border-radius: 9999px;
+    background: var(--color-slate-200);
+  }
+  .computeModeKnob {
+    position: absolute;
+    left: 1px;
+    top: 1px;
+    width: calc(0.9rem - 2px);
+    height: calc(0.9rem - 2px);
+    border-radius: 9999px;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.25);
+  }
+  .computeModeToggle[aria-checked='true'] .computeModeTrack {
+    background: var(--color-blue-600);
+  }
+  .computeModeToggle[aria-checked='true'] .computeModeKnob {
+    left: auto;
+    right: 1px;
+  }
+
   .panelLockGoBtn {
     margin-top: 0.35rem;
     padding: 0.45rem 0.9rem;
@@ -7799,6 +8580,7 @@ button {
   /* ——— Automation Workspace: center sample preview + preselections & 50-image queue sidebar ——— */
   #panelAutomation {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     min-height: 0;
   }
@@ -7827,15 +8609,94 @@ button {
   }
   .automationStageBar {
     display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .automationStageBarTop {
+    display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    flex-wrap: wrap;
   }
-  .automationStageBarLeft {
+  .automationStageTitleRow {
     display: flex;
     align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+  .automationStageBody {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     gap: 0.5rem;
+    overflow: hidden;
+  }
+  /* The collapse chevron only exists on the stacked mobile layout. */
+  .automationCollapseBtn {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--color-slate-500);
+    cursor: pointer;
+  }
+  .automationCollapseBtn:hover {
+    background: var(--color-slate-100);
+    color: var(--color-slate-900);
+  }
+  .automationCollapseBtn svg {
+    width: 0.95rem;
+    height: 0.95rem;
+    transition: transform 0.15s ease;
+  }
+  /* Expanded shows an upward chevron (click to collapse); collapsed points down. */
+  .automationStageBarTop .automationCollapseBtn svg,
+  .automationSidebarHead .automationCollapseBtn svg {
+    transform: rotate(180deg);
+  }
+  .automationStageCol[data-collapsed='true'] .automationCollapseBtn svg,
+  .automationSidebar[data-collapsed='true'] .automationCollapseBtn svg {
+    transform: rotate(0deg);
+  }
+  /* Bottom-edge resize handle for the Automation block (mobile layout only). */
+  .automationStageResize {
+    display: none;
+    flex: none;
+    height: 0.6rem;
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+    cursor: row-resize;
+    background: transparent;
+    touch-action: none;
+  }
+  .automationStageResizeGrip {
+    width: 2.5rem;
+    height: 0.22rem;
+    border-radius: 999px;
+    background: var(--color-slate-300);
+    transition: background 0.15s ease, width 0.15s ease;
+  }
+  .automationStageResize:hover .automationStageResizeGrip,
+  .automationStageResize:focus-visible .automationStageResizeGrip {
+    background: var(--color-blue-500);
+    width: 3.6rem;
+  }
+  body.automation-stage-resizing,
+  body.automation-stage-resizing * {
+    cursor: row-resize !important;
+    user-select: none !important;
+  }
+  .automationStageBarMeta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
     min-width: 0;
     flex-wrap: wrap;
   }
@@ -7845,22 +8706,55 @@ button {
     font-weight: 750;
     color: var(--color-slate-900);
   }
-  .automationSummaryPill {
-    padding: 0.16rem 0.5rem;
-    border: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
-    background: var(--studio-surface-raised, var(--color-slate-100));
-    color: var(--color-slate-700);
-    font-size: 0.62rem;
-    font-weight: 600;
-    max-width: 100%;
+  .automationDimsCarousel {
+    display: flex;
+    align-items: stretch;
+    gap: 0.35rem;
+    flex: 1 1 18rem;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    padding-bottom: 0.1rem;
+  }
+  .automationDimsCarousel::-webkit-scrollbar {
+    display: none;
+  }
+  .automationDimChip {
+    flex: 0 0 calc((100% - 0.7rem) / 3);
+    min-width: 4.2rem;
+    padding: 0.28rem 0.4rem;
+    border: 1px solid var(--studio-hairline-strong, var(--color-slate-300));
+    background: var(--studio-surface-raised, var(--color-slate-50));
+    color: var(--color-slate-600);
+    font-size: 0.64rem;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    scroll-snap-align: center;
+    cursor: pointer;
+  }
+  .automationDimChip.is-active {
+    border-color: var(--logo-blue, var(--color-blue-500));
+    background: color-mix(in srgb, var(--logo-blue, var(--color-blue-500)) 14%, transparent);
+    color: var(--color-slate-900);
+    box-shadow: inset 0 -2px 0 var(--logo-blue, var(--color-blue-500));
+  }
+  .automationDimsCarousel.is-few {
+    justify-content: center;
+  }
+  .automationDimsCarousel.is-single .automationDimChip {
+    flex-basis: min(12rem, 100%);
+    margin: 0 auto;
   }
   .automationSampleField {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+    flex: none;
     font-size: 0.64rem;
     font-weight: 650;
     text-transform: uppercase;
@@ -7907,65 +8801,53 @@ button {
     object-fit: contain;
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.32);
   }
-  .automationSocialFrame {
-    position: absolute;
-    bottom: 0.6rem;
-    left: 0.6rem;
-    z-index: 2;
-    max-width: 4.5rem;
-    max-height: 4.5rem;
-    min-width: 2.2rem;
-    min-height: 2.2rem;
-    display: flex;
-    align-items: flex-end;
-    padding: 0.25rem 0.45rem;
-    border: 1px dashed rgb(96 165 250 / 0.85);
-    background: rgb(15 23 42 / 0.76);
-    pointer-events: none;
-  }
-  .automationSocialFrame[hidden] {
-    display: none;
-  }
-  .automationSocialFrameLabel {
-    font-size: 0.56rem;
-    font-weight: 650;
-    color: #e2e8f0;
-    white-space: nowrap;
-  }
-  .automationStageFoot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    padding-top: 0.45rem;
-    border-top: 1px solid var(--studio-hairline, var(--color-slate-200));
-  }
-  .automationSavedRow {
+  .automationSceneCarousel {
     display: flex;
     align-items: stretch;
-    gap: 0.3rem;
-    flex: 1 1 20rem;
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-  .automationSavedRow select,
-  .automationSavedRow input {
-    flex: 1 1 8rem;
-    min-width: 0;
-    padding: 0.32rem 0.45rem;
-    border: 1px solid var(--studio-hairline-strong, var(--color-slate-300));
-    background: var(--studio-surface-raised, var(--color-slate-50));
-    color: var(--color-slate-900);
-    font-size: 0.68rem;
-  }
-  .automationFootActions {
-    display: flex;
-    align-items: center;
     gap: 0.4rem;
-    flex: none;
+    min-height: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    padding-bottom: 0.15rem;
+  }
+  .automationSceneCarousel[hidden] {
+    display: none;
+  }
+  .automationSceneCard {
+    flex: 0 0 5.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .automationSceneCard img {
+    width: 5.4rem;
+    height: 4.05rem;
+    object-fit: cover;
+    border: 1px solid var(--studio-hairline, var(--color-slate-200));
+    background: var(--studio-surface-raised, var(--color-slate-100));
+  }
+  .automationSceneCard.is-active {
+    border-color: var(--logo-blue, var(--color-blue-500));
+  }
+  .automationSceneCard.is-active img {
+    box-shadow: 0 0 0 1px var(--logo-blue, var(--color-blue-500));
+  }
+  .automationSceneLabel {
+    font-size: 0.54rem;
+    line-height: 1.2;
+    color: var(--color-slate-500);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .automationFeedback {
+    flex: none;
     margin: 0;
     min-height: 0.95rem;
     font-size: 0.64rem;
@@ -7994,6 +8876,12 @@ button {
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--color-slate-800);
+  }
+  .automationSidebarHeadActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex: none;
   }
   .automationQueueBadge {
     padding: 0.12rem 0.45rem;
@@ -8044,22 +8932,43 @@ button {
     padding: 0.55rem 0.65rem 0.65rem;
     border-top: 1px solid var(--studio-hairline, var(--color-slate-200));
   }
-  .automationQueueMeter {
-    height: 0.35rem;
-    background: var(--color-slate-200);
-    overflow: hidden;
-  }
-  .automationQueueMeterFill {
-    display: block;
-    height: 100%;
-    background: var(--color-blue-600);
-    transition: width 0.2s ease;
-  }
   .automationSmallHint {
     margin: 0;
     font-size: 0.62rem;
     line-height: 1.4;
     color: var(--color-slate-500);
+  }
+  .automationSyncNote {
+    margin: 0;
+    padding: 0.55rem 0.65rem 0.65rem;
+    border-top: 1px solid var(--studio-hairline, var(--color-slate-200));
+    font-size: 0.62rem;
+    line-height: 1.4;
+    color: var(--color-slate-500);
+    background: var(--studio-surface-raised, var(--color-slate-50));
+  }
+  .automationSyncNote[hidden] {
+    display: none;
+  }
+  .automationGroupLabel {
+    margin: 0.15rem 0 -0.1rem;
+    font-size: 0.58rem;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-slate-400);
+  }
+  .automationMenu {
+    width: 16rem;
+  }
+  .automationMenuGroup {
+    margin: 0.15rem 0;
+    padding: 0 0.55rem;
+    font-size: 0.58rem;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-slate-400);
   }
   .automationDiskRow {
     display: grid;
@@ -8197,6 +9106,7 @@ button {
     color: var(--color-slate-600);
   }
   .automationField select,
+  .automationField input[type='number'],
   .automationField input[type='color'] {
     width: 100%;
     padding: 0.3rem 0.42rem;
@@ -8319,11 +9229,36 @@ button {
     cursor: not-allowed;
   }
   .automationStartBtn {
-    padding: 0.42rem 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.42rem 0.8rem;
+    border: 1px solid var(--color-emerald-600);
+    border-radius: 0.5rem;
+    background: var(--color-emerald-600);
+    color: #ffffff;
     font-size: 0.68rem;
     font-weight: 700;
-    opacity: 0.5;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+  }
+  .automationStartBtn:hover:not(:disabled) {
+    background: var(--color-emerald-700, #047857);
+    border-color: var(--color-emerald-700, #047857);
+  }
+  .automationStartBtn[data-running='true'] {
+    background: var(--color-red-600);
+    border-color: var(--color-red-600);
+  }
+  .automationStartBtn:disabled {
+    opacity: 0.42;
     cursor: not-allowed;
+  }
+  .automationStartIcon {
+    width: 0.9rem;
+    height: 0.9rem;
+    flex: none;
   }
   .automationLimitsBox {
     display: flex;
@@ -8346,17 +9281,444 @@ button {
   .automationLimitValue {
     color: var(--color-slate-500);
   }
+  .automationQuote {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.32rem 0.4rem;
+    border-radius: 0.4rem;
+    background: var(--color-slate-50);
+  }
+  .automationQuoteLabel {
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-slate-400);
+  }
+  .automationQuoteValue {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: var(--color-slate-700);
+    font-variant-numeric: tabular-nums;
+  }
+  .automationQuoteValue.is-blocked {
+    color: var(--color-red-600, #dc2626);
+  }
+  .automationTopUpBtn {
+    padding: 0.32rem 0.45rem;
+    border: 1px solid var(--color-slate-200);
+    border-radius: 0.4rem;
+    background: var(--color-white);
+    color: var(--color-slate-700);
+    font-size: 0.6rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .automationTopUpBtn:hover {
+    background: var(--color-slate-50);
+  }
+  .automationTopUpBtn[hidden] {
+    display: none;
+  }
   .automationNote {
     margin: 0.2rem 0 0;
     font-size: 0.6rem;
     line-height: 1.4;
     color: var(--color-slate-500);
   }
+  /* Stacked layout (phones, tablets, and a flipped phone): the Automation block
+     and the preselections block each collapse from their header, and the
+     Automation block resizes from its bottom edge so the scene strip under the
+     preview is reachable instead of being squeezed out of the grid row. */
   @media (max-width: 960px) {
     .automationWorkspace {
-      grid-template-columns: 1fr;
+      display: flex;
+      flex-direction: column;
+    }
+    /* Default split: tall enough for the preview plus the scene strip under it;
+       the preselections block scrolls in the rest. */
+    .automationStageCol {
+      flex: none;
+      height: min(60%, 28rem);
+      min-height: 19rem;
+      max-height: 100%;
+      overflow: hidden;
+    }
+    .automationStageCol[data-resized='true'] {
+      height: var(--automation-stage-height, 20rem);
+      min-height: 12.5rem;
+    }
+    .automationStageCol[data-collapsed='true'] {
+      height: auto;
+      min-height: 0;
+    }
+    /* Collapsing the preselections block hands its space to the preview. */
+    .automationWorkspace:has(.automationSidebar[data-collapsed='true'])
+      .automationStageCol:not([data-collapsed='true']) {
+      height: auto;
+      flex: 1 1 0;
+    }
+    .automationStageCol[data-collapsed='true'] .automationStageBody,
+    .automationStageCol[data-collapsed='true'] .automationStageResize {
+      display: none;
+    }
+    .automationCollapseBtn {
+      display: inline-flex;
+    }
+    .automationStageResize {
+      display: flex;
     }
     .automationPreviewStage {
-      min-height: 12rem;
+      min-height: 4rem;
+      flex: 1 1 0;
+    }
+    .automationSceneCarousel {
+      flex: none;
+    }
+    .automationSidebar {
+      flex: 1 1 0;
+      min-height: 5rem;
+    }
+    .automationSidebar[data-collapsed='true'] {
+      flex: none;
+      min-height: 0;
+    }
+    .automationSidebar[data-collapsed='true'] .automationSidebarBody {
+      display: none;
     }
   }
+
+/* ——— Text overlay tool (Photo result) ———
+   The fields live in the Photo sidebar like crop/resize; the text itself is
+   dragged directly on the product stage. The glyphs are real DOM text while the
+   tool is open, so the preview is WYSIWYG; main.ts rasterises the same data on
+   Apply. */
+.textToolLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+.textToolLayer[hidden] {
+  display: none;
+}
+.textToolBox {
+  position: absolute;
+  transform: translate(-50%, -50%) rotate(var(--text-rot, 0deg));
+  transform-origin: center;
+  cursor: move;
+  touch-action: none;
+  white-space: pre;
+  outline: 1px dashed rgb(37 99 235 / 0.75);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.textToolBox[data-selected='true'],
+.textToolBox:focus-visible {
+  outline: 1.5px solid var(--color-blue-600);
+  outline-offset: 6px;
+}
+.textToolGlyph {
+  display: block;
+  width: max-content;
+  pointer-events: none;
+  white-space: pre;
+  text-align: inherit;
+  line-height: 1;
+}
+.textToolHandle {
+  position: absolute;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 9999px;
+  border: 2px solid var(--color-white);
+  background: var(--color-blue-600);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.35);
+  pointer-events: auto;
+  touch-action: none;
+}
+.textToolHandleSize {
+  right: -0.5rem;
+  bottom: -0.5rem;
+  cursor: nwse-resize;
+}
+.textToolHandleRotate {
+  left: 50%;
+  top: -1.6rem;
+  transform: translateX(-50%);
+  cursor: grab;
+  background: var(--color-white);
+  border-color: var(--color-blue-600);
+}
+.textToolBox[data-selected='false'] .textToolHandle {
+  display: none;
+}
+
+.textToolLayerRow {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.textToolSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.35rem 0.45rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 0.75rem;
+}
+.textToolIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.textToolIconBtn:hover {
+  background: var(--color-slate-100);
+  color: var(--color-slate-900);
+}
+.textToolIconBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.textToolIconBtn svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.textToolGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+.textToolRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.textToolField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.textToolFieldWide {
+  grid-column: 1 / -1;
+}
+.textToolField select,
+.textToolField input[type='color'],
+.textToolField textarea {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  background: var(--color-white);
+  color: var(--color-slate-800);
+  font-size: 0.8rem;
+}
+.textToolField input[type='color'] {
+  height: 2.1rem;
+  padding: 0.15rem;
+  cursor: pointer;
+}
+.textToolField textarea {
+  resize: vertical;
+  min-height: 2.6rem;
+  line-height: 1.35;
+  font-family: inherit;
+}
+.textToolField select:focus-visible,
+.textToolField input:focus-visible,
+.textToolField textarea:focus-visible {
+  outline: 2px solid var(--color-blue-600);
+  outline-offset: 1px;
+}
+.textToolSliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0.6rem;
+  row-gap: 0.3rem;
+}
+.textToolSlider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--color-slate-600);
+}
+.textToolSlider > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.textToolSlider b {
+  font-weight: 600;
+  color: var(--color-slate-800);
+}
+.textToolSlider input[type='range'] {
+  width: 100%;
+  accent-color: var(--color-blue-600);
+}
+.textToolSegmented {
+  display: inline-flex;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+.textToolSegmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 1.9rem;
+  border: 0;
+  background: var(--color-white);
+  color: var(--color-slate-500);
+  cursor: pointer;
+}
+.textToolSegmented button + button {
+  border-left: 1px solid var(--color-slate-200);
+}
+.textToolSegmented button[aria-pressed='true'] {
+  background: var(--color-blue-600);
+  color: #ffffff;
+}
+.textToolSegmented svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.textToolCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--color-slate-700);
+}
+.textToolCheck input {
+  accent-color: var(--color-blue-600);
+}
+
+/* ——— Mobile: tighten the vertical rhythm of the Scene and Export panels ——— */
+@media (max-width: 639px) {
+  .textToolSliders {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.6rem;
+    row-gap: 0.3rem;
+  }
+  .photoSidebar .studioToolAccBody {
+    padding: 0.5rem;
+    gap: 0.5rem;
+  }
+  .photoSidebar .studioToolAccBody--scene {
+    gap: 0.55rem;
+  }
+  .photoSidebar .sceneSectionControls {
+    gap: 0.45rem;
+  }
+  .photoSidebar .sceneMenu {
+    gap: 0.45rem;
+  }
+  .photoSidebar .sceneControl {
+    gap: 0.2rem;
+  }
+  .photoSidebar .sceneControlGrid {
+    gap: 0.55rem;
+  }
+  .photoSidebar .exportPanelInner {
+    gap: 0.5rem;
+  }
+  .photoSidebar .socialSection {
+    gap: 0.4rem;
+  }
+  .photoSidebar .socialSelectors {
+    gap: 0.4rem;
+  }
+  .photoSidebar .socialGrid {
+    gap: 0.35rem;
+  }
+  .photoSidebar .socialStatus:empty {
+    display: none;
+  }
+}
+
+/* ——— Landscape: Editor Tools dock on the right ———
+   A phone flipped sideways has more width than height, so the tool panel must
+   sit beside the product instead of under it. The aspect-ratio query tracks the
+   viewport shape itself, so it wins over the narrow-width bottom dock whenever
+   width exceeds height, regardless of the reported device orientation. */
+@media (min-aspect-ratio: 1/1) {
+  .photoWorkspace,
+  .photoWorkspace[data-sidebar-open='false'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(20rem, 40%);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'preview sidebar';
+  }
+  .photoWorkspace[data-sidebar-open='false'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'preview';
+  }
+  .photoWorkspace .photoPreviewCol {
+    grid-area: preview;
+    min-height: 0;
+  }
+  .photoWorkspace .photoSidebar {
+    grid-area: sidebar;
+    width: auto;
+    height: auto;
+    max-height: none;
+    flex: 1 1 auto;
+    border-radius: 0.75rem;
+    border-bottom: 1px solid var(--studio-hairline-strong, var(--color-slate-200));
+  }
+  /* The height handle is meaningless once the panel is a side column. */
+  .photoWorkspace .photoSidebarResize {
+    display: none;
+  }
+}
+
+/* Landscape Automation: the preselections sidebar docks on the right even when
+   the viewport is narrower than the 960px stacking breakpoint. */
+@media (min-aspect-ratio: 1/1) and (max-width: 960px) {
+  .automationWorkspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(22rem, 44%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  /* Side-by-side columns fill the row; the bottom handle has nothing to resize. */
+  .automationStageCol {
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+  .automationStageResize {
+    display: none;
+  }
+  .automationPreviewStage {
+    min-height: 0;
+  }
+}

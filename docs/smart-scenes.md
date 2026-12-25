@@ -208,19 +208,16 @@ redraw.
 - The worker path avoids blocking the UI; if module workers or `OffscreenCanvas`
   are unavailable, the same code runs on the main thread.
 
-## Premium packs
+## Event and interior scenes
 
-`PREMIUM_PACKS` lists five collections (Luxury, Seasonal, Moroccan,
-Professional Studio, Lifestyle) with `PRO`/`SOON` badges and one-line copy. They
-are rendered as disabled cards with a lock icon and a gradient placeholder, so
-clicking them cannot change the editor.
+The catalog has 20 free scenes in six categories: cosmetics, electronics,
+fashion and food (three each), plus `events` and `interiors` (four each). The
+event set covers Ramadan nights, Eid celebration, national celebration and a
+seasonal botanical backdrop; the interiors set covers a Moroccan riad, a
+professional studio, a lifestyle home and a luxury editorial room. All of them
+are ordinary `FREE_SCENES` entries with the same placement/shadow defaults and
+are fully selectable.
 
-`PREMIUM_SCENES` holds eight concept backgrounds for the same collections,
-including Ramadan, Eid and national-celebration artwork grouped under Seasonal.
-The individual WebPs live in `public/scenes/premium/` with thumbnails in
-`public/scenes/thumbnails/premium-*.webp`. Every entry has
-`status: 'coming-soon'`, is kept out of `FREE_SCENES`, and is not wired into
-selection. The landing page does not show them; they remain a locked Studio
-preview. Nothing is purchasable and there is no checkout flow; the collections
-stay Coming Soon until production artwork, placement tuning, entitlement checks
-and exports are complete.
+There is no premium pack, no locked card and no `PREMIUM_*` export. The former
+concept artwork was re-rendered at 1600 × 1200 into `public/scenes/free/` and
+`public/scenes/thumbnails/`; see `docs/scenes-assets.md` for provenance.

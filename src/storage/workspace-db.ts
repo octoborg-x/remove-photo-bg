@@ -3,13 +3,16 @@
 // cut-out PNG on disk. Metadata (and a tiny thumbnail) live in `projects`; the
 // heavy blobs live in `artifacts` and are loaded one project at a time.
 
+import type { TextOverlay } from '../features/background-removal/text-overlay';
+import type { ScenePresetSettings } from '../features/automation/preset-types';
+
 const DB_NAME = 'remove-bg-workspace';
 const DB_VERSION = 1;
 const STORE_PROJECTS = 'projects';
 const STORE_ARTIFACTS = 'artifacts';
-export const MAX_STORED_PROJECTS = 30;
+export const MAX_STORED_PROJECTS = 60;
 /** Soft byte budget; the newest project is always kept even if it alone is larger. */
-export const MAX_STORED_BYTES = 100 * 1024 * 1024;
+export const MAX_STORED_BYTES = 1024 * 1024 * 1024;
 
 export interface ProjectRecord {
   id: string;
@@ -24,6 +27,33 @@ export interface ProjectRecord {
   maskThreshold: number;
   maskFeather: number;
   thumbnailBlob: Blob;
+  /**
+   * False for a photo added to the Library before it was processed. Older
+   * records omit it and are treated as processed.
+   */
+  hasResult?: boolean;
+}
+
+/**
+ * Non-destructive edit layers kept beside the pixels, so a project reopened
+ * from the Library still shows the Scene, shadow, photography effects, the
+ * editable text layer and the dragged product position.
+ */
+export interface ProjectEditState {
+  /** Editable text overlays; `textBaseBlob` holds the pixels under them. */
+  textOverlays: TextOverlay[];
+  textVisible: boolean;
+  textBaseBlob?: Blob;
+  scene: ScenePresetSettings;
+  sceneEnabled: boolean;
+  /** Layer-eye state for the composite layers; hidden layers stay enabled. */
+  sceneVisible?: boolean;
+  shadowVisible?: boolean;
+  effectsVisible?: boolean;
+  /** Layer eyes for the Photo background and the product. */
+  bgVisible: boolean;
+  productVisible: boolean;
+  productOffset: { x: number; y: number };
 }
 
 export interface ProjectArtifacts {
@@ -44,6 +74,8 @@ export interface ProjectArtifacts {
    * retouch). Restoring that exact image is cheaper than recompositing.
    */
   resultBlob?: Blob;
+  /** Scene/effects/text layers, restored after the pixels are in place. */
+  editState?: ProjectEditState;
 }
 
 const hasIndexedDb = (): boolean =>
@@ -125,6 +157,7 @@ function artifactBytes(artifacts: ProjectArtifacts): number {
   return (
     (artifacts.sourceBlob?.size ?? 0) +
     (artifacts.resultBlob?.size ?? 0) +
+    (artifacts.editState?.textBaseBlob?.size ?? 0) +
     (artifacts.maskBuffer?.byteLength ?? 0)
   );
 }

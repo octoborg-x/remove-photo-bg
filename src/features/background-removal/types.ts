@@ -16,6 +16,13 @@ export interface ModelManifestEntry {
   inputSize: number;
   /** True when the graph applies its own sigmoid and the output is already [0,1]. */
   outputIsProbability: boolean;
+  /** Pixel normalization the export expects. Defaults to ImageNet mean/std. */
+  normalization?: 'imagenet' | 'unit';
+  /**
+   * How the worker turns the raw output into [0,1] alpha. Defaults to the legacy
+   * `outputIsProbability` behaviour (`none` when true, `sigmoid` when false).
+   */
+  outputNormalization?: 'none' | 'sigmoid' | 'minmax';
   /** True when this is the default selection when no other criterion applies. */
   default?: boolean;
 }
@@ -81,6 +88,16 @@ export type WorkerProgressMessage =
         maxStorageBufferBindingSize?: number | null;
         maxBufferSize?: number | null;
       } | null;
+      /** Manifest SHA-256 used for this load, or null when the manifest has none. */
+      sha256?: string | null;
+      /** True when the worker checked the bytes against the manifest SHA-256. */
+      verified?: boolean;
+    }
+  | {
+      kind: 'model-persisted';
+      /** Model URL whose full bytes are now durably stored on this device. */
+      url: string;
+      sha256?: string | null;
     }
   | { kind: 'provider-restart'; from: string; to: string; reason: string; runId: number }
   | { kind: 'adapter-warning'; message: string }
@@ -111,13 +128,28 @@ export type MainToWorkerMessage =
   | {
       kind: 'set-model';
       modelUrl: string;
+      /**
+       * Absolute CORS URL to try before the same-origin path. Used when the
+       * model lives on a separate asset host; a failure falls back to modelUrl
+       * (which the service worker can proxy/cache).
+       */
+      directModelUrl?: string | null;
+      /** Manifest SHA-256; part of the on-device cache key and verified at load. */
+      sha256?: string;
       inputSize?: number;
       outputIsProbability?: boolean;
+      outputNormalization?: 'none' | 'sigmoid' | 'minmax';
       forceProvider?: string;
       /**
        * Manifest id of the model being loaded (for reporting + session reuse).
        */
       modelId?: string;
+      /** Lets the worker use a shorter warm-run watchdog on a phone. */
+      mobile?: boolean;
+      /** Run a zero-tensor WebGPU warmup after the session is built. */
+      warmup?: boolean;
+      /** Release the full model buffer after the durable write on low-RAM devices. */
+      lowMemory?: boolean;
     }
   | {
       kind: 'run';

@@ -5,6 +5,7 @@ import { DEFAULT_ADJUSTMENTS, DEFAULT_SIZE_PRESET_ID } from '../scenes/placement
 import { DEFAULT_SCENE_BACKDROP, DEFAULT_SCENE_FORMAT } from '../scenes/scene-editor';
 import { defaultEffects } from '../scenes/effects/effect-types';
 import {
+  DEFAULT_ENGINE_SETTINGS,
   PRESET_NAME_MAX,
   PRESET_SCHEMA_VERSION,
   type AutomationPreset,
@@ -36,6 +37,7 @@ function photo(overrides: Partial<PhotoPreset['settings']> = {}): PhotoPreset {
     mask: { threshold: 0, feather: 0 },
     background: DEFAULT_BACKGROUND,
     format: 'png',
+    engine: DEFAULT_ENGINE_SETTINGS,
     ...overrides,
   }, 1000, 'photo-1');
 }
@@ -57,7 +59,8 @@ function social(overrides: Partial<SocialExportPreset['settings']> = {}): Social
   return createPreset('social', 'Social preset', {
     platformId: 'instagram',
     formatIds: ['square'],
-    source: 'photo',
+    customWidth: null,
+    customHeight: null,
     ...overrides,
   }, 1000, 'social-1');
 }
@@ -92,6 +95,7 @@ describe('photo preset settings', () => {
       mask: { threshold: 100, feather: 64 },
       background: DEFAULT_BACKGROUND,
       format: 'png',
+      engine: DEFAULT_ENGINE_SETTINGS,
     });
     expect(normalizePhotoSettings({ mask: { threshold: -5, feather: -1 } }).mask).toEqual({
       threshold: 0,
@@ -104,6 +108,31 @@ describe('photo preset settings', () => {
       mask: { threshold: 0, feather: 0 },
       background: DEFAULT_BACKGROUND,
       format: 'png',
+      engine: DEFAULT_ENGINE_SETTINGS,
+    });
+  });
+
+  it('normalizes cut-out engine settings for batch presets', () => {
+    expect(
+      normalizePhotoSettings({
+        engine: {
+          tileGrid: 9,
+          refineEnabled: false,
+          refineStrength: 4,
+          refineEdgeSensitivity: 0,
+          islandCleanup: 'strict',
+        },
+      }).engine,
+    ).toEqual({
+      tileGrid: 4,
+      refineEnabled: false,
+      refineStrength: 1,
+      refineEdgeSensitivity: 0.05,
+      islandCleanup: 'strict',
+    });
+    expect(normalizePhotoSettings({ engine: { tileGrid: 2 } }).engine).toEqual({
+      ...DEFAULT_ENGINE_SETTINGS,
+      tileGrid: 2,
     });
   });
 
@@ -150,14 +179,25 @@ describe('social preset settings', () => {
     expect(normalizeSocialSettings({
       platformId: 'instagram',
       formatIds: ['square', 'square', 'nope', 7],
-      source: 'scene',
-    })).toEqual({ platformId: 'instagram', formatIds: ['square', 'nope'], source: 'scene' });
+      customWidth: 1080,
+      customHeight: 1350,
+    })).toEqual({
+      platformId: 'instagram',
+      formatIds: ['square', 'nope'],
+      customWidth: 1080,
+      customHeight: 1350,
+    });
   });
 
-  it('defaults to the first size when none survives', () => {
-    expect(normalizeSocialSettings({ platformId: 'instagram', formatIds: [] }).formatIds).toEqual([
-      'square',
-    ]);
+  it('keeps an empty size selection so scene or photo dimensions can be used', () => {
+    expect(normalizeSocialSettings({ platformId: 'instagram', formatIds: [] }).formatIds).toEqual([]);
+  });
+
+  it('clamps custom dimensions and keeps missing sides empty', () => {
+    expect(normalizeSocialSettings({ platformId: 'instagram', customWidth: 0, customHeight: 9000 }))
+      .toMatchObject({ customWidth: 1, customHeight: 8192 });
+    expect(normalizeSocialSettings({ platformId: 'instagram' }))
+      .toMatchObject({ customWidth: null, customHeight: null });
   });
 
   it('preserves an unknown platform so validation can report it', () => {
@@ -251,10 +291,18 @@ describe('validatePreset', () => {
     expect(result.issues[0]).toMatch(/no longer in the catalogue/);
   });
 
-  it('reports a premium scene as unavailable', () => {
-    const result = validatePreset(scene({ sceneId: 'premium-luxury-editorial' }));
-    expect(result.available).toBe(false);
-    expect(result.issues[0]).toMatch(/premium collection/);
+  it('accepts the event and interior scenes that used to be premium', () => {
+    for (const sceneId of [
+      'free-events-ramadan-nights',
+      'free-events-national-celebration',
+      'free-interiors-luxury-editorial',
+    ]) {
+      expect(validatePreset(scene({ sceneId }))).toEqual({
+        available: true,
+        issues: [],
+        warnings: [],
+      });
+    }
   });
 
   it('warns about a session-only custom background', () => {

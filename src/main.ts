@@ -1,7 +1,7 @@
 // Main thread: orchestrates the Phase 2 product workflow.
 // - loads a local test image
-// - auto-loads the default model on page start (selectable, per-model + per-
-//   provider buckets/persistence)
+// - starts the engine (worker + ORT + the default model) on the first Studio
+//   open, not at boot, so the landing page never pays the model's memory
 // - sends images to the worker for inference
 // - composites the mask and renders/downloads a transparent PNG (and JPG)
 import './fonts.css';
@@ -17,6 +17,7 @@ import {
   cropLetterboxMask,
   upscaleMask,
   applyMaskAdjust,
+  sharpenAlphaTransition,
   DEFAULT_MASK_ADJUST,
   isMaskAdjust,
   type MaskAdjust,
@@ -28,6 +29,12 @@ import {
   type BrushTool,
 } from './features/background-removal/brush-edit';
 import { rulerLabel, rulerTicks } from './features/background-removal/photo-rulers';
+import { createTextTool, type TextTool } from './features/background-removal/text-tool';
+import {
+  clampTextOverlay,
+  drawTextOverlays,
+  type TextOverlay,
+} from './features/background-removal/text-overlay';
 import { autoContourCleanup } from './features/background-removal/contour-cleanup';
 import { recoverForegroundMask, despeckleRecoveredMask } from './features/background-removal/mask-recovery';
 import { isIslandCleanup, islandFraction } from './features/background-removal/island-cleanup';
@@ -78,14 +85,19 @@ import {
   reduceSession,
   summarizeLibrary,
   formatBytes,
-  SESSION_LIMIT,
   type SessionEntry,
   type SessionState,
 } from './features/background-removal/session-library';
+import { automationAvailable } from './features/automation/automation-limits';
 import {
   validateFileTypeAndSize,
   validateDimensions,
-  DEFAULT_UPLOAD_LIMITS,
+  validateDecodableDimensions,
+  sniffImageDimensions,
+  uploadLimitsForDevice,
+  decodeLimitsForDevice,
+  type UploadLimits,
+  type ValidationResult,
 } from './features/background-removal/image-validation';
 import {
   recommendSourceScale,
@@ -96,11 +108,13 @@ import {
   cachedAssetCount,
   isUrlCached,
   onAssetCacheMessage,
+  assetUrl,
   ASSET_BASE,
 } from './features/background-removal/asset-cache';
 import { describeProgress, phaseForStage } from './features/background-removal/load-progress';
 import {
   estimateInferenceMs,
+  initialProcPhase,
   overallPercent,
   phaseExpectedMs,
   phaseTerm,
@@ -124,7 +138,7 @@ import {
   webGpuRuntimeHosted,
 } from './features/background-removal/provider-gate';
 import {
-  fetchModelsManifest,
+  loadModelsManifest,
   defaultModelId,
   resolveModelParam,
 } from './features/background-removal/model-manifest';
@@ -133,10 +147,10 @@ import { initShowcaseGallery } from './features/showcase-gallery';
 import { initSupportCarousel } from './features/support-carousel';
 import { initCommandPalette } from './features/command-palette';
 import { initLandingWorkspace } from './features/workspace-preview';
+import { createTabMenu } from './features/tab-menu';
+import { decorateThemeModeIcons } from './features/theme-mode-icons';
 import {
   isThemePreference,
-  nextTheme,
-  resolveTheme,
   THEME_ATTRIBUTE,
   THEME_STORAGE_KEY,
   type ThemePreference,
@@ -165,6 +179,11 @@ import {
   type StudioTab,
 } from './features/background-removal/studio-view';
 import { classifyLogLine } from './features/background-removal/console-log';
+import {
+  createRuntimeLoadTracker,
+  sampleRuntimeLoad,
+  RUNTIME_LOAD_SAMPLE_MS,
+} from './features/background-removal/runtime-load';
 import { initAnalyticsUi, type AnalyticsUi } from './features/analytics/ui';
 import type { FailureReason } from './features/analytics/events';
 import type {
@@ -174,16 +193,45 @@ import type {
 } from './features/background-removal/types';
 import {
   createAutomationPanel,
-  type AutomationPreselectionBundle,
+  type AutomationBatchCharge,
+  type AutomationBatchQuote,
 } from './features/automation/automation-panel';
-import { AUTOMATION_QUEUE_LIMIT } from './features/automation/automation-queue';
-import { presetStore } from './features/automation/preset-store';
-import type { PhotoPresetSettings, Preset } from './features/automation/preset-types';
+import type { AutomationQueueItem } from './features/automation/automation-queue';
+import {
+  VIP_MODELS,
+  formatVipBytes,
+  vipModelById,
+  vipPlanSummary,
+  vipQualityLabel,
+  type VipModelPlan,
+} from './domain/models/vip-models';
+import {
+  AUTOMATION_BATCH_BASE_CENTS,
+  DEMO_CREDIT_EVENT,
+  automationQuoteCents,
+  automationRefundCents,
+  availableCreditCents,
+  chargeDemoCredit,
+  formatCreditCents,
+  loadDemoAccount,
+  refundDemoCredit,
+  setDemoLimit,
+  spentCents,
+  type DemoAccount,
+} from './features/account/demo-credits';
+import type {
+  AutomationEngineSettings,
+  PhotoPresetSettings,
+  ScenePresetSettings,
+} from './features/automation/preset-types';
 import { createScenePanel } from './features/scenes/scene-panel';
 import { createSocialPanel } from './features/social/social-panel';
 import { createFilenamePrompt } from './features/background-removal/filename-prompt';
 import { createImageEditorDialog } from './features/background-removal/image-editor-dialog';
 import {
+  cropCanvasToAlphaBBox,
+  computeAlphaBBox,
+  PRODUCT_BBOX_ALPHA_THRESHOLD,
   alphaBytesFromCanvas,
   canvasFromImageData,
   clampProductOffset,
@@ -201,35 +249,15 @@ import {
   saveWorkspaceItem,
   loadProjectArtifacts,
   listProjects,
+  deleteProject,
   updateProjectMaskSettings,
   type ProjectRecord,
   type ProjectArtifacts,
+  type ProjectEditState,
 } from './storage/workspace-db';
 
 // Replaced at build/serve time by the build-stamp plugin in vite.config.ts.
 declare const __BUILD_ID__: string;
-
-import {
-  InferenceProviderManager,
-  type RuntimeCapabilities,
-} from './adapters/inference';
-import {
-  InferenceStateMachine,
-  ExportStateMachine,
-} from './domain/jobs';
-import {
-  getEntitlement,
-  checkBatchSize,
-} from './domain/entitlements';
-import {
-  type ModelMetadata,
-  type InferenceResult as DomainInferenceResult,
-  type InferenceJob,
-  type ExportJob,
-  type Entitlement,
-} from './domain/models';
-import { type Model as SchemaModel } from './schemas';
-import { MemoryStorageAdapter } from './adapters/storage';
 
 const consoleOutputEl = document.getElementById('consoleOutput')!;
 const consoleScrollEl = document.querySelector<HTMLElement>('.consoleScroll')!;
@@ -257,12 +285,35 @@ const netWarnEl = document.getElementById('netWarn')!;
 const netWarnText = document.getElementById('netWarnText')!;
 const netWarnConfirm = document.getElementById('netWarnConfirm')! as HTMLButtonElement;
 const netWarnDismiss = document.getElementById('netWarnDismiss')! as HTMLButtonElement;
+const vipDownloadDialogEl = document.getElementById('vipDownloadDialog') as HTMLElement | null;
+const vipDownloadTitleEl = document.getElementById('vipDownloadTitle');
+const vipDownloadSummaryEl = document.getElementById('vipDownloadSummary');
+const vipDownloadSizeEl = document.getElementById('vipDownloadSize');
+const vipDownloadRamEl = document.getElementById('vipDownloadRam');
+const vipDownloadRateEl = document.getElementById('vipDownloadRate');
+const vipDownloadLicenseEl = document.getElementById('vipDownloadLicense');
+const vipDownloadConfirmBtn = document.getElementById('vipDownloadConfirm') as HTMLButtonElement | null;
+const vipDownloadCancelBtn = document.getElementById('vipDownloadCancel') as HTMLButtonElement | null;
+const studioUsageBalanceEl = document.getElementById('studioUsageBalance');
+const studioUsageLeftEl = document.getElementById('studioUsageLeft');
+const studioUsageBarEl = document.getElementById('studioUsageBar');
+const studioUsageTrackEl = document.getElementById('studioUsageTrack');
+const studioUsageAutomationEl = document.getElementById('studioUsageAutomation');
+const studioUsageModelsEl = document.getElementById('studioUsageModels');
+const studioUsageNoteEl = document.getElementById('studioUsageNote');
+const studioUsageLimitEl = document.getElementById('studioUsageLimit') as HTMLSelectElement | null;
+const studioUsageHistoryEl = document.getElementById('studioUsageHistory');
+const studioUsageActionEl = document.getElementById('studioUsageAction') as HTMLButtonElement | null;
 const toastHost = document.getElementById('toastHost')!;
 
 // ——— Studio layer, editor tabs, processing progress ———
 const studioEl = document.getElementById('studio')!;
 const studioLaunchBtn = document.getElementById('studioLaunch')! as HTMLButtonElement;
-const studioCloseBtn = document.getElementById('studioClose')! as HTMLButtonElement;
+const studioTopBarEl = document.querySelector<HTMLElement>('.studioTopBar');
+const studioMenuWrapEl = document.getElementById('studioMenuWrap')! as HTMLElement;
+const studioMenuBtn = document.getElementById('studioMenuBtn')! as HTMLButtonElement;
+const studioMenuEl = document.getElementById('studioMenu')! as HTMLElement;
+const studioExitBtn = document.getElementById('studioExit')! as HTMLButtonElement;
 const studioSplashEl = document.getElementById('studioSplash');
 const procPctEl = document.getElementById('procPct')!;
 const procStageLabelEl = document.getElementById('procStageLabel')!;
@@ -277,11 +328,10 @@ const tabPanels: Record<StudioTab, HTMLElement> = {
   automation: document.getElementById('panelAutomation')!,
 };
 
-// Session library controls (max 5 images; click edit icon to open in Photo).
+// Session library controls (click edit icon to open in Photo).
 const libraryFileInput = document.getElementById('libraryFileInput') as HTMLInputElement | null;
 const libraryAddImagesBtn = document.getElementById('libraryAddImages') as HTMLButtonElement | null;
 const libraryEmptyPickBtn = document.getElementById('libraryEmptyPick') as HTMLButtonElement | null;
-const libraryCountBadgeEl = document.getElementById('libraryCountBadge');
 const libraryGridEl = document.getElementById('libraryGrid');
 const libraryEmptyEl = document.getElementById('libraryEmpty');
 const libraryEmptyTextEl = document.getElementById('libraryEmptyText');
@@ -290,6 +340,26 @@ const libraryMenuWrapEl = document.getElementById('libraryMenuWrap');
 const libraryMenuBtn = document.getElementById('libraryMenuBtn') as HTMLButtonElement | null;
 const libraryMenuEl = document.getElementById('libraryMenu');
 const librarySaveToggleEl = document.getElementById('librarySaveToggle') as HTMLButtonElement | null;
+// Photo tab kebab: new image, editor mode (action tools + sidebar), rulers.
+const photoMenuWrapEl = document.getElementById('photoMenuWrap');
+const photoMenuBtn = document.getElementById('photoMenuBtn') as HTMLButtonElement | null;
+const photoMenuEl = document.getElementById('photoMenu');
+const photoMenuNewEl = document.getElementById('photoMenuNew') as HTMLButtonElement | null;
+const photoMenuDownloadEl = document.getElementById('photoMenuDownload') as HTMLButtonElement | null;
+const photoEditorModeToggleEl = document.getElementById('photoEditorModeToggle') as HTMLButtonElement | null;
+const photoEditorModeStateEl = document.getElementById('photoEditorModeState');
+const photoRulersToggleEl = document.getElementById('photoRulersToggle') as HTMLButtonElement | null;
+const photoRulersStateEl = document.getElementById('photoRulersState');
+const photoTabMenu = createTabMenu({
+  wrap: photoMenuWrapEl,
+  button: photoMenuBtn,
+  menu: photoMenuEl,
+});
+const libraryTabMenu = createTabMenu({
+  wrap: libraryMenuWrapEl,
+  button: libraryMenuBtn,
+  menu: libraryMenuEl,
+});
 const librarySaveStateEl = document.getElementById('librarySaveState');
 const libraryStatUsedEl = document.getElementById('libraryStatUsed');
 const libraryStatLeftEl = document.getElementById('libraryStatLeft');
@@ -303,6 +373,7 @@ const inputProcessBtn = document.getElementById('inputProcessBtn') as HTMLButton
 
 // Smart Scenes, Shadow & Photography Effects embedded in the unified Photo sidebar.
 const sceneStageEl = document.getElementById('sceneStage')! as HTMLElement;
+const sceneCanvasEl = document.getElementById('sceneCanvas') as HTMLCanvasElement | null;
 const sceneMenuEls = {
   adjust: document.getElementById('sceneMenuAdjust')! as HTMLElement,
   shadow: document.getElementById('sceneMenuShadow')! as HTMLElement,
@@ -313,6 +384,7 @@ const sceneMenuEls = {
 // ——— Core shared preferences & workspace state (declared before panel wiring) ———
 const CONSOLE_PROMPT = '❯';
 const LS_PROVIDER = 'remove-bg:provider';
+const LS_MODEL = 'remove-bg:model';
 const LS_MASK_ADJUST = 'remove-bg:mask-adjust';
 const LS_EXPORT_FORMAT = 'remove-bg:export-format';
 const LS_BACKGROUND = 'remove-bg:background';
@@ -362,6 +434,7 @@ let exportCache: { canvas: HTMLCanvasElement; revision: number; format: ExportFo
 
 let photoBgVisible = true;
 let photoProductVisible = true;
+let inlineProductHidden = false;
 let exportFormat: ExportFormat = initExportFormat();
 let background: BackgroundChoice = initBackground();
 
@@ -369,16 +442,21 @@ const scenePanel = createScenePanel({
   root: document.getElementById('sceneEditor')!,
   stage: sceneStageEl,
   menus: sceneMenuEls,
-  getProduct: () => lastResultCanvas,
+  getProduct: () => (textModeOpen && textBaseCanvas ? textBaseCanvas : lastResultCanvas),
   getPhotoBackground: () => ({
     background,
     bgVisible: photoBgVisible,
     productVisible: photoProductVisible,
+    hideProduct: inlineProductHidden,
   }),
   onStateChange: () => {
     syncUnifiedLayersUi();
     syncUnifiedStage();
     socialPanel.refreshSource();
+    scheduleEditStateSave();
+  },
+  onRender: () => {
+    if (resultCompareOn) renderResultPreview();
   },
   onExit: () => {
     syncUnifiedLayersUi();
@@ -409,10 +487,9 @@ const socialPanel = createSocialPanel({
 });
 
 // Automation workspace: live sample preview + Photo/Scene/Social preselections
-// sidebar + 50-image batch queue from Library and local disk/folders.
+// sidebar + batch queue from Library and local disk/folders.
 const automationPanel = createAutomationPanel({
   root: document.getElementById('automationPanel')!,
-  store: presetStore,
   getProduct: () => lastResultCanvas,
   getLibraryItems: () =>
     session.entries.map((entry) => ({
@@ -427,15 +504,23 @@ const automationPanel = createAutomationPanel({
   getPhotoSettings: () => getPhotoPresetSettings(),
   getSceneSettings: () => scenePanel.getPresetSettings(),
   getSocialSettings: () => socialPanel.getPresetSettings(),
-  onApplyPreselections: (bundle) => applyAutomationBundle(bundle),
-  onApplyPreset: (preset) => applyPresetFromAutomation(preset),
+  getStudioScene: () =>
+    scenePanel.isSceneEnabled()
+      ? { enabled: true, settings: scenePanel.getPresetSettings() }
+      : null,
+  cutoutForItem: (item, engine) => automationCutout(item, engine),
+  quoteBatch: (billableImages) => automationBatchQuote(billableImages),
+  chargeBatch: (billableImages) => chargeAutomationBatch(billableImages),
+  refundBatch: (unusedImages, charge) => refundAutomationBatch(unusedImages, charge),
+  onTopUp: () => openPlansPage(),
+  getPlan: () => 'free',
   log: (message) => log(message),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
 const stepProcessingEl = document.getElementById('stepProcessing')!;
 const stepResultEl = document.getElementById('stepResult')!;
-const newPhotoBtn = document.getElementById('newPhotoBtn') as HTMLButtonElement | null;
+const stepResultHeadEl = document.getElementById('stepResultHead')!;
 const inputPreviewEl = document.getElementById('inputPreview')!;
 const inputPreviewImg = document.getElementById('inputPreviewImg')! as HTMLImageElement;
 const bgColorButton = document.getElementById('bgColorButton')! as HTMLButtonElement;
@@ -458,35 +543,53 @@ const sidebarResizeEl = document.getElementById('sidebarResize');
 // Header chip: read-only status of the active execution runtime.
 const enginePillEl = document.getElementById('enginePill') as HTMLElement | null;
 const enginePillLabelEl = document.getElementById('enginePillLabel');
-const enginePopoverEl = document.getElementById('enginePopover') as HTMLElement | null;
-let enginePopoverOpen = false;
+// Rolling estimate of how much of the last few seconds the selected engine ran.
+const engineLoad = createRuntimeLoadTracker();
+let engineLoadPercent = 0;
 // Manual retouch layer (Result tab only): an overlay edit button on the image
 // and a floating, draggable brush toolbar over that image.
 const resultEditToggleBtn = document.getElementById('resultEditToggle') as HTMLButtonElement | null;
 const cropButton = document.getElementById('cropButton') as HTMLButtonElement | null;
 const resizeButton = document.getElementById('resizeButton') as HTMLButtonElement | null;
+const textButton = document.getElementById('textButton') as HTMLButtonElement | null;
+const photoUndoBtn = document.getElementById('photoUndoBtn') as HTMLButtonElement | null;
+const photoRedoBtn = document.getElementById('photoRedoBtn') as HTMLButtonElement | null;
 // Photo result workspace: the product stage plus the right-hand (bottom on
 // phones) tool sidebar. The sidebar holds the layer list and the crop/resize
 // fields; its visibility is independent of the engine sidebar on the left.
 const photoWorkspaceEl = document.getElementById('photoWorkspace') as HTMLElement | null;
 const photoSidebarEl = document.getElementById('photoSidebar') as HTMLElement | null;
+const photoSidebarResizeEl = document.getElementById('photoSidebarResize') as HTMLElement | null;
 const photoSidebarToggleBtn = document.getElementById('photoSidebarToggle') as HTMLButtonElement | null;
-const photoSidebarCollapseBtn = document.getElementById('photoSidebarCollapse') as HTMLButtonElement | null;
+const photoSidebarCloseBtn = document.getElementById('photoSidebarClose') as HTMLButtonElement | null;
+const photoSidebarReloadBtn = document.getElementById('photoSidebarReload') as HTMLButtonElement | null;
 const layerEffectsToggleBtn = document.getElementById('layerEffectsToggle') as HTMLButtonElement | null;
 const photoLayerProductToggleBtn = document.getElementById('photoLayerProductToggle') as HTMLButtonElement | null;
+const photoLayerTextToggleBtn = document.getElementById('photoLayerTextToggle') as HTMLButtonElement | null;
+const photoLayerTextEditBtn = document.getElementById('photoLayerTextEdit') as HTMLButtonElement | null;
 const layerShadowToggleBtn = document.getElementById('layerShadowToggle') as HTMLButtonElement | null;
 const layerSceneToggleBtn = document.getElementById('layerSceneToggle') as HTMLButtonElement | null;
+const photoLayerSceneEditBtn = document.getElementById('photoLayerSceneEdit') as HTMLButtonElement | null;
 const photoLayerBgToggleBtn = document.getElementById('photoLayerBgToggle') as HTMLButtonElement | null;
 const sidebarLayersStateEl = document.getElementById('sidebarLayersState');
 const sidebarSceneStateEl = document.getElementById('sidebarSceneState');
 const sidebarShadowStateEl = document.getElementById('sidebarShadowState');
 const sidebarEffectsStateEl = document.getElementById('sidebarEffectsState');
 const sidebarSceneAccEl = document.getElementById('sidebarSceneAcc') as HTMLDetailsElement | null;
-const sidebarExportAccEl = document.getElementById('sidebarExportAcc') as HTMLDetailsElement | null;
 const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImageElement | null;
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
+const photoStageShellEl = document.querySelector<HTMLElement>('.photoStageShell');
 const photoToolPanelEl = document.getElementById('photoToolPanel') as HTMLElement | null;
+const photoTextPanelEl = document.getElementById('photoTextPanel') as HTMLElement | null;
+const photoActionDockEl = document.getElementById('photoActionDock') as HTMLElement | null;
+const photoSidebarTitleEl = photoSidebarEl?.querySelector<HTMLElement>('.photoSidebarTitle') ?? null;
+const photoSidebarTitleText = photoSidebarTitleEl?.textContent?.trim() || 'Editor Tools';
+// The dock normally sits after the sidebar; keep its home so small-screen
+// tools can move into the sidebar container and return afterwards.
+const photoActionDockHome = photoActionDockEl?.parentElement ?? null;
+const photoActionDockNext = photoActionDockEl?.nextSibling ?? null;
+const photoPreviewColEl = document.querySelector<HTMLElement>('.photoPreviewCol');
 const retouchPanelEl = document.getElementById('retouchPanel') as HTMLElement | null;
 const retouchGripBtn = document.getElementById('retouchGrip') as HTMLButtonElement | null;
 const retouchToolbarEl = retouchPanelEl?.querySelector<HTMLElement>('.retouchToolbar') ?? null;
@@ -572,10 +675,54 @@ const RETOUCH_DEFAULT_FEATHER = 40; // percent
 // Read by updateRetouchUi() during the first render, so declared here too.
 let resultCompareFigure: HTMLElement | null = null;
 let resultCompareOn = false;
+let suppressCompareRefresh = false;
 // The button whose download menu is open (declared before the first render).
 let downloadMenuTrigger: HTMLButtonElement | null = null;
 
-// (Removed Bulk queue: Library holds up to 5 images without auto-inference)
+// Text overlay layer. `textBaseCanvas` holds the result before text, so the
+// tool can be re-opened and edited without compounding the pixels; the
+// flattened `lastResultCanvas` stays the source of truth for export, Scene,
+// Library and retouch.
+let textOverlays: TextOverlay[] = [];
+let textBaseCanvas: HTMLCanvasElement | null = null;
+let textBasePreview: HTMLCanvasElement | null = null;
+let textModeOpen = false;
+let textApplied = false;
+let photoTextVisible = true;
+let textVisibleSnapshot = true;
+let textSessionSnapshot: TextOverlay[] = [];
+let textTool: TextTool | null = null;
+
+// ——— Photo-tab history (undo / redo) ———
+// One stack covers every pixel-changing edit in the Photo tab (inference, crop,
+// resize, text, retouch, a flattened scene) and the layer settings that ride
+// with it. The finished pixels are kept as PNG data URLs so a long history does
+// not pin dozens of full-resolution RGBA canvases in memory; `imageData` and
+// `alpha` are shared references because every edit replaces (never mutates) them.
+interface PhotoHistorySnapshot {
+  label: string;
+  resultUrl: string;
+  preview: HTMLCanvasElement;
+  imageData: ImageData | null;
+  alpha: Uint8ClampedArray | null;
+  beforeUrl: string | null;
+  textOverlays: TextOverlay[];
+  textBaseUrl: string | null;
+  textVisible: boolean;
+  background: BackgroundChoice;
+  scene: ScenePresetSettings;
+  sceneEnabled: boolean;
+  sceneVisible: boolean;
+  shadowVisible: boolean;
+  effectsVisible: boolean;
+  bgVisible: boolean;
+  productVisible: boolean;
+  productOffset: { x: number; y: number };
+}
+const PHOTO_HISTORY_LIMIT = 10;
+let photoHistory: PhotoHistorySnapshot[] = [];
+let photoHistoryIndex = -1;
+let historyApplying = false;
 
 // ——— Session library ———
 // The images processed during this browser session. Pure state lives in
@@ -604,8 +751,16 @@ let libraryRunToken = 0;
 // The preference is kept so a user who turned saving off is not re-enrolled by a
 // reload (the library itself is still session-only and cleared on reload).
 const LS_LIBRARY_SAVE = 'remove-bg:library-save';
+const LS_PHOTO_EDITOR_MODE = 'remove-bg:photo-editor-mode';
+const LS_PHOTO_RULERS = 'remove-bg:photo-rulers';
 let librarySavingEnabled =
   loadPref<boolean>(LS_LIBRARY_SAVE, (v): v is boolean => typeof v === 'boolean') ?? true;
+// Photo workspace display toggles: editor mode shows the action strip and the
+// tool sidebar together; rulers show the pixel rulers around the product.
+let photoEditorMode =
+  loadPref<boolean>(LS_PHOTO_EDITOR_MODE, (v): v is boolean => typeof v === 'boolean') ?? true;
+let photoRulersVisible =
+  loadPref<boolean>(LS_PHOTO_RULERS, (v): v is boolean => typeof v === 'boolean') ?? true;
 // Library view state: the name filter and the entries ticked for export.
 let libraryFilterQuery = '';
 const libraryChecked = new Set<number>();
@@ -624,10 +779,17 @@ let selectedProvider: 'webgpu' | 'wasm' = 'wasm';
 // can read it at first paint.
 let modelLoadInFlight = false;
 
+// Whether the selected model's bytes are already on this device. A cached model
+// still needs a worker session built, but that is a prepare step, not a download:
+// the read is set wherever the cache is checked (and by the worker's own
+// cache-hit/downloaded stages) so the run never opens on a fake "Download 0%".
+let modelCachedOnDevice = false;
+
 // Disclose the real limits in the UI (MVP §6) rather than hardcoding them in the
 // markup, so a changed limit never leaves stale copy on the page.
-limitBytesEl.textContent = `${Math.round(DEFAULT_UPLOAD_LIMITS.maxBytes / 1048576)} MB`;
-limitSideEl.textContent = String(DEFAULT_UPLOAD_LIMITS.maxLongestSide);
+const initialUploadLimits = uploadLimitsForThisDevice();
+limitBytesEl.textContent = `${Math.round(initialUploadLimits.maxBytes / 1048576)} MB`;
+limitSideEl.textContent = String(initialUploadLimits.maxLongestSide);
 
 // ——— Studio layer + editor tabs ———
 // The studio opens as a full-page layer (its own top bar + workspace) launched
@@ -637,37 +799,27 @@ function isRmBgProcessing(): boolean {
 }
 
 function updateLibraryAddControls(): void {
-  const rmBusy = isRmBgProcessing();
-  const full = session.entries.length >= SESSION_LIMIT;
-  const label = rmBusy
-    ? 'Background removal in progress — wait before adding images'
-    : full
-      ? `Library limit reached (max ${SESSION_LIMIT} images)`
-      : `Add images (max ${SESSION_LIMIT})`;
-  if (libraryAddImagesBtn) {
-    libraryAddImagesBtn.disabled = rmBusy || full;
-    libraryAddImagesBtn.setAttribute('aria-label', label);
-    libraryAddImagesBtn.title = label;
-  }
-  if (libraryEmptyPickBtn) {
-    libraryEmptyPickBtn.disabled = rmBusy || full;
-    libraryEmptyPickBtn.setAttribute('aria-label', label);
-    libraryEmptyPickBtn.title = label;
-  }
-  if (libraryCountBadgeEl) {
-    libraryCountBadgeEl.textContent = `${session.entries.length} / ${SESSION_LIMIT}`;
+  // Adding images only appends to the Library, so it stays available while a
+  // background-removal run is in progress.
+  for (const btn of [libraryAddImagesBtn, libraryEmptyPickBtn]) {
+    if (!btn) continue;
+    btn.disabled = false;
+    btn.setAttribute('aria-label', 'Add images');
+    btn.title = 'Add images';
   }
 }
 
 function syncUnifiedStage(): void {
-  const inlineToolOpen = photoToolPanelEl ? !photoToolPanelEl.hidden : false;
-  const showComposite =
+  // Crop/resize paint their own product preview over the scene. The text tool
+  // relies on the scene's product base, so keep that layer visible behind the
+  // DOM glyphs (and feed it the pre-text canvas through `getProduct`).
+  inlineProductHidden = photoToolPanelEl ? !photoToolPanelEl.hidden : false;
+  const sceneActive =
     studioView.tab === 'step' &&
     studioView.hasResult &&
     scenePanel.isCompositeActive() &&
-    !retouchModeOpen &&
-    !resultCompareOn &&
-    !inlineToolOpen;
+    !retouchModeOpen;
+  const showComposite = sceneActive && !resultCompareOn;
   outputBox.dataset.bgVisible = String(photoBgVisible);
   outputBox.dataset.composite = String(showComposite);
   if (showComposite) {
@@ -676,10 +828,34 @@ function syncUnifiedStage(): void {
     else scenePanel.refreshProduct();
     if (resultCompareFigure) resultCompareFigure.hidden = true;
   } else {
-    if (scenePanel.isOpen()) scenePanel.close();
+    if (sceneActive && resultCompareOn) {
+      // Keep the hidden scene renderer alive so the compare slider can show the
+      // current composite instead of the bare cut-out.
+      if (!scenePanel.isOpen()) scenePanel.open();
+      else scenePanel.refreshProduct();
+    } else if (scenePanel.isOpen()) {
+      scenePanel.close();
+    }
     sceneStageEl.hidden = true;
     if (resultCompareFigure) resultCompareFigure.hidden = false;
   }
+}
+
+function sceneProductDisplayRect(): { left: number; top: number; width: number; height: number } | null {
+  if (!scenePanel.isCompositeActive() || sceneStageEl.hidden || !sceneCanvasEl) return null;
+  const rect = scenePanel.getProductRect();
+  if (!rect) return null;
+  const stage = sceneStageEl.getBoundingClientRect();
+  const canvas = sceneCanvasEl.getBoundingClientRect();
+  if (canvas.width <= 0 || canvas.height <= 0) return null;
+  const sx = canvas.width / Math.max(1, sceneCanvasEl.width);
+  const sy = canvas.height / Math.max(1, sceneCanvasEl.height);
+  return {
+    left: canvas.left - stage.left + rect.x * sx,
+    top: canvas.top - stage.top + rect.y * sy,
+    width: rect.width * sx,
+    height: rect.height * sy,
+  };
 }
 
 function renderStudioView(): void {
@@ -698,23 +874,25 @@ function renderStudioView(): void {
   const rmBusy = isRmBgProcessing();
   // Keep every Studio tab interactive while background removal runs, and
   // disable only add-image controls until the current rm-bg run finishes.
-  if (newPhotoBtn) newPhotoBtn.disabled = rmBusy;
+  if (photoMenuNewEl) photoMenuNewEl.disabled = rmBusy;
   dropZone.setAttribute('aria-disabled', String(rmBusy));
   dropZone.dataset.disabled = String(rmBusy);
   inputPreviewEl.setAttribute('aria-disabled', String(rmBusy));
   inputPreviewEl.dataset.disabled = String(rmBusy);
   updateLibraryAddControls();
 
-  // Library saving and storage details live in the Library tab's kebab menu,
-  // which shares the tab row and only shows while that tab is open.
-  if (libraryMenuWrapEl) {
-    libraryMenuWrapEl.hidden = studioView.tab !== 'library';
-  }
-  if (studioView.tab !== 'library') closeLibraryMenu();
-  tabButtons.step.textContent = stepTitle(studioView);
+  // Tab action menus live in one reusable frame: each keeps its DOM node and
+  // only visibility/ARIA state changes when the active tab changes.
+  photoTabMenu.setActive(studioView.tab === 'step');
+  libraryTabMenu.setActive(studioView.tab === 'library');
+  automationPanel.setMenuActive(studioView.tab === 'automation');
+  const stepLabel = tabButtons.step.querySelector<HTMLElement>('.editorTabLabel');
+  if (stepLabel) stepLabel.textContent = stepTitle(studioView);
+  else tabButtons.step.textContent = stepTitle(studioView);
   stepInputEl.hidden = phase !== 'input';
   stepProcessingEl.hidden = phase !== 'processing';
   stepResultEl.hidden = phase !== 'result';
+  stepResultHeadEl.hidden = phase !== 'result' || studioView.tab !== 'step' || !photoEditorMode;
   if (inputProcessBtn) {
     inputProcessBtn.hidden = !(phase === 'input' && studioView.hasInput);
     inputProcessBtn.disabled = rmBusy;
@@ -764,13 +942,19 @@ function applyStudioView(): void {
   updateReprocessButton();
 }
 
+// While an Automation batch drives the studio, the run must not yank the user
+// out of the Automation tab: the panel owns the progress line for the batch.
+let automationBatchActive = false;
+
 function studioSelectImage(): void {
   studioView = reduceStudio(studioView, { type: 'select-image' });
+  if (automationBatchActive) studioView = { ...studioView, tab: 'automation' };
   applyStudioView();
 }
 
 function studioRunStart(): void {
   studioView = reduceStudio(studioView, { type: 'run-start' });
+  if (automationBatchActive) studioView = { ...studioView, tab: 'automation' };
   applyStudioView();
 }
 
@@ -846,6 +1030,12 @@ function hideStudioSplash(): void {
 
 function openStudio(): void {
   closeMenu();
+  setStudioMenuOpen(false);
+  // A saved edit is shown even if the manifest/model is still unavailable.
+  void ensureWorkspaceRestored();
+  // The engine (worker, ORT and the model) starts here, not at boot, so a
+  // visitor who only reads the landing page never pays its download or memory.
+  void ensureEngineStarted();
   studioEl.classList.add('is-open');
   studioEl.setAttribute('aria-hidden', 'false');
   document.body.classList.add('studio-open');
@@ -859,10 +1049,12 @@ function openStudio(): void {
   // A terminal opens on its newest line.
   scrollConsoleToBottom();
   (document.activeElement as HTMLElement | null)?.blur();
-  studioCloseBtn.focus();
+  studioMenuBtn.focus();
 }
 
 function closeStudio(): void {
+  setStudioMenuOpen(false);
+  if (document.fullscreenElement === studioEl) void document.exitFullscreen().catch(() => {});
   studioEl.classList.remove('is-open');
   studioEl.setAttribute('aria-hidden', 'true');
   document.body.classList.remove('studio-open');
@@ -872,8 +1064,187 @@ function closeStudio(): void {
   studioLaunchBtn.focus();
 }
 
+function renderUsageHistory(account: DemoAccount): void {
+  if (!studioUsageHistoryEl) return;
+  studioUsageHistoryEl.replaceChildren();
+  const entries = account.history.slice(-3).reverse();
+  studioUsageHistoryEl.hidden = entries.length === 0;
+  for (const entry of entries) {
+    const row = document.createElement('li');
+    if (entry.kind === 'refund') row.className = 'is-refund';
+    const label = document.createElement('span');
+    label.textContent = entry.label;
+    label.title = new Date(entry.at).toLocaleString();
+    const amount = document.createElement('b');
+    amount.textContent = `${entry.kind === 'refund' ? '+' : '−'}${formatCreditCents(entry.cents)}`;
+    row.append(label, amount);
+    studioUsageHistoryEl.append(row);
+  }
+}
+
+function renderDemoUsage(account: DemoAccount = loadDemoAccount()): void {
+  const granted = Math.max(1, account.initialCents);
+  const percent = Math.min(100, Math.max(0, (spentCents(account) / granted) * 100));
+  const available = availableCreditCents(account);
+  if (studioUsageBalanceEl) studioUsageBalanceEl.textContent = formatCreditCents(account.balanceCents);
+  if (studioUsageLeftEl) {
+    studioUsageLeftEl.textContent =
+      available > 0
+        ? `${formatCreditCents(available)} available`
+        : account.balanceCents > 0
+          ? 'Manual limit reached'
+          : 'Demo credit used';
+  }
+  if (studioUsageBarEl) studioUsageBarEl.style.width = `${percent.toFixed(1)}%`;
+  if (studioUsageTrackEl) {
+    studioUsageTrackEl.setAttribute('aria-valuenow', String(Math.round(percent)));
+    studioUsageTrackEl.setAttribute(
+      'aria-valuetext',
+      `${formatCreditCents(spentCents(account))} of ${formatCreditCents(account.initialCents)} used`,
+    );
+  }
+  if (studioUsageAutomationEl) studioUsageAutomationEl.textContent = formatCreditCents(account.automationCents);
+  if (studioUsageModelsEl) studioUsageModelsEl.textContent = formatCreditCents(account.modelCents);
+  if (studioUsageLimitEl) {
+    const value = String(account.limitCents);
+    if (![...studioUsageLimitEl.options].some((option) => option.value === value)) {
+      studioUsageLimitEl.add(new Option(formatCreditCents(account.limitCents), value));
+    }
+    studioUsageLimitEl.value = value;
+  }
+  renderUsageHistory(account);
+  if (studioUsageNoteEl) {
+    studioUsageNoteEl.textContent =
+      account.balanceCents <= 0
+        ? 'Demo credit used. Editing and free-model removal stay free.'
+        : available <= 0
+          ? 'Manual limit reached. Raise it or use the free model.'
+          : 'Only batches and successful premium runs charge. Editing and free-model removal stay free.';
+  }
+  if (studioUsageActionEl) {
+    studioUsageActionEl.hidden = available > 0;
+    studioUsageActionEl.textContent =
+      account.balanceCents > 0 ? 'Raise limit or go VIP' : 'Top up or go VIP';
+  }
+}
+
+/** Opens the landing plans in a new tab so the studio queue is not lost. */
+function openPlansPage(): void {
+  const link = document.createElement('a');
+  link.href = `${window.location.pathname}#plans`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+studioUsageLimitEl?.addEventListener('change', () => {
+  setDemoLimit(Number(studioUsageLimitEl.value));
+  automationPanel.refreshQuote();
+});
+
+studioUsageActionEl?.addEventListener('click', () => {
+  setStudioMenuOpen(false);
+  openPlansPage();
+});
+
+window.addEventListener(DEMO_CREDIT_EVENT, () => {
+  renderDemoUsage();
+  automationPanel.refreshQuote();
+});
+renderDemoUsage();
+
+function setStudioMenuOpen(open: boolean): void {
+  studioMenuEl.hidden = !open;
+  studioMenuBtn.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  renderDemoUsage();
+  const selected = studioMenuEl.querySelector<HTMLButtonElement>(
+    '[data-theme-mode][aria-pressed="true"]',
+  );
+  (selected ?? studioExitBtn).focus();
+}
+
 studioLaunchBtn.addEventListener('click', openStudio);
-studioCloseBtn.addEventListener('click', closeStudio);
+studioMenuBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  setStudioMenuOpen(studioMenuEl.hidden);
+});
+studioExitBtn.addEventListener('click', () => {
+  setStudioMenuOpen(false);
+  closeStudio();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (studioMenuEl.hidden) return;
+  if (!studioMenuWrapEl.contains(event.target as Node)) setStudioMenuOpen(false);
+});
+
+// ——— Studio full screen: swipe the top bar up to enter, down to leave ———
+// The studio already fills the viewport; this additionally enters the browser's
+// full-screen mode so mobile browser chrome gets out of the way. The grip in the
+// top bar marks the gesture.
+const STUDIO_FULLSCREEN_SWIPE_PX = 44;
+let studioSwipeStartY: number | null = null;
+let studioSwipePointerId: number | null = null;
+
+function syncStudioFullscreen(): void {
+  studioEl.dataset.fullscreen = String(document.fullscreenElement === studioEl);
+}
+
+async function enterStudioFullscreen(): Promise<void> {
+  if (document.fullscreenElement === studioEl) return;
+  try {
+    await studioEl.requestFullscreen({ navigationUI: 'hide' });
+  } catch {
+    // The browser can refuse full screen (permissions, iframe, iOS); the swipe
+    // then leaves the studio as it was.
+  }
+  syncStudioFullscreen();
+}
+
+async function exitStudioFullscreen(): Promise<void> {
+  if (document.fullscreenElement !== studioEl) return;
+  try {
+    await document.exitFullscreen();
+  } catch {
+    // Ignore: fullscreenchange keeps the attribute in step if it does leave.
+  }
+  syncStudioFullscreen();
+}
+
+if (studioTopBarEl) {
+  studioTopBarEl.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if ((event.target as Element | null)?.closest('button, a, input, select, textarea, [role="menu"]')) {
+      return;
+    }
+    if (!studioMenuEl.hidden) return;
+    studioSwipeStartY = event.clientY;
+    studioSwipePointerId = event.pointerId;
+    try {
+      studioTopBarEl.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointers in tests have no active capture target.
+    }
+  });
+  const finishSwipe = (event: PointerEvent): void => {
+    if (studioSwipeStartY == null || event.pointerId !== studioSwipePointerId) return;
+    const deltaY = event.clientY - studioSwipeStartY;
+    studioSwipeStartY = null;
+    studioSwipePointerId = null;
+    if (deltaY <= -STUDIO_FULLSCREEN_SWIPE_PX) void enterStudioFullscreen();
+    else if (deltaY >= STUDIO_FULLSCREEN_SWIPE_PX) void exitStudioFullscreen();
+  };
+  studioTopBarEl.addEventListener('pointerup', finishSwipe);
+  studioTopBarEl.addEventListener('pointercancel', () => {
+    studioSwipeStartY = null;
+    studioSwipePointerId = null;
+  });
+}
+document.addEventListener('fullscreenchange', syncStudioFullscreen);
+syncStudioFullscreen();
+
 document.querySelectorAll<HTMLElement>('[data-studio-launch]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tab = btn.dataset.studioTab as StudioTab | undefined;
@@ -904,6 +1275,7 @@ function setConsoleVisible(visible: boolean): void {
     // Lines printed while the console was hidden left it at the top; a terminal
     // opens on its newest line.
     scrollConsoleToBottom();
+    clearConsoleAlert();
   }
 }
 
@@ -1030,44 +1402,40 @@ document.addEventListener('keydown', (e) => {
     setBrushPopoverOpen(false);
     return;
   }
+  if (vipDownloadDialogEl && !vipDownloadDialogEl.hidden) {
+    hideVipDownloadDialog();
+    return;
+  }
+  if (!studioMenuEl.hidden) {
+    setStudioMenuOpen(false);
+    studioMenuBtn.focus();
+    return;
+  }
   if (menuPanelEl.classList.contains('is-open')) closeMenu();
   else if (studioEl.classList.contains('is-open')) closeStudio();
 });
 // Initial Studio render is invoked once all module-level UI state is declared (before boot()).
 
 // ——— Theme (light/dark) ———
-// The page follows the operating system by default; the toggle stores an
+// The page follows the operating system by default; the menu stores an
 // explicit override. The resolved mode is applied as `data-theme` on <html>,
 // which every colour token reads (src/style.css). The same choice is mirrored on
-// the theme controls (header + studio), so both stay in sync.
-const themeToggles = [
-  document.getElementById('themeToggle'),
-  document.getElementById('studioThemeToggle'),
-].filter((el): el is HTMLButtonElement => el instanceof HTMLButtonElement);
+// the landing menu and the studio menu, so both stay in sync.
+decorateThemeModeIcons();
 const menuThemeModes = Array.from(
   document.querySelectorAll<HTMLButtonElement>('[data-theme-mode]'),
 );
 
-function systemPrefersDark(): boolean {
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-}
-
 function applyTheme(preference: ThemePreference): void {
-  const resolved = resolveTheme(preference, systemPrefersDark());
   // With no override, removing the attribute lets `color-scheme: light dark`
   // follow the OS; an explicit choice pins it.
   if (preference === 'system') document.documentElement.removeAttribute(THEME_ATTRIBUTE);
   else document.documentElement.setAttribute(THEME_ATTRIBUTE, preference);
-  for (const btn of themeToggles) {
-    btn.setAttribute('aria-pressed', String(preference !== 'system'));
-    btn.title =
-      preference === 'system'
-        ? `Theme: follow system (${resolved})`
-        : `Theme: ${resolved}`;
-  }
-  // Keep the menu's Light/Dark/System control in step with the header toggle.
+  // Keep the landing menu and studio menu Light/Dark/System controls in step.
   for (const btn of menuThemeModes) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.themeMode === preference));
+    const active = btn.dataset.themeMode === preference;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.setAttribute('aria-checked', String(active));
   }
 }
 
@@ -1084,18 +1452,6 @@ function currentPreference(): ThemePreference {
   return stored ?? 'system';
 }
 
-function toggleTheme(): void {
-  const resolved = resolveTheme(currentPreference(), systemPrefersDark());
-  const preference = nextTheme(resolved);
-  savePref(THEME_STORAGE_KEY, preference);
-  // Animate the swap, then drop the transition class so later changes (and
-  // initial paint) are instant.
-  document.documentElement.classList.add('theme-transition');
-  applyTheme(preference);
-  window.setTimeout(() => document.documentElement.classList.remove('theme-transition'), 300);
-}
-
-for (const btn of themeToggles) btn.addEventListener('click', toggleTheme);
 for (const btn of menuThemeModes) {
   btn.addEventListener('click', () => {
     const mode = btn.dataset.themeMode;
@@ -1176,6 +1532,9 @@ let activeProjectId: string | null = null;
 let projectCreatedAt = 0;
 /** Session-library entry -> persisted project id (versions share the source). */
 const libraryProjectIds = new Map<number, string>();
+/** Library cards can be opened before their first IndexedDB write finishes;
+ *  the open path waits on this so the card never loses its project id. */
+const libraryPersistPromises = new Map<number, Promise<void>>();
 /** The model-input mask of the current run, quantized to 512 × 512 bytes. */
 let lastRawMask: { bytes: Uint8Array; width: number; height: number; inputSize: number } | null =
   null;
@@ -1184,8 +1543,6 @@ let projectWriteQueue: Promise<void> = Promise.resolve();
 /** Restoring re-runs the result path; it must not overwrite the stored record. */
 let restoringWorkspace = false;
 
-// New architecture: InferenceProviderManager replaces the worker
-let inferenceManager: InferenceProviderManager | null = null;
 let modelReady = false;
 let modelError: string | null = null;
 
@@ -1244,12 +1601,43 @@ function readDeviceMemoryGb(): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function currentDeviceClass(): 'mobile' | 'desktop' {
+  return readDeviceMobile() ? 'mobile' : 'desktop';
+}
+
+/** The file-size cap for this device: 20 MB on phones, 50 MB on desktops. */
+function uploadLimitsForThisDevice(): UploadLimits {
+  return uploadLimitsForDevice(currentDeviceClass());
+}
+
+const DECODE_HEADER_BYTES = 256 * 1024;
+
+/**
+ * Reads the image header before decoding. A file that declares enormous
+ * dimensions is rejected here, before the browser allocates the full bitmap,
+ * so the byte cap cannot be bypassed by a small decompression bomb.
+ */
+async function preDecodeDimensionCheck(file: File): Promise<ValidationResult> {
+  try {
+    const head = new Uint8Array(await file.slice(0, DECODE_HEADER_BYTES).arrayBuffer());
+    const dims = sniffImageDimensions(head);
+    if (!dims) return { ok: true };
+    return validateDecodableDimensions(
+      dims.width,
+      dims.height,
+      decodeLimitsForDevice(currentDeviceClass()),
+    );
+  } catch {
+    return { ok: true };
+  }
+}
+
 /** The one place the page decides how large a decoded source may be. */
 function sourceScaleDecision(width: number, height: number): SourceScaleDecision {
   return recommendSourceScale({
     width,
     height,
-    deviceClass: readDeviceMobile() ? 'mobile' : 'desktop',
+    deviceClass: currentDeviceClass(),
     deviceMemoryGb: readDeviceMemoryGb(),
     hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? null : null,
     maxSourceSide: forcedMaxSourceSide,
@@ -1290,6 +1678,7 @@ function clearOutput(): void {
   // A new photo or a re-process discards any in-progress retouch session. The
   // edit was never committed, so dropping it is exactly a Cancel.
   if (retouchSession || retouchModeOpen) discardRetouchSession();
+  clearTextSession();
   lastRawMask = null;
   resultCompareFigure?.remove();
   outputBox.classList.remove('hasResultCompare');
@@ -1304,6 +1693,7 @@ function clearOutput(): void {
   lastResultAlpha = null;
   scenePanel.refreshProduct(true);
   setResultCompare(false);
+  clearPhotoHistory();
   if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = true;
   outputSection.hidden = true;
   updateDownloadUi();
@@ -1395,9 +1785,22 @@ function setResultCompare(on: boolean): void {
     resultCompareToggleBtn.setAttribute('title', label);
   }
   syncUnifiedStage();
+  if (!on && !suppressCompareRefresh && resultCompareFigure) renderResultPreview();
 }
 
-resultCompareToggleBtn?.addEventListener('click', () => setResultCompare(!resultCompareOn));
+function toggleResultCompare(): void {
+  const next = !resultCompareOn;
+  if (!next) {
+    setResultCompare(false);
+    return;
+  }
+  closeOtherActionTools('compare');
+  setResultCompare(true);
+}
+
+resultCompareToggleBtn?.addEventListener('click', () => {
+  toggleResultCompare();
+});
 
 function initExportFormat(): ExportFormat {
   const fromUrl = urlParams.get('format');
@@ -1504,20 +1907,52 @@ function refreshExportActions(): void {
 }
 
 function updateDownloadUi(): void {
-  const hasPhoto = studioView.tab === 'step' && studioView.hasResult && !retouchModeOpen;
+  // The action toolbar never disappears while a tool is open: the active tool
+  // is toggled from the same row, so its siblings must stay reachable.
+  const hasPhoto = studioView.tab === 'step' && studioView.hasResult;
   if (downloadMenuBtn) downloadMenuBtn.hidden = !hasPhoto;
   if (bgColorButton) bgColorButton.hidden = !hasPhoto;
-  const canEditPhoto = hasPhoto && !studioView.refining;
   if (cropButton) {
-    cropButton.hidden = !canEditPhoto;
-    cropButton.disabled = !studioView.hasResult;
+    cropButton.hidden = !hasPhoto;
+    cropButton.disabled = !studioView.hasResult || studioView.refining;
   }
   if (resizeButton) {
-    resizeButton.hidden = !canEditPhoto;
-    resizeButton.disabled = !studioView.hasResult;
+    resizeButton.hidden = !hasPhoto;
+    resizeButton.disabled = !studioView.hasResult || studioView.refining;
+  }
+  if (textButton) {
+    textButton.hidden = !hasPhoto;
+    textButton.disabled = !studioView.hasResult || studioView.refining;
   }
   if (!hasPhoto) closeDownloadMenu();
   if (hasPhoto) refreshExportActions();
+}
+
+// Only the brush → compare box scrolls; its inset shadow appears on a side
+// that still hides a tool, so the affordance never lies.
+const resultActionsEl = document.querySelector<HTMLElement>('.resultActionsScroll');
+
+function updateResultActionsOverflow(): void {
+  if (!resultActionsEl) return;
+  const maxScroll = resultActionsEl.scrollWidth - resultActionsEl.clientWidth;
+  const hasLeft = resultActionsEl.scrollLeft > 1;
+  const hasRight = maxScroll > 1 && resultActionsEl.scrollLeft < maxScroll - 1;
+  resultActionsEl.dataset.overflowLeft = String(hasLeft);
+  resultActionsEl.dataset.overflowRight = String(hasRight);
+}
+
+if (resultActionsEl) {
+  resultActionsEl.addEventListener('scroll', updateResultActionsOverflow, { passive: true });
+  const refreshToolbarOverflow = () => requestAnimationFrame(updateResultActionsOverflow);
+  new ResizeObserver(refreshToolbarOverflow).observe(resultActionsEl);
+  new MutationObserver(refreshToolbarOverflow).observe(resultActionsEl, {
+    attributes: true,
+    attributeFilter: ['hidden', 'class', 'style'],
+    subtree: true,
+    childList: true,
+  });
+  window.addEventListener('resize', refreshToolbarOverflow);
+  refreshToolbarOverflow();
 }
 
 function positionDownloadMenu(trigger: HTMLButtonElement): void {
@@ -1605,7 +2040,19 @@ function renderResultPreview(): void {
   const display = lastPreviewCanvas ?? lastResultCanvas;
   if (!display) return;
 
-  const afterSrc = canvasToDataUrl(display, 'png', background);
+  // In compare mode the "after" side is the current composite, so a Scene
+  // backdrop survives the before/after slider instead of falling back to the
+  // bare cut-out's dimensions.
+  const sceneSnapshot =
+    resultCompareOn && scenePanel.isCompositeActive() ? scenePanel.getSnapshot() : null;
+  const stageWidth = sceneSnapshot?.width ?? display.width;
+  const stageHeight = sceneSnapshot?.height ?? display.height;
+
+  // The product layer stays transparent; the chosen background is painted on
+  // the stage behind it, so dragging the product never drags a background.
+  const afterSrc = sceneSnapshot
+    ? sceneSnapshot.toDataURL('image/png')
+    : canvasToDataUrl(display, 'png', DEFAULT_BACKGROUND);
   // Build the slider once per result. Rebuilding it on every background change
   // would re-register its window listeners on each alpha-slider tick.
   let figure = resultCompareFigure;
@@ -1632,12 +2079,17 @@ function renderResultPreview(): void {
     initCompareSliders(outputBox);
     initProductDrag(figure);
     resultCompareFigure = figure;
+    suppressCompareRefresh = true;
     setResultCompare(resultCompareOn);
+    suppressCompareRefresh = false;
     if (resultCompareToggleBtn) resultCompareToggleBtn.hidden = false;
   }
   // Size the stage to the photo instead of the full panel, so the checkerboard
   // is only behind the image and the cut-out uses the available height.
-  figure.style.aspectRatio = `${display.width} / ${display.height}`;
+  figure.style.aspectRatio = `${stageWidth} / ${stageHeight}`;
+  const colored = background.kind === 'color' && !isTransparent(background);
+  figure.dataset.bgKind = colored ? 'color' : 'transparent';
+  figure.style.setProperty('--result-bg', colored ? toRgba(background) : 'transparent');
   const after = figure.querySelector<HTMLImageElement>('.compareAfter');
   const before = figure.querySelector<HTMLImageElement>('.compareBefore');
   if (after) after.src = afterSrc;
@@ -1645,7 +2097,8 @@ function renderResultPreview(): void {
   applyProductOffset(figure);
   applyPhotoLayers();
   if (photoLayerThumbEl) photoLayerThumbEl.src = display.toDataURL('image/png');
-  renderPhotoRulers();
+  if (sceneSnapshot) renderPhotoRulers(stageWidth, stageHeight);
+  else renderPhotoRulers();
 }
 
 function applyProductOffset(figure: HTMLElement | null = resultCompareFigure): void {
@@ -1715,17 +2168,58 @@ function initProductDrag(figure: HTMLElement): void {
   });
 }
 
-// ——— Crop / resize the cut-out ———
-// Both edits replace the full-resolution result and rebuild the preview, the
-// learned alpha and the compare "before" from the same rectangle, so retouch,
-// export and the slider all stay aligned. The original source (`currentImageData`)
-// is never touched, which keeps re-processing non-destructive.
+// ——— Crop / resize the product layer ———
+// Both edits act on the cut-out only. The Scene composite and the editable text
+// layer stay separate: the product geometry changes underneath them and they
+// re-render, so neither is baked into the result.
+interface ProductBase {
+  canvas: HTMLCanvasElement;
+  preview: HTMLCanvasElement;
+  /** Rect trimmed from the product before this base, when resize trims margins. */
+  sourceRect?: CropRect;
+  /** Maps text overlays from the pre-edit product frame into this base. */
+  rebaseText?: (overlay: TextOverlay) => TextOverlay;
+}
+
+/** The cut-out without the editable text layer, if one exists. */
+function productBase(): ProductBase | null {
+  if (textBaseCanvas && textBasePreview && textOverlays.length > 0) {
+    return { canvas: textBaseCanvas, preview: textBasePreview };
+  }
+  if (lastResultCanvas && lastPreviewCanvas) {
+    return { canvas: lastResultCanvas, preview: lastPreviewCanvas };
+  }
+  return null;
+}
+
+/** Maps a text overlay from the old product frame into a cropped frame. */
+function rebaseTextOverlayForCrop(
+  overlay: TextOverlay,
+  rect: CropRect,
+  fromWidth: number,
+  fromHeight: number,
+): TextOverlay {
+  return {
+    ...overlay,
+    x: (overlay.x * fromWidth - rect.x) / rect.width,
+    y: (overlay.y * fromHeight - rect.y) / rect.height,
+    size: (overlay.size * fromHeight) / rect.height,
+  };
+}
+
 function commitEditedResult(
   canvas: HTMLCanvasElement,
   preview: HTMLCanvasElement,
   imageData: ImageData | null,
   message: string,
+  rebaseText?: (overlay: TextOverlay) => TextOverlay,
 ): void {
+  // An explicit crop/resize is the user's chosen frame: keep its exact size
+  // instead of trimming to the alpha bbox (which made a 240×180 crop 239×180
+  // and misaligned the compare "before" image data).
+  const hadText = Boolean(textBaseCanvas && textBasePreview && textOverlays.length > 0);
+  const previousOverlays = hadText ? cloneTextOverlays(textOverlays) : [];
+
   lastResultCanvas = canvas;
   productOffset = { x: 0, y: 0 };
   lastPreviewCanvas = preview;
@@ -1735,12 +2229,28 @@ function commitEditedResult(
     ? canvasFromImageData(imageData).toDataURL('image/jpeg', 0.9)
     : null;
   resultRevision += 1;
+
+  if (hadText) {
+    // The product frame moved under the text layer: rebase the vector text on
+    // the new cut-out and recompose it, instead of baking it into the crop.
+    textBaseCanvas = cloneCanvas(canvas);
+    textBasePreview = cloneCanvas(preview);
+    textOverlays = previousOverlays.map((overlay) =>
+      clampTextOverlay(rebaseText ? rebaseText(overlay) : overlay),
+    );
+    const active = photoTextVisible ? textOverlays : [];
+    lastResultCanvas = composeTextOnto(textBaseCanvas, active);
+    lastPreviewCanvas = composeTextOnto(textBasePreview, active);
+  } else {
+    clearTextSession();
+  }
+
   // Keep the Scene tab's cached product in step with the edited cut-out even
   // while the Scene tab is closed: a resize must change the composited product.
   scenePanel.refreshProduct(true);
   // Keep the library entry in step with the edited cut-out so re-opening it
   // restores what the user sees, not the pre-crop pixels.
-  storeLibraryResult(canvas);
+  storeLibraryResult(lastResultCanvas);
   outputSection.hidden = false;
   renderResultPreview();
   applyFormatUi();
@@ -1748,13 +2258,15 @@ function commitEditedResult(
   renderStudioView();
   updateRetouchUi();
   updateReprocessButton();
-  queuePersistEditedProject(canvas);
+  queuePersistEditedProject(lastResultCanvas);
+  recordPhotoHistory(message);
   log(message);
 }
 
 function applyCropEdit(rect: CropRect): void {
-  const source = lastResultCanvas;
-  if (!source) return;
+  const base = productBase();
+  if (!base) return;
+  const source = base.canvas;
   const cropped = cropCanvas(source, rect);
   const imageData = lastResultImageData ? cropImageData(lastResultImageData, rect) : null;
   commitEditedResult(
@@ -1762,63 +2274,452 @@ function applyCropEdit(rect: CropRect): void {
     previewCanvas(cropped),
     imageData,
     `Crop: ${cropped.width} × ${cropped.height} from ${source.width} × ${source.height}.`,
+    (overlay) => rebaseTextOverlayForCrop(overlay, rect, source.width, source.height),
   );
 }
 
+/** The cut-out without its transparent margins, so the resize tool reports the
+ *  product's own width and height rather than a crop frame or a washed ghost. */
+let resizeBase: ProductBase | null = null;
+
+function scaleBBox(
+  bbox: { x: number; y: number; width: number; height: number },
+  fromWidth: number,
+  fromHeight: number,
+  toWidth: number,
+  toHeight: number,
+): { x: number; y: number; width: number; height: number } {
+  const x = Math.min(Math.round((bbox.x / fromWidth) * toWidth), toWidth - 1);
+  const y = Math.min(Math.round((bbox.y / fromHeight) * toHeight), toHeight - 1);
+  return {
+    x,
+    y,
+    width: Math.min(Math.max(1, Math.round((bbox.width / fromWidth) * toWidth)), toWidth - x),
+    height: Math.min(Math.max(1, Math.round((bbox.height / fromHeight) * toHeight)), toHeight - y),
+  };
+}
+
 function applyResizeEdit(size: Size): void {
-  const source = lastResultCanvas;
-  if (!source) return;
+  const base = resizeBase ?? productBase();
+  if (!base) return;
+  const source = base.canvas;
   const resized = resizeCanvas(source, size.width, size.height);
-  const imageData = lastResultImageData
-    ? resizeImageData(lastResultImageData, resized.width, resized.height)
+  const sourceImageData = base.sourceRect && lastResultImageData
+    ? cropImageData(lastResultImageData, base.sourceRect)
+    : lastResultImageData;
+  const imageData = sourceImageData
+    ? resizeImageData(sourceImageData, resized.width, resized.height)
     : null;
   commitEditedResult(
     resized,
     previewCanvas(resized),
     imageData,
     `Resize: ${source.width} × ${source.height} → ${resized.width} × ${resized.height}.`,
+    base.rebaseText,
   );
+  resizeBase = null;
+}
+
+/** Closes every action tool except the one about to open. */
+function closeOtherActionTools(keep: 'crop' | 'resize' | 'text' | 'retouch' | 'compare'): void {
+  if (keep !== 'crop' && keep !== 'resize' && imageEditor.isOpen()) imageEditor.close();
+  else if ((keep === 'crop' || keep === 'resize') && imageEditor.activeMode() !== keep) {
+    imageEditor.close();
+  }
+  if (keep !== 'text' && textTool?.isOpen()) textTool.close();
+  if (keep !== 'retouch' && retouchModeOpen) cancelRetouchMode(true);
+  updatePhotoToolState();
 }
 
 function openCropDialog(): void {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  const base = productBase();
+  if (!base || studioView.refining) return;
+  closeOtherActionTools('crop');
   // The crop box must map to the whole cut-out, so hide the before/after split.
   setResultCompare(false);
-  setPhotoSidebarOpen(true);
   imageEditor.openCrop({
-    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
-    width: lastResultCanvas.width,
-    height: lastResultCanvas.height,
+    imageUrl: base.preview.toDataURL('image/png'),
+    width: base.canvas.width,
+    height: base.canvas.height,
   });
+  updatePhotoActionDock();
   syncUnifiedStage();
 }
 
 function openResizeDialog(): void {
-  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining || retouchModeOpen) return;
+  const base = productBase();
+  if (!base || studioView.refining) return;
+  closeOtherActionTools('resize');
   setResultCompare(false);
-  setPhotoSidebarOpen(true);
+  const source = base.canvas;
+  const bbox = computeAlphaBBox(alphaBytesFromCanvas(source), source.width, source.height);
+  // A one-pixel transparent edge is just anti-aliasing; only trim a real
+  // background margin, so a tight cut-out keeps its exact canvas size.
+  const margin = bbox ? Math.max(source.width - bbox.width, source.height - bbox.height) : 0;
+  if (bbox && margin > 2) {
+    const previewBBox = scaleBBox(bbox, source.width, source.height, base.preview.width, base.preview.height);
+    resizeBase = {
+      canvas: cropCanvas(source, bbox),
+      preview: cropCanvas(base.preview, previewBBox),
+      sourceRect: bbox,
+      rebaseText: (overlay) => rebaseTextOverlayForCrop(overlay, bbox, source.width, source.height),
+    };
+  } else {
+    resizeBase = { canvas: source, preview: base.preview };
+  }
   imageEditor.openResize({
-    imageUrl: lastPreviewCanvas.toDataURL('image/png'),
-    width: lastResultCanvas.width,
-    height: lastResultCanvas.height,
+    imageUrl: resizeBase.preview.toDataURL('image/png'),
+    width: resizeBase.canvas.width,
+    height: resizeBase.canvas.height,
   });
+  updatePhotoActionDock();
   syncUnifiedStage();
 }
 
 const imageEditor = createImageEditorDialog({
   root: photoToolPanelEl ?? document.getElementById('photoToolPanel')!,
-  getStage: () => resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  getStage: () =>
+    scenePanel.isCompositeActive() && !sceneStageEl.hidden
+      ? sceneStageEl
+      : resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  displayRect: sceneProductDisplayRect,
   onApplyCrop: applyCropEdit,
   onApplyResize: applyResizeEdit,
   onPreview: (size) => renderPhotoRulers(size?.width, size?.height),
   onClose: () => {
+    resizeBase = null;
+    updatePhotoActionDock();
     renderPhotoRulers();
     syncUnifiedStage();
   },
 });
 
-cropButton?.addEventListener('click', openCropDialog);
-resizeButton?.addEventListener('click', openResizeDialog);
+cropButton?.addEventListener('click', () => {
+  if (imageEditor.activeMode() === 'crop') imageEditor.close();
+  else openCropDialog();
+});
+resizeButton?.addEventListener('click', () => {
+  if (imageEditor.activeMode() === 'resize') imageEditor.close();
+  else openResizeDialog();
+});
+
+/** Mirrors the open tool onto its icon so exactly one action reads as active. */
+function updatePhotoToolState(): void {
+  const editorMode = imageEditor.isOpen() ? imageEditor.activeMode() : null;
+  cropButton?.setAttribute('aria-pressed', String(editorMode === 'crop'));
+  resizeButton?.setAttribute('aria-pressed', String(editorMode === 'resize'));
+  textButton?.setAttribute('aria-pressed', String(Boolean(textTool?.isOpen())));
+  resultEditToggleBtn?.setAttribute('aria-pressed', String(retouchModeOpen));
+  resultCompareToggleBtn?.setAttribute('aria-pressed', String(resultCompareOn));
+}
+
+// ——— Text overlay (Photo result) ———
+// Text is a vector layer over the result: the tool edits plain `TextOverlay`
+// data on the stage, and `commitTextOverlays` rasterises it from the untouched
+// base canvas. That keeps text editable across sessions, while export, Scene,
+// Library and persistence keep reading the same flattened `lastResultCanvas`.
+
+function cloneCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = document.createElement('canvas');
+  copy.width = source.width;
+  copy.height = source.height;
+  copy.getContext('2d')!.drawImage(source, 0, 0);
+  return copy;
+}
+
+function cloneTextOverlays(list: readonly TextOverlay[]): TextOverlay[] {
+  return list.map((overlay) => ({ ...overlay }));
+}
+
+// ——— Photo-tab history ———
+
+function capturePhotoHistory(label: string): PhotoHistorySnapshot | null {
+  if (!lastResultCanvas || !lastPreviewCanvas) return null;
+  let resultUrl: string;
+  let textBaseUrl: string | null = null;
+  try {
+    resultUrl = lastResultCanvas.toDataURL('image/png');
+    if (textBaseCanvas) textBaseUrl = textBaseCanvas.toDataURL('image/png');
+  } catch {
+    return null;
+  }
+  return {
+    label,
+    resultUrl,
+    preview: cloneCanvas(lastPreviewCanvas),
+    imageData: lastResultImageData,
+    alpha: lastResultAlpha,
+    beforeUrl: resultCompareBeforeUrl,
+    textOverlays: cloneTextOverlays(textOverlays),
+    textBaseUrl,
+    textVisible: photoTextVisible,
+    background: { ...background },
+    scene: scenePanel.getPresetSettings(),
+    sceneEnabled: scenePanel.isSceneEnabled(),
+    sceneVisible: scenePanel.isSceneVisible(),
+    shadowVisible: scenePanel.isShadowVisible(),
+    effectsVisible: scenePanel.isEffectsVisible(),
+    bgVisible: photoBgVisible,
+    productVisible: photoProductVisible,
+    productOffset: { ...productOffset },
+  };
+}
+
+function clearPhotoHistory(): void {
+  photoHistory = [];
+  photoHistoryIndex = -1;
+  updatePhotoHistoryUi();
+}
+
+/** Starts a fresh history at the current pixels (new inference / restored project). */
+function resetPhotoHistory(label: string): void {
+  const snapshot = capturePhotoHistory(label);
+  photoHistory = snapshot ? [snapshot] : [];
+  photoHistoryIndex = snapshot ? 0 : -1;
+  updatePhotoHistoryUi();
+}
+
+/** Pushes the current pixels as a new undoable step. */
+function recordPhotoHistory(label: string): void {
+  const snapshot = capturePhotoHistory(label);
+  if (!snapshot) return;
+  if (photoHistoryIndex < photoHistory.length - 1) {
+    photoHistory = photoHistory.slice(0, photoHistoryIndex + 1);
+  }
+  photoHistory.push(snapshot);
+  if (photoHistory.length > PHOTO_HISTORY_LIMIT) photoHistory.shift();
+  photoHistoryIndex = photoHistory.length - 1;
+  updatePhotoHistoryUi();
+}
+
+async function canvasFromDataUrl(url: string): Promise<HTMLCanvasElement | null> {
+  try {
+    return canvasFromImage(await loadImageElement(url));
+  } catch {
+    return null;
+  }
+}
+
+async function applyPhotoHistorySnapshot(snapshot: PhotoHistorySnapshot): Promise<void> {
+  if (historyApplying) return;
+  historyApplying = true;
+  updatePhotoHistoryUi();
+  try {
+    const result = await canvasFromDataUrl(snapshot.resultUrl);
+    if (!result) return;
+    const textBase = snapshot.textBaseUrl ? await canvasFromDataUrl(snapshot.textBaseUrl) : null;
+    lastResultCanvas = result;
+    lastPreviewCanvas = cloneCanvas(snapshot.preview);
+    lastResultImageData = snapshot.imageData;
+    lastResultAlpha = snapshot.alpha ? new Uint8ClampedArray(snapshot.alpha) : alphaBytesFromCanvas(result);
+    resultCompareBeforeUrl = snapshot.beforeUrl;
+    textOverlays = cloneTextOverlays(snapshot.textOverlays);
+    textBaseCanvas = textBase;
+    textBasePreview = textBase ? previewFromCanvas(textBase) : null;
+    photoTextVisible = snapshot.textVisible;
+    background = snapshot.background;
+    saveBackground();
+    updateBackgroundUi();
+    const target = formatForChoice(background);
+    if (target !== exportFormat) setExportFormat(target);
+    photoBgVisible = snapshot.bgVisible;
+    photoProductVisible = snapshot.productVisible;
+    productOffset = { ...snapshot.productOffset };
+    scenePanel.applyPresetSettings(snapshot.scene, snapshot.sceneEnabled);
+    scenePanel.setSceneVisible(snapshot.sceneVisible);
+    scenePanel.setShadowVisible(snapshot.shadowVisible);
+    scenePanel.setEffectsVisible(snapshot.effectsVisible);
+    resultRevision += 1;
+    outputSection.hidden = false;
+    renderResultPreview();
+    applyFormatUi();
+    studioView = reduceStudio(studioView, { type: 'show-background' });
+    renderStudioView();
+    updateRetouchUi();
+    updateReprocessButton();
+    storeLibraryResult(lastResultCanvas);
+    queuePersistEditedProject(lastResultCanvas);
+    syncUnifiedStage();
+    updatePhotoToolState();
+    updatePhotoHistoryUi();
+    log(`History: ${snapshot.label}.`);
+  } finally {
+    historyApplying = false;
+    updatePhotoHistoryUi();
+  }
+}
+
+async function undoPhotoHistory(): Promise<void> {
+  if (historyApplying || photoHistoryIndex <= 0) return;
+  closeOtherActionTools('compare');
+  photoHistoryIndex -= 1;
+  await applyPhotoHistorySnapshot(photoHistory[photoHistoryIndex]);
+}
+
+async function redoPhotoHistory(): Promise<void> {
+  if (historyApplying || photoHistoryIndex >= photoHistory.length - 1) return;
+  closeOtherActionTools('compare');
+  photoHistoryIndex += 1;
+  await applyPhotoHistorySnapshot(photoHistory[photoHistoryIndex]);
+}
+
+function updatePhotoHistoryUi(): void {
+  const available = photoHistory.length > 0 && studioView.hasResult;
+  if (photoUndoBtn) {
+    photoUndoBtn.hidden = !available;
+    photoUndoBtn.disabled = photoHistoryIndex <= 0 || historyApplying;
+  }
+  if (photoRedoBtn) {
+    photoRedoBtn.hidden = !available;
+    photoRedoBtn.disabled = photoHistoryIndex >= photoHistory.length - 1 || historyApplying;
+  }
+}
+
+photoUndoBtn?.addEventListener('click', () => {
+  void undoPhotoHistory();
+});
+photoRedoBtn?.addEventListener('click', () => {
+  void redoPhotoHistory();
+});
+
+function beginTextSession(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas) return;
+  if (!textBaseCanvas || !textBasePreview) {
+    textBaseCanvas = cloneCanvas(lastResultCanvas);
+    textBasePreview = cloneCanvas(lastPreviewCanvas);
+    textOverlays = [];
+  }
+}
+
+function composeTextOnto(
+  base: HTMLCanvasElement,
+  overlays: readonly TextOverlay[],
+): HTMLCanvasElement {
+  if (overlays.length === 0) return base;
+  const out = cloneCanvas(base);
+  drawTextOverlays(out.getContext('2d')!, overlays, out.width, out.height);
+  return out;
+}
+
+function refreshTextComposition(): void {
+  if (!textBaseCanvas || !textBasePreview) return;
+  const activeOverlays = photoTextVisible ? textOverlays : [];
+  lastResultCanvas = composeTextOnto(textBaseCanvas, activeOverlays);
+  lastPreviewCanvas = composeTextOnto(textBasePreview, activeOverlays);
+  productOffset = { x: 0, y: 0 };
+  resultRevision += 1;
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  updateRetouchUi();
+  updateDownloadUi();
+  scenePanel.refreshProduct(true);
+}
+
+function commitTextOverlays(overlays: readonly TextOverlay[]): void {
+  if (!textBaseCanvas || !textBasePreview) return;
+  textOverlays = overlays.map((overlay) => clampTextOverlay({ ...overlay }));
+  if (textOverlays.length > 0) photoTextVisible = true;
+  refreshTextComposition();
+  if (!lastResultCanvas) return;
+  storeLibraryResult(lastResultCanvas);
+  queuePersistEditedProject(lastResultCanvas);
+  log(
+    textOverlays.length
+      ? `Text overlay applied: ${textOverlays.length} layer${textOverlays.length === 1 ? '' : 's'}.`
+      : 'Text overlay removed.',
+  );
+  recordPhotoHistory(textOverlays.length ? 'Text overlay' : 'Text removed');
+}
+
+/** Drops the editable text layer. Used when a new inference/reprocess replaces
+ *  the pixels; crop/resize keep the layer and rebase it instead. */
+function clearTextSession(): void {
+  textOverlays = [];
+  textBaseCanvas = null;
+  textBasePreview = null;
+  textSessionSnapshot = [];
+  textModeOpen = false;
+  photoTextVisible = true;
+  textVisibleSnapshot = true;
+  textTool?.close();
+}
+
+function openTextTool(): void {
+  if (!lastResultCanvas || !lastPreviewCanvas || studioView.refining) return;
+  closeOtherActionTools('text');
+  setResultCompare(false);
+  textVisibleSnapshot = photoTextVisible;
+  photoTextVisible = true;
+  resetProductOffset();
+  renderResultPreview();
+  beginTextSession();
+  textSessionSnapshot = cloneTextOverlays(textOverlays);
+  // While the tool is open the DOM glyphs are the preview, so show the base
+  // pixels behind them; re-opening a committed layer must not draw it twice.
+  if (textBasePreview) {
+    lastPreviewCanvas = textBasePreview;
+    renderResultPreview();
+  }
+  textModeOpen = true;
+  textApplied = false;
+  textTool?.open(textOverlays);
+  updatePhotoActionDock();
+  syncUnifiedStage();
+  updateDownloadUi();
+  updateRetouchUi();
+}
+
+textTool = createTextTool({
+  root: photoTextPanelEl ?? document.getElementById('photoTextPanel')!,
+  getStage: () =>
+    scenePanel.isCompositeActive() && !sceneStageEl.hidden
+      ? sceneStageEl
+      : resultCompareFigure?.querySelector<HTMLElement>('.compareStage') ?? null,
+  getDisplayRect: () => {
+    const rect = sceneProductDisplayRect();
+    if (!rect) return null;
+    const stage = sceneStageEl.getBoundingClientRect();
+    return { ...rect, stageLeft: stage.left, stageTop: stage.top };
+  },
+  getSize: () =>
+    lastResultCanvas ? { width: lastResultCanvas.width, height: lastResultCanvas.height } : null,
+  onChange: (overlays) => {
+    textOverlays = overlays;
+    syncUnifiedLayersUi();
+  },
+  onApply: (overlays) => {
+    textApplied = true;
+    commitTextOverlays(overlays);
+  },
+  onCancel: () => {
+    textOverlays = cloneTextOverlays(textSessionSnapshot);
+  },
+  onClose: () => {
+    // Apply already refreshed the composition; Cancel (and the external close
+    // used by crop/resize) must restore the committed layer, not leave the
+    // preview on the pre-text base.
+    if (!textApplied) {
+      photoTextVisible = textVisibleSnapshot;
+      if (textBaseCanvas && textBasePreview) {
+        textOverlays = cloneTextOverlays(textSessionSnapshot);
+        refreshTextComposition();
+      }
+    }
+    textApplied = false;
+    textModeOpen = false;
+    updatePhotoActionDock();
+    syncUnifiedStage();
+    updateDownloadUi();
+    updateRetouchUi();
+    renderPhotoRulers();
+  },
+});
+
+textButton?.addEventListener('click', () => {
+  if (textTool?.isOpen()) textTool.close();
+  else openTextTool();
+});
 
 // ——— Photo layers + tool sidebar + rulers ———
 // (`photoBgVisible` and `photoProductVisible` are declared near the top of the module.)
@@ -1828,51 +2729,71 @@ function syncUnifiedLayersUi(): void {
   const layers: Array<{
     name: string;
     visible: boolean;
+    enabled: boolean;
     button: HTMLButtonElement | null;
     showLabel: string;
     hideLabel: string;
   }> = [
     {
+      name: 'text',
+      visible: photoTextVisible,
+      enabled: textOverlays.length > 0,
+      button: photoLayerTextToggleBtn,
+      showLabel: 'Show text layer',
+      hideLabel: 'Hide text layer',
+    },
+    {
       name: 'effects',
-      visible: summary.effectsEnabled,
+      visible: summary.effectsVisible,
+      enabled: summary.effectsEnabled,
       button: layerEffectsToggleBtn,
-      showLabel: 'Enable photography effect layer',
-      hideLabel: 'Disable photography effect layer',
+      showLabel: 'Show photography effect layer',
+      hideLabel: 'Hide photography effect layer',
     },
     {
       name: 'product',
       visible: photoProductVisible,
+      enabled: true,
       button: photoLayerProductToggleBtn,
       showLabel: 'Show product',
       hideLabel: 'Hide product',
     },
     {
       name: 'shadow',
-      visible: summary.shadowEnabled,
+      visible: summary.shadowVisible,
+      enabled: summary.shadowEnabled,
       button: layerShadowToggleBtn,
-      showLabel: 'Enable shadow layer',
-      hideLabel: 'Disable shadow layer',
+      showLabel: 'Show shadow layer',
+      hideLabel: 'Hide shadow layer',
     },
     {
       name: 'scene',
-      visible: summary.sceneEnabled,
+      visible: summary.sceneVisible,
+      enabled: summary.sceneEnabled,
       button: layerSceneToggleBtn,
-      showLabel: 'Enable scene layer',
-      hideLabel: 'Disable scene layer',
+      showLabel: 'Show scene layer',
+      hideLabel: 'Hide scene layer',
     },
     {
       name: 'background',
       visible: photoBgVisible,
+      enabled: true,
       button: photoLayerBgToggleBtn,
       showLabel: 'Show background',
       hideLabel: 'Hide background',
     },
   ];
   let activeCount = 0;
+  let enabledCount = 0;
   for (const layer of layers) {
-    if (layer.visible) activeCount += 1;
     const row = photoSidebarEl?.querySelector<HTMLElement>(`.photoLayerRow[data-layer="${layer.name}"]`);
-    if (row) row.dataset.visible = String(layer.visible);
+    if (row) {
+      row.hidden = !layer.enabled;
+      row.dataset.visible = String(layer.visible);
+    }
+    if (!layer.enabled) continue;
+    enabledCount += 1;
+    if (layer.visible) activeCount += 1;
     if (layer.button) {
       layer.button.setAttribute('aria-pressed', String(layer.visible));
       const label = layer.visible ? layer.hideLabel : layer.showLabel;
@@ -1880,18 +2801,30 @@ function syncUnifiedLayersUi(): void {
       layer.button.title = label;
     }
   }
-  if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${layers.length}`;
+  if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${enabledCount}`;
   if (sidebarSceneStateEl) {
-    sidebarSceneStateEl.textContent = summary.sceneEnabled ? summary.sceneLabel : 'Off';
-    sidebarSceneStateEl.dataset.active = String(summary.sceneEnabled);
+    sidebarSceneStateEl.textContent = summary.sceneEnabled
+      ? summary.sceneVisible
+        ? summary.sceneLabel
+        : 'Hidden'
+      : 'Off';
+    sidebarSceneStateEl.dataset.active = String(summary.sceneEnabled && summary.sceneVisible);
   }
   if (sidebarShadowStateEl) {
-    sidebarShadowStateEl.textContent = summary.shadowEnabled ? 'On' : 'Off';
-    sidebarShadowStateEl.dataset.active = String(summary.shadowEnabled);
+    sidebarShadowStateEl.textContent = summary.shadowEnabled
+      ? summary.shadowVisible
+        ? 'On'
+        : 'Hidden'
+      : 'Off';
+    sidebarShadowStateEl.dataset.active = String(summary.shadowEnabled && summary.shadowVisible);
   }
   if (sidebarEffectsStateEl) {
-    sidebarEffectsStateEl.textContent = summary.effectsEnabled ? summary.lookLabel : 'Off';
-    sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled);
+    sidebarEffectsStateEl.textContent = summary.effectsEnabled
+      ? summary.effectsVisible
+        ? summary.lookLabel
+        : 'Hidden'
+      : 'Off';
+    sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled && summary.effectsVisible);
   }
 }
 
@@ -1901,39 +2834,212 @@ function applyPhotoLayers(): void {
     resultCompareFigure.dataset.productVisible = String(photoProductVisible);
   }
   outputBox.dataset.bgVisible = String(photoBgVisible);
+  outputBox.dataset.productVisible = String(photoProductVisible);
+  const bgSwatch = photoSidebarEl?.querySelector<HTMLElement>('.photoLayerSwatchBg');
+  if (bgSwatch) {
+    const colored = background.kind === 'color' && !isTransparent(background);
+    if (colored) {
+      bgSwatch.style.background = toRgba(background);
+      bgSwatch.style.backgroundImage = 'none';
+    } else {
+      bgSwatch.style.removeProperty('background');
+      bgSwatch.style.removeProperty('background-image');
+    }
+  }
   syncUnifiedLayersUi();
 }
 
-function setPhotoLayer(layer: 'background' | 'product', visible: boolean): void {
+function setPhotoLayer(layer: 'background' | 'product' | 'text', visible: boolean): void {
+  if (layer === 'text') {
+    if (textModeOpen) return;
+    photoTextVisible = visible;
+    if (textBaseCanvas && textBasePreview) {
+      refreshTextComposition();
+      if (lastResultCanvas) {
+        storeLibraryResult(lastResultCanvas);
+        queuePersistEditedProject(lastResultCanvas);
+      }
+    } else {
+      applyPhotoLayers();
+    }
+    scheduleEditStateSave();
+    return;
+  }
   if (layer === 'background') photoBgVisible = visible;
   else photoProductVisible = visible;
   applyPhotoLayers();
   if (scenePanel.isCompositeActive()) scenePanel.refreshProduct(true);
+  scheduleEditStateSave();
 }
 
 layerEffectsToggleBtn?.addEventListener('click', () => {
-  scenePanel.setEffectsEnabled(!scenePanel.isEffectsEnabled());
+  scenePanel.setEffectsVisible(!scenePanel.isEffectsVisible());
 });
 layerShadowToggleBtn?.addEventListener('click', () => {
-  scenePanel.setShadowEnabled(!scenePanel.isShadowEnabled());
+  scenePanel.setShadowVisible(!scenePanel.isShadowVisible());
 });
 layerSceneToggleBtn?.addEventListener('click', () => {
-  scenePanel.setSceneEnabled(!scenePanel.isSceneEnabled());
+  scenePanel.setSceneVisible(!scenePanel.isSceneVisible());
 });
 photoLayerBgToggleBtn?.addEventListener('click', () => setPhotoLayer('background', !photoBgVisible));
 photoLayerProductToggleBtn?.addEventListener('click', () => setPhotoLayer('product', !photoProductVisible));
+photoLayerTextToggleBtn?.addEventListener('click', () => setPhotoLayer('text', !photoTextVisible));
+photoLayerTextEditBtn?.addEventListener('click', () => {
+  if (textTool?.isOpen()) textTool.close();
+  else openTextTool();
+});
+photoLayerSceneEditBtn?.addEventListener('click', () => {
+  if (!sidebarSceneAccEl) return;
+  sidebarSceneAccEl.open = true;
+  sidebarSceneAccEl.scrollIntoView({ block: 'nearest' });
+});
 
 function setPhotoSidebarOpen(open: boolean): void {
   if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = String(open);
   if (photoSidebarEl) photoSidebarEl.dataset.collapsed = String(!open);
   photoSidebarToggleBtn?.setAttribute('aria-pressed', String(open));
+  updatePhotoActionDock();
 }
 
-photoSidebarToggleBtn?.addEventListener('click', () =>
-  setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true'),
-);
-photoSidebarCollapseBtn?.addEventListener('click', () => setPhotoSidebarOpen(false));
-setPhotoSidebarOpen(true);
+/**
+ * Picks how the active tool dock shares the workspace with the Editor Tools
+ * sidebar. `side` gives it a real column, `replace` hides the sidebar and takes
+ * its bottom slot on small screens, and `overlay` covers a right-hand sidebar
+ * that cannot be replaced without a layout rewrite.
+ */
+function actionDockMode(editorSide: 'bottom' | 'right'): 'side' | 'replace' | 'overlay' {
+  if (!photoWorkspaceEl) return 'side';
+  const phone = window.matchMedia?.('(max-width: 639px)').matches ?? false;
+  // Measure the width available to the image before the dock is added. Using
+  // the live preview width would oscillate: opening a side dock narrows the
+  // preview, which would immediately look "too narrow" and flip to overlay.
+  let available = photoWorkspaceEl.getBoundingClientRect().width;
+  if (editorSide === 'right' && photoSidebarEl?.dataset.collapsed !== 'true') {
+    available -= photoSidebarEl?.getBoundingClientRect().width ?? 0;
+  }
+  if (!phone && available >= 820) return 'side';
+  // The tool can only take the editor-tools slot when they share the bottom
+  // edge; a right-hand sidebar can merely be covered.
+  return editorSide === 'bottom' ? 'replace' : 'overlay';
+}
+
+/**
+ * Shows the active tool panel in its own dock beside the image. The dock is
+ * perpendicular to the Editor Tools sidebar (right when that sidebar is at the
+ * bottom, bottom when it is on the right). On small screens the tool moves into
+ * the Editor Tools container, which keeps its title, retitles it to the active
+ * tool and hides the editor body. A right-hand sidebar falls back to an overlay.
+ */
+function updatePhotoActionDock(): void {
+  if (!photoActionDockEl || !photoWorkspaceEl) return;
+  const open =
+    (photoToolPanelEl ? !photoToolPanelEl.hidden : false) ||
+    (photoTextPanelEl ? !photoTextPanelEl.hidden : false);
+  photoActionDockEl.hidden = !open;
+  if (photoSidebarReloadBtn) photoSidebarReloadBtn.hidden = open;
+  photoWorkspaceEl.dataset.actionDock = open ? 'open' : 'closed';
+  if (!open) {
+    delete photoWorkspaceEl.dataset.actionDockMode;
+    placePhotoActionDock(null);
+    updatePhotoToolState();
+    return;
+  }
+  let editorSide: 'bottom' | 'right' = 'bottom';
+  if (
+    photoSidebarEl &&
+    photoSidebarEl.dataset.collapsed !== 'true' &&
+    photoPreviewColEl &&
+    photoPreviewColEl.getBoundingClientRect().width > 0
+  ) {
+    const preview = photoPreviewColEl.getBoundingClientRect();
+    const sidebar = photoSidebarEl.getBoundingClientRect();
+    if (sidebar.width > 0 && sidebar.top < preview.bottom - 8) editorSide = 'right';
+  }
+  const mode = actionDockMode(editorSide);
+  photoWorkspaceEl.dataset.editorSide = editorSide;
+  photoWorkspaceEl.dataset.actionDockMode = mode;
+  placePhotoActionDock(mode);
+  updatePhotoToolState();
+}
+
+/** Name of the tool currently open in the dock, or null when none is. */
+function activePhotoToolName(): string | null {
+  if (imageEditor.isOpen()) return imageEditor.activeMode() === 'resize' ? 'Resize' : 'Crop';
+  if (textTool?.isOpen()) return 'Text';
+  return null;
+}
+
+/** Keeps the dock in the Editor Tools container in `replace` mode and returns it
+ *  to its own slot otherwise, restoring the sidebar title and body. A collapsed
+ *  sidebar is shown for the tool and collapsed again on close. */
+let photoSidebarCollapsedBeforeTool = false;
+
+function placePhotoActionDock(mode: 'side' | 'replace' | 'overlay' | null): void {
+  if (!photoActionDockEl || !photoSidebarEl || !photoSidebarTitleEl) return;
+  const inSidebar = photoActionDockEl.parentElement === photoSidebarEl;
+  if (mode === 'replace') {
+    if (photoSidebarEl.dataset.collapsed === 'true') {
+      photoSidebarCollapsedBeforeTool = true;
+      photoSidebarEl.dataset.collapsed = 'false';
+      if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = 'true';
+      photoSidebarToggleBtn?.setAttribute('aria-pressed', 'true');
+    }
+    if (!inSidebar) photoSidebarEl.appendChild(photoActionDockEl);
+    photoSidebarEl.dataset.toolMode = 'replace';
+    const name = activePhotoToolName();
+    if (name) photoSidebarTitleEl.textContent = name;
+    return;
+  }
+  if (photoSidebarCollapsedBeforeTool) {
+    photoSidebarCollapsedBeforeTool = false;
+    photoSidebarEl.dataset.collapsed = 'true';
+    if (photoWorkspaceEl) photoWorkspaceEl.dataset.sidebarOpen = 'false';
+    photoSidebarToggleBtn?.setAttribute('aria-pressed', 'false');
+  }
+  delete photoSidebarEl.dataset.toolMode;
+  photoSidebarTitleEl.textContent = photoSidebarTitleText;
+  if (inSidebar && photoActionDockHome) {
+    if (photoActionDockNext?.parentElement === photoActionDockHome) {
+      photoActionDockHome.insertBefore(photoActionDockEl, photoActionDockNext);
+    } else {
+      photoActionDockHome.appendChild(photoActionDockEl);
+    }
+  }
+}
+
+/** Closes the open crop/resize/text tool, so the sidebar header can act as the
+ *  tool's close button while it hosts the tool. */
+function closeActivePhotoTool(): boolean {
+  if (imageEditor.isOpen()) {
+    imageEditor.close();
+    return true;
+  }
+  if (textTool?.isOpen()) {
+    textTool.close();
+    return true;
+  }
+  return false;
+}
+
+if (typeof ResizeObserver === 'function' && photoWorkspaceEl) {
+  new ResizeObserver(() => updatePhotoActionDock()).observe(photoWorkspaceEl);
+}
+window.addEventListener('resize', updatePhotoActionDock);
+
+photoSidebarToggleBtn?.addEventListener('click', () => {
+  if (photoSidebarEl?.dataset.toolMode === 'replace' && closeActivePhotoTool()) return;
+  setPhotoSidebarOpen(photoSidebarEl?.dataset.collapsed === 'true');
+});
+photoSidebarCloseBtn?.addEventListener('click', () => {
+  if (photoSidebarEl?.dataset.toolMode === 'replace' && closeActivePhotoTool()) return;
+  setPhotoSidebarOpen(false);
+});
+photoSidebarReloadBtn?.addEventListener('click', () => {
+  scenePanel.reloadAssets();
+  log('Scene images reloaded.');
+});
+setPhotoSidebarOpen(photoEditorMode);
+applyPhotoMenuUi();
 
 /** Repaints the left and bottom rulers in product pixels. `width`/`height`
  *  override the stored result so a live resize target shows on the rulers. */
@@ -2042,23 +3148,6 @@ function canvasAlphaBytes(canvas: HTMLCanvasElement): Uint8ClampedArray {
   const out = new Uint8ClampedArray(width * height);
   for (let i = 0; i < out.length; i++) out[i] = data[i * 4 + 3];
   return out;
-}
-
-/** The original RGB at the preview resolution, used for the live brush canvas. */
-function scaledImageData(source: ImageData, width: number, height: number): ImageData {
-  if (source.width === width && source.height === height) return source;
-  const src = document.createElement('canvas');
-  src.width = source.width;
-  src.height = source.height;
-  src.getContext('2d')!.putImageData(source, 0, 0);
-  const dst = document.createElement('canvas');
-  dst.width = width;
-  dst.height = height;
-  const ctx = dst.getContext('2d', { willReadFrequently: true })!;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(src, 0, 0, width, height);
-  return ctx.getImageData(0, 0, width, height);
 }
 
 /** Space the floating toolbar may occupy: the visible editor panel. */
@@ -2211,14 +3300,22 @@ function updateRetouchUi(): void {
   // editing it would leave the session on a stale base, so wait for the settle.
   const canEdit =
     studioView.tab === 'step' && studioView.hasResult && !studioView.refining && !!lastResultAlpha;
-  if (resultEditToggleBtn) resultEditToggleBtn.hidden = !canEdit || retouchModeOpen;
+  // Both toggles stay visible for every result so the row never shifts and the
+  // active tool can be closed by pressing it again. They are disabled, never
+  // hidden, while refinement runs or the brush canvas covers the stage.
+  if (resultEditToggleBtn) {
+    resultEditToggleBtn.hidden = !(studioView.tab === 'step' && studioView.hasResult && resultCompareFigure);
+    resultEditToggleBtn.disabled = !canEdit;
+  }
   if (retouchPanelEl) retouchPanelEl.hidden = !retouchModeOpen;
-  // The before/after slider cannot be used while the brush canvas covers the
-  // stage, so its toggle is hidden for the duration of the session.
   if (resultCompareToggleBtn) {
-    resultCompareToggleBtn.hidden = retouchModeOpen || !resultCompareFigure;
+    // Compare is usable as soon as a result exists (even while refinement is
+    // still settling); only the brush canvas, which covers the stage, disables it.
+    resultCompareToggleBtn.hidden = !(studioView.tab === 'step' && studioView.hasResult && resultCompareFigure);
+    resultCompareToggleBtn.disabled = retouchModeOpen;
   }
   updateRetouchHistoryUi();
+  updatePhotoToolState();
 }
 
 function setRetouchMode(open: boolean): void {
@@ -2416,18 +3513,31 @@ function buildRetouchOverlay(s: RetouchSession): void {
 function enterRetouchMode(): void {
   if (retouchModeOpen) return;
   if (studioView.tab !== 'step' || !studioView.hasResult || studioView.refining) return;
-  const retouchSource = lastResultImageData ?? currentImageData;
-  if (!lastResultAlpha || !lastPreviewCanvas || !retouchSource) return;
+  if (!lastResultAlpha || !lastPreviewCanvas || !lastResultCanvas) return;
+  closeOtherActionTools('retouch');
+  setResultCompare(false);
+  // The retouch session must use the same cropped cut-out as the result view.
+  // `lastResultImageData` is the uncropped source; using it would shift the
+  // product against the cropped mask and expose the original background.
+  const fullCtx = lastResultCanvas.getContext('2d');
+  const previewCtx = lastPreviewCanvas.getContext('2d');
+  if (!fullCtx || !previewCtx) return;
+  const fullImage = fullCtx.getImageData(0, 0, lastResultCanvas.width, lastResultCanvas.height);
+  const previewImage = previewCtx.getImageData(0, 0, lastPreviewCanvas.width, lastPreviewCanvas.height);
   // Make sure the compare figure exists before we attach the overlay to it.
   renderResultPreview();
+  // The retouch overlay paints the ≤450 px preview canvas, so its working
+  // resolution must match `lastPreviewCanvas` — not the full-resolution result.
+  // A mismatch makes `replayBrushStrokes` reject the base alpha and the stroke
+  // never reaches the canvas.
   const previewWidth = lastPreviewCanvas.width;
   const previewHeight = lastPreviewCanvas.height;
   const session: RetouchSession = {
-    fullImage: retouchSource,
-    fullWidth: retouchSource.width,
-    fullHeight: retouchSource.height,
-    fullBaseAlpha: bytesToAlpha(lastResultAlpha),
-    previewImage: scaledImageData(retouchSource, previewWidth, previewHeight),
+    fullImage,
+    fullWidth: fullImage.width,
+    fullHeight: fullImage.height,
+    fullBaseAlpha: bytesToAlpha(alphaBytesFromCanvas(lastResultCanvas)),
+    previewImage,
     previewWidth,
     previewHeight,
     previewBaseAlpha: canvasAlphaFloat(lastPreviewCanvas),
@@ -2512,6 +3622,19 @@ async function saveRetouch(): Promise<void> {
     lastPreviewCanvas = preview;
     lastResultAlpha = bytes;
     resultRevision += 1;
+    // Retouch regenerates the pixels from the original image data, so the text
+    // layer is re-drawn on top and rebased on the retouched result.
+    if (textOverlays.length > 0) {
+      textBaseCanvas = cloneCanvas(canvas);
+      textBasePreview = cloneCanvas(preview);
+      if (photoTextVisible) {
+        drawTextOverlays(canvas.getContext('2d')!, textOverlays, canvas.width, canvas.height);
+        drawTextOverlays(preview.getContext('2d')!, textOverlays, preview.width, preview.height);
+      }
+    } else {
+      textBaseCanvas = null;
+      textBasePreview = null;
+    }
     scenePanel.refreshProduct(true);
     outputSection.hidden = false;
     renderResultPreview();
@@ -2519,6 +3642,7 @@ async function saveRetouch(): Promise<void> {
     updateDownloadUi();
     updateReprocessButton();
     queuePersistEditedProject(canvas);
+    recordPhotoHistory('Retouch');
     log(
       `Manual retouch saved: ${strokes.length} stroke${strokes.length === 1 ? '' : 's'}, ` +
         `cleanup ${cleanupApplied ? 'applied' : 'not applied'}.`,
@@ -2538,7 +3662,10 @@ async function saveRetouch(): Promise<void> {
   setRetouchMode(false);
 }
 
-resultEditToggleBtn?.addEventListener('click', () => enterRetouchMode());
+resultEditToggleBtn?.addEventListener('click', () => {
+  if (retouchModeOpen) cancelRetouchMode();
+  else enterRetouchMode();
+});
 retouchCancelBtn?.addEventListener('click', () => cancelRetouchMode());
 retouchSaveBtn?.addEventListener('click', () => void saveRetouch());
 
@@ -2621,6 +3748,22 @@ function appendConsoleLine(line: string): void {
   row.append(prompt, text);
   consoleOutputEl.appendChild(row);
   scrollConsoleToBottom();
+  noteConsoleAlert(classified.level);
+}
+
+// The top-bar glyph carries the worst unseen severity while the console is
+// closed, so a warning or error is visible without opening the terminal.
+let consoleAlert: 'warn' | 'error' | null = null;
+
+function noteConsoleAlert(level: 'info' | 'warn' | 'error'): void {
+  if (level === 'info' || studioGridEl.dataset.console === 'shown') return;
+  if (level === 'error' || consoleAlert === null) consoleAlert = level;
+  consoleToggleBtn.dataset.alert = consoleAlert;
+}
+
+function clearConsoleAlert(): void {
+  consoleAlert = null;
+  delete consoleToggleBtn.dataset.alert;
 }
 
 // A terminal shows its newest line, so every print pins the view to the bottom.
@@ -2782,7 +3925,14 @@ function setStage(s: string): void {
   setConsoleStatus(s, modelLoadInFlight || studioView.running);
 }
 
-function showError(msg: string): void {
+interface ErrorDisplayOptions {
+  /** False keeps the error on the stage line/log only (no floating toast). */
+  notify?: boolean;
+  /** False keeps the recovery panel hidden (e.g. an offline launch). */
+  recovery?: boolean;
+}
+
+function showError(msg: string, options: ErrorDisplayOptions = {}): void {
   log(`ERROR: ${msg}`);
   // Keep the error for the diagnostic report so a copy taken after a failure
   // still carries the failure context.
@@ -2790,17 +3940,23 @@ function showError(msg: string): void {
   processingLabel.textContent = `Error: ${msg}`;
   processingLabel.classList.remove('working');
   processingLabel.classList.add('is-error');
-  // Also surface the failure as a floating error notification (top-right), so it
-  // is seen even when the studio console is scrolled out of view.
+  // A launch-time failure (offline, missing manifest) must not throw a toast at
+  // the user before they have done anything. It is deferred and shown when they
+  // next act, or silently dropped once the connection resolves it.
+  if (options.notify === false) return;
   showToast(msg.split('\n')[0], { kind: 'error', title: 'Something went wrong' });
 }
 
-function error(msg: string, kind: ErrorKind = 'generic'): void {
+function error(msg: string, kind: ErrorKind = 'generic', options: ErrorDisplayOptions = {}): void {
   const described = describeError(msg);
-  showError(described);
+  showError(described, options);
   // A failure only counts against a run that actually started; the client
   // ignores it otherwise, so an upload rejection (no run) never skews the rate.
   trackProcessingFailed(analyticsFailureReason(kind));
+  if (options.recovery === false) {
+    hideRecovery();
+    return;
+  }
   if (kind === 'upload') {
     // A rejected file is a normal input mistake, not a broken app: explain it on
     // the stage line and let the user pick another photo. No recovery panel.
@@ -2808,6 +3964,27 @@ function error(msg: string, kind: ErrorKind = 'generic'): void {
     return;
   }
   showRecovery(kind, described);
+}
+
+// An error the app knows about but has not shown yet because the user has not
+// acted. Offline launches fill this instead of popping a toast/recovery panel.
+let deferredNotice: { message: string; kind: ErrorKind } | null = null;
+
+function deferNotice(message: string, kind: ErrorKind = 'download'): void {
+  deferredNotice = { message, kind };
+}
+
+function flushDeferredNotice(): void {
+  const notice = deferredNotice;
+  if (!notice) return;
+  deferredNotice = null;
+  // A boot-time manifest miss is not a dead end: retry/online handling recovers
+  // it. Show a quiet notice on the first user action, never the reload panel.
+  showToast(notice.message.split('\n')[0], { kind: 'warn', title: 'Model unavailable' });
+}
+
+function clearDeferredNotice(): void {
+  deferredNotice = null;
 }
 
 /** Coarse, non-identifying reason code for a failed run. */
@@ -3023,6 +4200,28 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+/**
+ * IndexedDB writes a File through its backing store. A mobile picker can
+ * invalidate that handle before the write, which surfaces as
+ * "Failed to write blobs (InvalidBlob)". Snapshot the bytes into a constructed
+ * Blob first; if the handle is already gone, re-encode the decoded pixels.
+ */
+async function durableSourceBlob(
+  blob: Blob,
+  fallbackCanvas?: HTMLCanvasElement | null,
+): Promise<Blob> {
+  if (!(blob instanceof File)) return blob;
+  try {
+    return new Blob([await blob.arrayBuffer()], { type: blob.type || 'image/png' });
+  } catch {
+    if (fallbackCanvas) {
+      const reencoded = await canvasToPngBlob(fallbackCanvas);
+      if (reencoded) return reencoded;
+    }
+    return blob;
+  }
+}
+
 
 
 // ——— Session library (render + entry points) ———
@@ -3036,6 +4235,12 @@ function applySession(ev: Parameters<typeof reduceSession>[1]): void {
   if (ev.type === 'remove') {
     libraryBlobs.delete(ev.id);
     libraryResultBlobs.delete(ev.id);
+    const projectId = libraryProjectIds.get(ev.id);
+    libraryProjectIds.delete(ev.id);
+    if (projectId && workspacePersistenceEnabled()) {
+      void deleteProject(projectId).catch(() => {});
+      if (projectId === activeProjectId) setActiveProjectId(null);
+    }
   }
   // Eviction drops entries without naming them; reconcile the blob maps.
   const live = new Set(session.entries.map((e) => e.id));
@@ -3093,16 +4298,21 @@ function updateLibrarySelectionUi(visible: SessionEntry[]): void {
   }
   const checkedCount = session.entries.filter((entry) => libraryChecked.has(entry.id)).length;
   if (librarySendAutomationBtn) {
-    librarySendAutomationBtn.disabled = checkedCount === 0;
-    const countLabel = checkedCount > 0 ? `To Automation (${Math.min(checkedCount, AUTOMATION_QUEUE_LIMIT)})` : 'To Automation';
-    librarySendAutomationBtn.setAttribute('aria-label', countLabel);
-    librarySendAutomationBtn.title = `Send selected images (up to ${AUTOMATION_QUEUE_LIMIT}) to Automation`;
-    const span = librarySendAutomationBtn.querySelector('span');
-    if (span) span.textContent = countLabel;
+    const enabled = automationAvailable('free') && checkedCount > 0;
+    librarySendAutomationBtn.disabled = !enabled;
+    const label = enabled ? `Send ${checkedCount} selected to Automation` : 'Send selected to Automation';
+    librarySendAutomationBtn.setAttribute('aria-label', label);
+    librarySendAutomationBtn.title = label;
   }
   if (libraryClearBtn) {
-    libraryClearBtn.disabled = checkedCount === 0;
-    const label = checkedCount > 0 ? `Delete ${checkedCount} selected` : 'Delete selected';
+    const processingSelected =
+      isRmBgProcessing() && currentPhotoLibraryId !== null && libraryChecked.has(currentPhotoLibraryId);
+    libraryClearBtn.disabled = checkedCount === 0 || processingSelected;
+    const label = processingSelected
+      ? 'Wait for the processing image to finish'
+      : checkedCount > 0
+        ? `Delete ${checkedCount} selected`
+        : 'Delete selected';
     libraryClearBtn.setAttribute('aria-label', label);
     libraryClearBtn.title = label;
   }
@@ -3113,25 +4323,16 @@ async function openLibraryEntryIn(id: number): Promise<void> {
 }
 
 async function addLibraryFiles(files: File[]): Promise<void> {
-  if (isRmBgProcessing()) {
-    showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
-    return;
-  }
-  const remaining = Math.max(0, SESSION_LIMIT - session.entries.length);
-  if (remaining === 0) {
-    showToast(`Library holds up to ${SESSION_LIMIT} images. Remove one to add another.`, { kind: 'warn' });
-    return;
-  }
-  if (files.length > remaining) {
-    showToast(`Library holds up to ${SESSION_LIMIT} images; adding the first ${remaining}.`, {
-      kind: 'warn',
-    });
-  }
   let addedCount = 0;
-  for (const file of files.slice(0, remaining)) {
-    const typeCheck = validateFileTypeAndSize(file);
+  for (const file of files) {
+    const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
     if (!typeCheck.ok) {
       error(typeCheck.reason, 'upload');
+      continue;
+    }
+    const decodeCheck = await preDecodeDimensionCheck(file);
+    if (!decodeCheck.ok) {
+      error(decodeCheck.reason, 'upload');
       continue;
     }
     const url = URL.createObjectURL(file);
@@ -3169,30 +4370,36 @@ async function addLibraryFiles(files: File[]): Promise<void> {
     }
     const entryId = session.nextId;
     libraryBlobs.set(entryId, sourceBlob);
+    const entryName = file.name || `Photo ${entryId}`;
     applySession({
       type: 'add',
-      name: file.name || `Photo ${entryId}`,
+      name: entryName,
       width: sourceScale.width,
       height: sourceScale.height,
       originalUrl: displayUrl,
       createdAt: Date.now(),
     });
+    const persist = persistLibraryAddition(
+      entryId,
+      entryName,
+      sourceBlob,
+      sourceScale.width,
+      sourceScale.height,
+    ).catch((e) => log(`Library: could not save ${entryName} (${e instanceof Error ? e.message : String(e)}).`));
+    libraryPersistPromises.set(entryId, persist);
+    try {
+      await persist;
+    } finally {
+      if (libraryPersistPromises.get(entryId) === persist) libraryPersistPromises.delete(entryId);
+    }
     addedCount += 1;
   }
   if (addedCount > 0) {
-    log(`Library: added ${addedCount} image(s) (${session.entries.length}/${SESSION_LIMIT}). Click the edit icon to open one in Photo.`);
+    log(`Library: added ${addedCount} image(s). Click the edit icon to open one in Photo.`);
   }
 }
 
 function pickLibraryFiles(): void {
-  if (isRmBgProcessing()) {
-    showToast('Wait for background removal to finish before adding images.', { kind: 'warn' });
-    return;
-  }
-  if (session.entries.length >= SESSION_LIMIT) {
-    showToast(`Library holds up to ${SESSION_LIMIT} images. Remove one to add another.`, { kind: 'warn' });
-    return;
-  }
   if (libraryFileInput) {
     libraryFileInput.value = '';
     libraryFileInput.click();
@@ -3206,8 +4413,26 @@ function pickLibraryFiles(): void {
   input.click();
 }
 
+let libraryRenderSignature = '';
+
 function renderLibrary(): void {
   if (!libraryGridEl) return;
+  const busy = isRmBgProcessing();
+  const processingId = busy ? currentPhotoLibraryId : null;
+  // Progress ticks call renderStudioView on every percent; rebuilding the grid
+  // there makes the card buttons flash. Only rebuild when the library itself
+  // changes or the run starts/stops.
+  const signature = [
+    session.entries
+      .map((e) => `${e.id}:${e.name}:${e.width}x${e.height}:${e.resultUrl ?? ''}`)
+      .join('|'),
+    session.activeId ?? '',
+    [...libraryChecked].sort((a, b) => a - b).join(','),
+    libraryFilterQuery,
+    busy ? `busy:${processingId ?? ''}` : 'idle',
+  ].join('#');
+  if (signature === libraryRenderSignature) return;
+  libraryRenderSignature = signature;
   const visible = visibleLibraryEntries();
   libraryGridEl.innerHTML = '';
   if (libraryEmptyEl) {
@@ -3217,16 +4442,18 @@ function renderLibrary(): void {
       libraryEmptyTextEl.hidden = false;
       libraryEmptyTextEl.textContent = noMatches
         ? 'No images match that name.'
-        : `Add up to ${SESSION_LIMIT} images, then click the edit icon on any card to open it in Photo.`;
+        : 'Add images, then click the edit icon on any card to open it in Photo.';
     }
   }
   for (const entry of visible) {
     const checked = libraryChecked.has(entry.id);
     const hasCutout = Boolean(entry.resultUrl);
+    const processing = busy && entry.id === processingId;
     const card = document.createElement('div');
     card.className = 'libraryCard';
     card.dataset.active = String(entry.id === session.activeId);
     card.dataset.checked = String(checked);
+    card.dataset.processing = String(processing);
     card.tabIndex = 0;
     card.setAttribute('aria-label', `${entry.name} (${formatDims(entry.width, entry.height)})`);
 
@@ -3255,8 +4482,11 @@ function renderLibrary(): void {
     editBtn.type = 'button';
     editBtn.className = 'cardEditBtn';
     editBtn.dataset.editAction = '';
+    editBtn.disabled = busy;
     editBtn.setAttribute('aria-label', `Open ${entry.name} in Photo`);
-    editBtn.title = 'Open in Photo (background removal)';
+    editBtn.title = busy
+      ? 'Editing is disabled while background removal is running'
+      : 'Open in Photo (background removal)';
     editBtn.innerHTML =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -3291,7 +4521,9 @@ function renderLibrary(): void {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'libraryRemove';
+    remove.disabled = processing;
     remove.setAttribute('aria-label', `Remove ${entry.name}`);
+    remove.title = processing ? 'Wait for this image to finish processing' : `Remove ${entry.name}`;
     remove.textContent = '×';
     remove.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -3406,6 +4638,7 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
   applyFormatUi();
   studioResult();
   setStudioTab('step', true);
+  resetPhotoHistory('Library cut-out');
   log(`Reopened library cut-out (${entry.width}x${entry.height}).`);
 }
 
@@ -3414,12 +4647,27 @@ async function openLibraryResult(entry: SessionEntry): Promise<void> {
 async function reopenEntry(id: number): Promise<void> {
   const entry = session.entries.find((e) => e.id === id);
   if (!entry) return;
+  // A card added a moment ago may still be writing its first project record.
+  const pendingPersist = libraryPersistPromises.get(id);
+  if (pendingPersist) await pendingPersist;
+  const projectId = libraryProjectIds.get(id);
+  if (projectId) {
+    if (await restoreWorkspaceProject(projectId, { entryId: id })) {
+      setStudioTab('step', true);
+      return;
+    }
+  }
   if (entry.resultUrl && libraryResultBlobs.has(id)) {
     await openLibraryResult(entry);
     return;
   }
   const blob = libraryBlobs.get(id);
   if (!blob) return;
+  if (!libraryProjectIds.has(id) && workspacePersistenceEnabled()) {
+    // The first write failed (or was skipped): give the card a project id so a
+    // run from this session can still persist.
+    libraryProjectIds.set(id, newProjectId());
+  }
   pendingLibraryEntryId = id;
   applySession({ type: 'activate', id });
   const file = new File([blob], entry.name, { type: blob.type });
@@ -3584,6 +4832,7 @@ function projectMeta(thumbnail: Blob): ProjectRecord | null {
     maskThreshold: maskAdjust.threshold,
     maskFeather: maskAdjust.feather,
     thumbnailBlob: thumbnail,
+    hasResult: true,
   };
 }
 
@@ -3592,12 +4841,14 @@ async function persistActiveProject(
   fullResMask: Uint8ClampedArray | null,
 ): Promise<void> {
   if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
-  const sourceBlob = await sourceBlobForProject();
-  if (!sourceBlob) return;
+  const source = await sourceBlobForProject();
+  if (!source) return;
+  const sourceBlob = await durableSourceBlob(source, canvasFromImageData(currentImageData));
   const thumbnail = await thumbnailFromCanvas(resultCanvas);
   if (!thumbnail) return;
   const meta = projectMeta(thumbnail);
   if (!meta) return;
+  const editState = await captureEditState();
   const raw = lastRawMask;
   const artifacts: ProjectArtifacts = raw
     ? {
@@ -3608,6 +4859,7 @@ async function persistActiveProject(
         maskHeight: raw.height,
         maskFullRes: false,
         inputSize: raw.inputSize,
+        editState,
       }
     : {
         id: meta.id,
@@ -3617,6 +4869,7 @@ async function persistActiveProject(
         maskHeight: currentImageData.height,
         maskFullRes: true,
         inputSize: 0,
+        editState,
       };
   await saveWorkspaceItem(meta, artifacts);
   log('Workspace saved on this device; it reopens after a reload.');
@@ -3624,12 +4877,13 @@ async function persistActiveProject(
 
 async function persistEditedProject(resultCanvas: HTMLCanvasElement): Promise<void> {
   if (!workspacePersistenceEnabled() || !activeProjectId || !currentImageData) return;
-  const [sourceBlob, resultBlob, thumbnail] = await Promise.all([
+  const [source, resultBlob, thumbnail] = await Promise.all([
     sourceBlobForProject(),
     canvasToPngBlob(resultCanvas),
     thumbnailFromCanvas(resultCanvas),
   ]);
-  if (!sourceBlob || !resultBlob || !thumbnail) return;
+  if (!source || !resultBlob || !thumbnail) return;
+  const sourceBlob = await durableSourceBlob(source, canvasFromImageData(currentImageData));
   const meta = projectMeta(thumbnail);
   if (!meta) return;
   // The raw mask no longer matches the edited geometry, so the result itself is
@@ -3643,6 +4897,7 @@ async function persistEditedProject(resultCanvas: HTMLCanvasElement): Promise<vo
     maskFullRes: false,
     inputSize: 0,
     resultBlob,
+    editState: await captureEditState(),
   });
   log('Edited result saved on this device.');
 }
@@ -3663,6 +4918,58 @@ function queuePersistProject(
     );
 }
 
+/**
+ * Persists a photo added straight to the Library (no cut-out yet) so a reload
+ * brings every card back, not just the processed ones. The card reopens as an
+ * unprocessed photo waiting for inference.
+ */
+async function persistLibraryAddition(
+  entryId: number,
+  name: string,
+  sourceBlob: Blob,
+  width: number,
+  height: number,
+): Promise<void> {
+  if (!workspacePersistenceEnabled() || libraryProjectIds.has(entryId)) return;
+  const url = URL.createObjectURL(sourceBlob);
+  try {
+    const img = await loadImageElement(url);
+    const sourceCanvas = canvasFromImage(img);
+    const thumbnail = await thumbnailFromCanvas(sourceCanvas);
+    if (!thumbnail) return;
+    const durableSource = await durableSourceBlob(sourceBlob, sourceCanvas);
+    const projectId = newProjectId();
+    const now = Date.now();
+    const meta: ProjectRecord = {
+      id: projectId,
+      name,
+      createdAt: now,
+      updatedAt: now,
+      width,
+      height,
+      modelId: 'unknown',
+      provider: 'library',
+      inferenceMs: 0,
+      maskThreshold: 0,
+      maskFeather: 0,
+      thumbnailBlob: thumbnail,
+      hasResult: false,
+    };
+    await saveWorkspaceItem(meta, {
+      id: projectId,
+      sourceBlob: durableSource,
+      maskBuffer: new ArrayBuffer(0),
+      maskWidth: 0,
+      maskHeight: 0,
+      maskFullRes: false,
+      inputSize: 0,
+    });
+    libraryProjectIds.set(entryId, projectId);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 function queuePersistEditedProject(resultCanvas: HTMLCanvasElement): void {
   const projectId = activeProjectId;
   projectWriteQueue = projectWriteQueue
@@ -3673,6 +4980,75 @@ function queuePersistEditedProject(resultCanvas: HTMLCanvasElement): void {
     .catch((e) =>
       log(`WARNING: could not persist the edited result (${e instanceof Error ? e.message : String(e)}).`),
     );
+}
+
+/**
+ * Serialises the non-destructive layers beside the pixels: Scene, shadow and
+ * photography effects, the editable text layer (with the pixels under it) and
+ * the layer visibility flags.
+ */
+async function captureEditState(): Promise<ProjectEditState | undefined> {
+  const textBaseBlob =
+    textBaseCanvas && textOverlays.length > 0
+      ? ((await canvasToPngBlob(textBaseCanvas)) ?? undefined)
+      : undefined;
+  return {
+    textOverlays: textOverlays.map((overlay) => ({ ...overlay })),
+    textVisible: photoTextVisible,
+    textBaseBlob,
+    scene: scenePanel.getPresetSettings(),
+    sceneEnabled: scenePanel.isSceneEnabled(),
+    sceneVisible: scenePanel.isSceneVisible(),
+    shadowVisible: scenePanel.isShadowVisible(),
+    effectsVisible: scenePanel.isEffectsVisible(),
+    bgVisible: photoBgVisible,
+    productVisible: photoProductVisible,
+    productOffset: { ...productOffset },
+  };
+}
+
+let editStateTimer: number | null = null;
+
+/** Debounced save for layer changes that leave the pixels alone (scene, shadow,
+ *  effects, layer eyes, product drag). Text and crop/resize save immediately. */
+function scheduleEditStateSave(): void {
+  if (restoringWorkspace || !workspacePersistenceEnabled() || !activeProjectId) return;
+  if (editStateTimer !== null) window.clearTimeout(editStateTimer);
+  editStateTimer = window.setTimeout(() => {
+    editStateTimer = null;
+    if (lastResultCanvas) queuePersistEditedProject(lastResultCanvas);
+  }, 400);
+}
+
+/** Rebuilds the stored layers over a restored result. */
+async function applyEditState(state: ProjectEditState | undefined): Promise<void> {
+  if (!state) return;
+  if (state.scene) scenePanel.applyPresetSettings(state.scene, state.sceneEnabled);
+  scenePanel.setSceneVisible(state.sceneVisible ?? true);
+  scenePanel.setShadowVisible(state.shadowVisible ?? true);
+  scenePanel.setEffectsVisible(state.effectsVisible ?? true);
+  const overlays = state.textOverlays ?? [];
+  if (overlays.length > 0 && state.textBaseBlob) {
+    const url = URL.createObjectURL(state.textBaseBlob);
+    try {
+      const base = canvasFromImage(await loadImageElement(url));
+      textBaseCanvas = base;
+      textBasePreview = previewCanvas(base);
+      textOverlays = overlays.map((overlay) => clampTextOverlay({ ...overlay }));
+      photoTextVisible = state.textVisible;
+      if (lastResultCanvas && lastPreviewCanvas) refreshTextComposition();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  photoBgVisible = state.bgVisible ?? true;
+  photoProductVisible = state.productVisible ?? true;
+  const offset = state.productOffset ?? { x: 0, y: 0 };
+  productOffset = clampProductOffset(offset.x, offset.y);
+  applyProductOffset();
+  renderResultPreview();
+  syncUnifiedLayersUi();
+  syncUnifiedStage();
 }
 
 function scheduleMaskSettingsSave(): void {
@@ -3687,28 +5063,111 @@ function scheduleMaskSettingsSave(): void {
   }, 300);
 }
 
-/** Rebuilds the last active project on boot from the stored source + mask. */
-async function restorePersistedProject(): Promise<void> {
-  if (!workspacePersistenceEnabled()) return;
-  const id = readActiveProjectId();
-  if (!id) return;
-  const artifacts = await loadProjectArtifacts(id).catch(() => null);
-  if (!artifacts) return;
+interface RestoreProjectOptions {
+  /** Reuse an existing Library entry instead of adding a new one. */
+  entryId?: number;
+}
+
+/** Paints a restored cut-out into the Photo result stage without inference. */
+function showRestoredResult(canvas: HTMLCanvasElement): void {
+  invalidateActiveJob();
+  clearOutput();
+  lastResultCanvas = canvas;
+  productOffset = { x: 0, y: 0 };
+  lastPreviewCanvas = previewCanvas(canvas);
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
+  lastResultAlpha = alphaBytesFromCanvas(canvas);
+  resultRevision += 1;
+  scenePanel.refreshProduct(true);
+  resultSettingsKey = engineSettingsKey();
+  outputSection.hidden = false;
+  renderResultPreview();
+  applyFormatUi();
+  studioResult();
+  updateReprocessButton();
+  storeLibraryResult(canvas);
+}
+
+/** A stored project that cannot be read would otherwise leave the previous
+ *  result on screen and silently ignore the click. Drop the broken card and
+ *  leave the studio usable for another photo. */
+async function discardBrokenProject(
+  id: string,
+  options: RestoreProjectOptions,
+  reason: string,
+): Promise<void> {
+  await deleteProject(id).catch(() => {});
+  const entryId = options.entryId;
+  if (entryId != null) {
+    libraryProjectIds.delete(entryId);
+    libraryBlobs.delete(entryId);
+    libraryResultBlobs.delete(entryId);
+    libraryChecked.delete(entryId);
+    if (currentPhotoLibraryId === entryId) currentPhotoLibraryId = null;
+    if (currentRunStoredEntryId === entryId) currentRunStoredEntryId = null;
+    applySession({ type: 'remove', id: entryId });
+  } else if (activeProjectId === id) {
+    setActiveProjectId(null);
+  }
+  log(`ERROR: could not reopen the saved photo (${reason}). Add the photo again.`);
+}
+
+async function imageFromBlob(blob: Blob): Promise<{ img: HTMLImageElement; url: string }> {
+  const url = URL.createObjectURL(blob);
+  try {
+    return { img: await loadImageElement(url), url };
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+}
+
+/** Rebuilds one stored project: source photo, result pixels and edit layers. */
+async function restoreWorkspaceProject(
+  id: string,
+  options: RestoreProjectOptions = {},
+): Promise<boolean> {
+  if (!workspacePersistenceEnabled()) return false;
+  let artifacts = await loadProjectArtifacts(id).catch(() => null);
+  if (!artifacts) {
+    // A transient database error should not cost the user the project.
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    artifacts = await loadProjectArtifacts(id).catch(() => null);
+  }
+  if (!artifacts) {
+    await discardBrokenProject(id, options, 'the saved data is missing');
+    return false;
+  }
   const meta = (await listProjects().catch(() => [])).find((p) => p.id === id) ?? null;
 
-  const sourceUrl = URL.createObjectURL(artifacts.sourceBlob);
+  let sourceBlob = artifacts.sourceBlob;
+  let sourceUrl = '';
   let img: HTMLImageElement;
   try {
-    img = await loadImageElement(sourceUrl);
+    ({ img, url: sourceUrl } = await imageFromBlob(sourceBlob));
   } catch {
-    URL.revokeObjectURL(sourceUrl);
-    return;
+    // A same-session card still has its picked File in memory; prefer it over
+    // dropping a card whose stored source went stale.
+    const fallback = options.entryId != null ? libraryBlobs.get(options.entryId) : null;
+    if (!fallback) {
+      await discardBrokenProject(id, options, 'the saved photo could not be read');
+      return false;
+    }
+    try {
+      ({ img, url: sourceUrl } = await imageFromBlob(fallback));
+      sourceBlob = fallback;
+    } catch {
+      await discardBrokenProject(id, options, 'the saved photo could not be read');
+      return false;
+    }
   }
   const sourceCanvas = canvasFromImage(img);
   const ctx = sourceCanvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     URL.revokeObjectURL(sourceUrl);
-    return;
+    await discardBrokenProject(id, options, 'the saved photo could not be read');
+    return false;
   }
   const image = ctx.getImageData(0, 0, sourceCanvas.width, sourceCanvas.height);
 
@@ -3730,67 +5189,159 @@ async function restorePersistedProject(): Promise<void> {
   }
   clearOutput();
 
-  const libUrl = URL.createObjectURL(artifacts.sourceBlob);
-  const entryId = session.nextId;
+  const entryId = options.entryId ?? session.nextId;
   currentPhotoLibraryId = entryId;
-  libraryBlobs.set(entryId, artifacts.sourceBlob);
+  libraryBlobs.set(entryId, sourceBlob);
   libraryProjectIds.set(entryId, id);
-  applySession({
-    type: 'add',
-    name: currentImageName,
-    width: image.width,
-    height: image.height,
-    originalUrl: libUrl,
-    createdAt: meta?.createdAt ?? Date.now(),
-  });
+  if (options.entryId != null) {
+    applySession({ type: 'activate', id: entryId });
+  } else {
+    applySession({
+      type: 'add',
+      name: currentImageName,
+      width: image.width,
+      height: image.height,
+      originalUrl: URL.createObjectURL(sourceBlob),
+      createdAt: meta?.createdAt ?? Date.now(),
+    });
+  }
+
+  if (!artifacts.resultBlob && artifacts.maskBuffer.byteLength === 0) {
+    // A photo added to the Library but never processed: it is already on the
+    // input stage, so just bring the user back to it.
+    currentRunStoredEntryId = null;
+    // Mirror loadImageFromFile so the input phase (and its play button) is
+    // active even when the previous view was a result.
+    studioSelectImage();
+    setStudioTab('step', true);
+    log(`Reopened library photo "${currentImageName}" (not processed yet).`);
+    return true;
+  }
 
   let resultCanvas: HTMLCanvasElement | null = null;
-  let preview: HTMLCanvasElement | null = null;
+  let resultPreview: HTMLCanvasElement | null = null;
   let resultMask: Uint8ClampedArray | null = null;
 
   if (artifacts.resultBlob) {
     const resultUrl = URL.createObjectURL(artifacts.resultBlob);
     try {
-      const resultImg = await loadImageElement(resultUrl);
-      resultCanvas = canvasFromImage(resultImg);
-      preview = previewCanvas(resultCanvas);
+      resultCanvas = canvasFromImage(await loadImageElement(resultUrl));
+      resultPreview = previewCanvas(resultCanvas);
+    } catch {
+      resultCanvas = null;
+      resultPreview = null;
     } finally {
       URL.revokeObjectURL(resultUrl);
     }
   } else if (artifacts.maskBuffer.byteLength > 0) {
-    const inputSize =
-      artifacts.inputSize || Math.round(Math.sqrt(artifacts.maskWidth * artifacts.maskHeight)) || MODEL_SIZE;
-    if (artifacts.maskFullRes) {
-      // Tiled runs store the already-adjusted full-resolution mask, so it must
-      // not go through recovery/thresholding a second time.
-      resultMask = new Uint8ClampedArray(artifacts.maskBuffer);
-    } else {
-      const raw = new Uint8Array(artifacts.maskBuffer);
-      const probabilities = new Float32Array(raw.length);
-      for (let i = 0; i < raw.length; i++) probabilities[i] = raw[i] / 255;
-      const rect = letterboxRect(image.width, image.height, inputSize);
-      const cropped = cropLetterboxMask(probabilityToMask(probabilities), inputSize, rect);
-      const fullMask = upscaleMask(cropped, rect.width, rect.height, image.width, image.height);
-      const { mask: recovered } = recoverForegroundMask(image, fullMask, {
-        minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
-      });
-      resultMask = applyMaskAdjust(recovered, image.width, image.height, maskAdjust);
+    try {
+      const inputSize =
+        artifacts.inputSize || Math.round(Math.sqrt(artifacts.maskWidth * artifacts.maskHeight)) || MODEL_SIZE;
+      if (artifacts.maskFullRes) {
+        // Tiled runs store the already-adjusted full-resolution mask, so it must
+        // not go through recovery/thresholding a second time.
+        resultMask = new Uint8ClampedArray(artifacts.maskBuffer);
+      } else {
+        const raw = new Uint8Array(artifacts.maskBuffer);
+        const probabilities = new Float32Array(raw.length);
+        for (let i = 0; i < raw.length; i++) probabilities[i] = raw[i] / 255;
+        const rect = letterboxRect(image.width, image.height, inputSize);
+        const cropped = cropLetterboxMask(probabilityToMask(probabilities), inputSize, rect);
+        const fullMask = upscaleMask(cropped, rect.width, rect.height, image.width, image.height);
+        const { mask: recovered } = recoverForegroundMask(image, fullMask, {
+          minIslandFraction: islandFraction(refineConfig.cleanup.islandCleanup),
+        });
+        resultMask = applyMaskAdjust(
+          sharpenAlphaTransition(recovered),
+          image.width,
+          image.height,
+          maskAdjust,
+        );
+      }
+      const composed = await composeResult(image, resultMask);
+      resultCanvas = composed.canvas;
+      resultPreview = composed.preview;
+    } catch {
+      resultCanvas = null;
+      resultPreview = null;
+      resultMask = null;
     }
-    const composed = await composeResult(image, resultMask);
-    resultCanvas = composed.canvas;
-    preview = composed.preview;
   }
 
-  if (!resultCanvas || !preview) return;
+  if (!resultCanvas || !resultPreview) {
+    // The source is valid, so keep the photo on the input stage and let the
+    // user rebuild the cut-out instead of leaving the previous result.
+    currentRunStoredEntryId = null;
+    studioSelectImage();
+    setStudioTab('step', true);
+    log(
+      `WARNING: the saved cut-out for "${currentImageName}" could not be rebuilt; press play to run it again.`,
+    );
+    return true;
+  }
   beginLibraryRun();
   restoringWorkspace = true;
   try {
-    finishResult(resultCanvas, preview, `${image.width}x${image.height}`, 'final', resultMask);
+    // A reopened entry already has a card: its result replaces the placeholder
+    // thumbnail instead of adding a second version.
+    if (options.entryId != null) currentRunStoredEntryId = options.entryId;
+    if (artifacts.resultBlob) showRestoredResult(resultCanvas);
+    else finishResult(resultCanvas, resultPreview, `${image.width}x${image.height}`, 'final', resultMask);
+    if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(lastResultCanvas ?? resultCanvas);
+    await applyEditState(artifacts.editState);
+    resetPhotoHistory('Restored project');
   } finally {
     restoringWorkspace = false;
   }
-  if (!resultMask) lastResultAlpha = alphaBytesFromCanvas(resultCanvas);
-  log('Restored the last workspace from this device.');
+  log(
+    options.entryId != null
+      ? 'Reopened the saved project with its edits and layers.'
+      : 'Restored the last workspace from this device.',
+  );
+  return true;
+}
+
+/** Rebuilds the last active project on boot from the stored source + mask. */
+async function restorePersistedProject(): Promise<void> {
+  if (!workspacePersistenceEnabled()) return;
+  const id = readActiveProjectId();
+  if (!id) return;
+  const restored = await restoreWorkspaceProject(id);
+  if (!restored) setActiveProjectId(null);
+}
+
+/** Lists the stored projects in the Library. Pixels load lazily when a card is
+ *  opened, so a reload still shows every photo this device processed. */
+async function hydrateLibraryFromWorkspace(): Promise<void> {
+  if (!workspacePersistenceEnabled()) return;
+  const projects = await listProjects().catch(() => []);
+  if (!projects.length) return;
+  const known = new Set(libraryProjectIds.values());
+  let added = 0;
+  // `add` prepends, so iterate oldest first to leave the newest card on top.
+  for (const project of [...projects].reverse()) {
+    if (known.has(project.id) || !project.thumbnailBlob) continue;
+    const url = URL.createObjectURL(project.thumbnailBlob);
+    const entryId = session.nextId;
+    libraryProjectIds.set(entryId, project.id);
+    applySession({
+      type: 'add',
+      name: project.name,
+      width: project.width,
+      height: project.height,
+      originalUrl: url,
+      createdAt: project.createdAt,
+    });
+    // An unprocessed library photo keeps its thumbnail as the card image but
+    // has no cut-out, so it reopens ready for inference.
+    if (project.hasResult !== false) applySession({ type: 'set-result', id: entryId, resultUrl: url });
+    added += 1;
+  }
+  // Hydration activates each added card; put the photo on screen back on top.
+  if (currentPhotoLibraryId !== null) {
+    applySession({ type: 'activate', id: currentPhotoLibraryId });
+  }
+  if (added > 0) log(`Library: restored ${added} saved project(s) from this device.`);
 }
 
 function applyLibrarySaveUi(): void {
@@ -3806,11 +5357,59 @@ function applyLibrarySaveUi(): void {
   }
 }
 
-function closeLibraryMenu(): void {
-  if (!libraryMenuEl || !libraryMenuBtn) return;
-  libraryMenuEl.hidden = true;
-  libraryMenuBtn.setAttribute('aria-expanded', 'false');
+function closePhotoMenu(): void {
+  photoTabMenu.close();
 }
+
+/** Reflects the Photo menu's two display toggles and the ruler layout flag. */
+function applyPhotoMenuUi(): void {
+  if (photoEditorModeToggleEl) {
+    photoEditorModeToggleEl.setAttribute('aria-checked', String(photoEditorMode));
+    photoEditorModeToggleEl.dataset.off = String(!photoEditorMode);
+  }
+  if (photoEditorModeStateEl) photoEditorModeStateEl.textContent = photoEditorMode ? 'On' : 'Off';
+  if (photoRulersToggleEl) {
+    photoRulersToggleEl.setAttribute('aria-checked', String(photoRulersVisible));
+    photoRulersToggleEl.dataset.off = String(!photoRulersVisible);
+  }
+  if (photoRulersStateEl) photoRulersStateEl.textContent = photoRulersVisible ? 'On' : 'Off';
+  if (photoStageShellEl) photoStageShellEl.dataset.rulers = photoRulersVisible ? 'on' : 'off';
+}
+
+/** Editor mode is one switch for the whole editing chrome: the action strip and
+ *  the tool sidebar appear and disappear together. */
+function setPhotoEditorMode(on: boolean): void {
+  photoEditorMode = on;
+  savePref(LS_PHOTO_EDITOR_MODE, on);
+  if (!on) closeActivePhotoTool();
+  setPhotoSidebarOpen(on);
+  applyPhotoMenuUi();
+  renderStudioView();
+  log(`Editor mode ${on ? 'enabled' : 'disabled'}.`);
+}
+
+function setPhotoRulersVisible(visible: boolean): void {
+  photoRulersVisible = visible;
+  savePref(LS_PHOTO_RULERS, visible);
+  applyPhotoMenuUi();
+  if (visible) renderPhotoRulers();
+  log(`Rulers ${visible ? 'shown' : 'hidden'}.`);
+}
+
+photoMenuNewEl?.addEventListener('click', () => {
+  closePhotoMenu();
+  chooseFile();
+});
+photoMenuDownloadEl?.addEventListener('click', () => {
+  closePhotoMenu();
+  if (downloadImageBtn.hidden || !downloadImageBtn.getAttribute('href')) {
+    log('Process a photo before downloading.');
+    return;
+  }
+  downloadImageBtn.click();
+});
+photoEditorModeToggleEl?.addEventListener('click', () => setPhotoEditorMode(!photoEditorMode));
+photoRulersToggleEl?.addEventListener('click', () => setPhotoRulersVisible(!photoRulersVisible));
 
 function deleteSelectedLibrary(): void {
   const ids = [...libraryChecked];
@@ -3837,21 +5436,6 @@ libraryFileInput?.addEventListener('change', () => {
   if (files.length) void addLibraryFiles(files);
 });
 libraryClearBtn?.addEventListener('click', deleteSelectedLibrary);
-libraryMenuBtn?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (!libraryMenuEl || !libraryMenuBtn) return;
-  const open = libraryMenuEl.hidden;
-  libraryMenuEl.hidden = !open;
-  libraryMenuBtn.setAttribute('aria-expanded', String(open));
-});
-libraryMenuEl?.addEventListener('click', (e) => e.stopPropagation());
-document.addEventListener('click', () => closeLibraryMenu());
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && libraryMenuEl && !libraryMenuEl.hidden) {
-    closeLibraryMenu();
-    libraryMenuBtn?.focus();
-  }
-});
 
 librarySaveToggleEl?.addEventListener('click', () => {
   librarySavingEnabled = !librarySavingEnabled;
@@ -3876,7 +5460,6 @@ libraryExportSelectedBtn?.addEventListener('click', () => void exportSelectedLib
 librarySendAutomationBtn?.addEventListener('click', () => {
   const chosen = session.entries
     .filter((entry) => libraryChecked.has(entry.id))
-    .slice(0, AUTOMATION_QUEUE_LIMIT)
     .map((entry) => ({
       id: entry.id,
       name: entry.name,
@@ -3904,11 +5487,17 @@ async function loadImageFromFile(
   addToLibrary = librarySavingEnabled,
   autoProcess = true,
 ): Promise<void> {
+  flushDeferredNotice();
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
-  const typeCheck = validateFileTypeAndSize(file);
+  const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
   if (!typeCheck.ok) {
     error(typeCheck.reason, 'upload');
+    return;
+  }
+  const decodeCheck = await preDecodeDimensionCheck(file);
+  if (!decodeCheck.ok) {
+    error(decodeCheck.reason, 'upload');
     return;
   }
   const url = URL.createObjectURL(file);
@@ -4071,13 +5660,20 @@ function settleModel(error: string | null): void {
 // is a pause, not a failure: reject the waiters so a run in flight settles, then
 // re-arm the confirmation prompt so the user can resume on mobile data (or wait
 // for Wi-Fi, which the periodic loop handles).
-function handleModelCancel(): void {
+function handleModelCancel(reason = 'metered'): void {
   modelLoadInFlight = false;
   updateConsoleBusy();
   window.smokeModelPaused = true;
-  for (const w of modelWaiters.splice(0)) w.reject(new MeteredPauseError());
   setSelectorsDisabled(false);
   endProcPhase();
+  if (reason === 'offline') {
+    pendingModelResume = true;
+    for (const w of modelWaiters.splice(0)) w.reject(new OfflinePauseError());
+    log('Model download paused: offline. It will resume when the connection returns.');
+    setStage('Offline — the model download will resume when you reconnect.');
+    return;
+  }
+  for (const w of modelWaiters.splice(0)) w.reject(new MeteredPauseError());
   log('Model download paused: the connection switched to mobile data.');
   showMeteredPausePrompt();
 }
@@ -4088,6 +5684,13 @@ class MeteredPauseError extends Error {
   constructor() {
     super('Model download paused for a metered connection.');
     this.name = 'MeteredPauseError';
+  }
+}
+
+class OfflinePauseError extends Error {
+  constructor() {
+    super('Model download paused while offline.');
+    this.name = 'OfflinePauseError';
   }
 }
 
@@ -4114,64 +5717,47 @@ function autoStartIfReady(): void {
  */
 function startProcessing(): void {
   if (!currentImageData || studioView.running) return;
+  flushDeferredNotice();
   setSidebarCollapsed(true);
   setStudioTab('step', true);
   void runSmoke();
 }
 
+let assetCacheListenerAttached = false;
+
 async function initWorker(): Promise<void> {
-  // Persist the model + WASM runtime before the inference worker starts, so the
-  // worker's own fetches are served from the cache on every visit after the first.
-  const cachedBefore = await cachedAssetCount();
-  const cacheStatus = await ensureAssetCache(log);
-  if (cacheStatus === 'controlling') {
-    log(
-      cachedBefore > 0
-        ? `Asset cache ready (${cachedBefore} artifact(s) already on this device).`
-        : 'Asset cache ready. First visit: the model downloads once and is kept on this device.',
-    );
-  }
-  onAssetCacheMessage((msg) => {
-    if (msg.kind === 'asset-cached') log(`Cached for next visit: ${new URL(msg.url).pathname}`);
+  // Register the asset cache in the background. The model no longer waits for
+  // the service worker to install and claim: the worker fetches the remote asset
+  // URL directly (CORS + Range), and the SW cache is only the fallback path for
+  // the same-origin URL.
+  void ensureAssetCache(log).then((cacheStatus) => {
+    if (cacheStatus !== 'controlling') return;
+    void cachedAssetCount().then((cachedBefore) => {
+      log(
+        cachedBefore > 0
+          ? `Asset cache ready (${cachedBefore} artifact(s) already on this device).`
+          : 'Asset cache ready. First visit: the model downloads once and is kept on this device.',
+      );
+    });
   });
+  if (!assetCacheListenerAttached) {
+    assetCacheListenerAttached = true;
+    onAssetCacheMessage((msg) => {
+      if (msg.kind === 'asset-cached') log(`Cached for next visit: ${new URL(msg.url).pathname}`);
+    });
+  }
   if (ASSET_BASE) log('Heavy assets are served from the configured asset host.');
 
-  // Initialize new architecture InferenceProviderManager
-  // This replaces the legacy worker-based inference
-  const wasmUrl = '/wasm/';
-  const webgpuWasmUrl = '/wasm/';
-  const modelUrl = selectedModel?.url || '';
-  
-  inferenceManager = new InferenceProviderManager(wasmUrl, webgpuWasmUrl, modelUrl);
-  
-  // Detect capabilities (WebGPU, WASM SIMD, etc.)
-  const capabilities = inferenceManager.getCapabilities();
-  log(`Inference capabilities: WebGPU=${capabilities.webgpu}, WASM SIMD=${capabilities.wasmSimd}, WASM Threads=${capabilities.wasmThreads}`);
-  
-  // Initialize the providers with the selected model
-  if (selectedModel) {
-    // Convert selectedModel to SchemaModel format for the provider manager
-    const schemaModel: SchemaModel = {
-      id: selectedModel.id,
-      aliases: [],
-      file: selectedModel.id + '.onnx',
-      size: selectedModel.size,
-      sha256: selectedModel.sha256,
-      label: selectedModel.id,
-      description: `Model ${selectedModel.id}`,
-      inputSize: selectedModel.inputSize,
-      outputIsProbability: selectedModel.outputIsProbability,
-      default: selectedModel.id === defaultModelId(models),
-      url: selectedModel.url,
-      status: 'active',
-    };
-    
-    await inferenceManager.initializeProviders(schemaModel);
-    const provider = inferenceManager.getCurrentProvider();
-    log(`Inference provider initialized: ${provider?.name} (${provider?.id})`);
-  }
-  
-  // Legacy worker for backward compatibility during migration
+  // The worker owns the runtime and the model; do not import onnxruntime-web on
+  // the main thread. It used to pull a second ORT bundle (and a duplicate 27 MB
+  // jsep wasm) into the build before the worker had even started.
+  log(
+    `Inference capabilities: WebGPU=${webGpuUsable()}, WASM threads=${window.crossOriginIsolated === true}`,
+  );
+
+  // The model itself is loaded lazily through the metered-gated path
+  // (`autoLoadModel` → the inference worker's `set-model`).
+
   // Classic worker (plain JS in /public) so onnxruntime-web's wasm loaders are
   // fetched as static files instead of being transformed by Vite. The runtime
   // bundle is chosen here: any selectable GPU adapter means the WebGPU-capable
@@ -4224,6 +5810,9 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     fallbackReason = msg.fallbackReason ?? null;
     window.smokeProvider = msg.provider;
     window.smokeModelId = loadedModelId;
+    window.smokeModelSha256 = msg.sha256 ?? null;
+    window.smokeModelVerified = msg.verified === true;
+    if (msg.verified) log('Model SHA-256 verified.');
     announcedLog.push(msg.provider);
     updateEnginePill();
     // Model loading is done.
@@ -4234,6 +5823,9 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     );
     setSelectorsDisabled(false);
     settleModel(null);
+    noteSelectedModelReady(loadedModelId);
+  } else if (msg.kind === 'model-persisted') {
+    log('Model saved on this device for the next visit.');
   } else if (msg.kind === 'adapter-warning') {
     log(`WARNING: ${msg.message}`);
   } else if (msg.kind === 'provider-restart') {
@@ -4260,10 +5852,23 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     else handleResultReady(msg);
   } else if (msg.kind === 'error') {
     if (msg.cancelled) {
-      // A deliberate stop (the connection became metered). Not a failure: the
-      // page re-arms the download confirmation instead of an error recovery,
-      // and a run that was waiting on the model just pauses.
-      handleModelCancel();
+      // A deliberate stop (metered switch or offline). Not a failure: the page
+      // pauses instead of showing an error recovery, and resumes by itself.
+      handleModelCancel(msg.message);
+      return;
+    }
+    if (navigator.onLine === false && classifyError(msg.message) === 'download') {
+      // The network disappeared mid-download. Keep the partial bytes and wait
+      // for the online event instead of showing a reload/try-again panel.
+      pendingModelResume = true;
+      modelLoadInFlight = false;
+      updateConsoleBusy();
+      window.smokeModelPaused = true;
+      setSelectorsDisabled(false);
+      endProcPhase();
+      for (const w of modelWaiters.splice(0)) w.reject(new OfflinePauseError());
+      setStage('Offline — the model download will resume when you reconnect.');
+      log('Model download interrupted: offline. Partial bytes are kept; the download resumes automatically.');
       return;
     }
     // Errors tied to a run are delivered through that run's promise, so the
@@ -4438,7 +6043,12 @@ function compositeAndRefine(
   maskRecoveryTriggered = recovered;
   // Apply the user's mask threshold/feather at full destination resolution (the
   // values are percentages/pixels of the *output* mask).
-  const stage1Mask = applyMaskAdjust(recoveredMask, image.width, image.height, maskAdjust);
+  const stage1Mask = applyMaskAdjust(
+      sharpenAlphaTransition(recoveredMask),
+      image.width,
+      image.height,
+      maskAdjust,
+    );
   const guide = lumaFromRgba(image.data);
   const refineEnabled = refineConfig.enabled;
   // Refinement must operate on the same mask Stage 1 painted, so a flood-fill
@@ -4617,7 +6227,12 @@ async function refineAndFinalize(
     // threshold/feather, then composite. The flood-fill recovery guard was
     // already applied to the input mask (see compositeAndRefine), so the refined
     // alpha is derived from the recovered mask and is not re-run here.
-    let refinedMask = applyMaskAdjust(alphaToBytes(outcome.alpha), image.width, image.height, maskAdjust);
+    let refinedMask = applyMaskAdjust(
+        sharpenAlphaTransition(alphaToBytes(outcome.alpha)),
+        image.width,
+        image.height,
+        maskAdjust,
+      );
     // Refinement re-grows small islands from the soft alpha, so the recovery's
     // despeckle has to run again on its output — and only for a recovery, so a
     // model mask is never altered.
@@ -4669,23 +6284,33 @@ function finishResult(
   phase: 'preview' | 'final' = 'final',
   mask: Uint8ClampedArray | null = null,
 ): void {
-  lastResultCanvas = canvas;
-  productOffset = { x: 0, y: 0 };
-  lastPreviewCanvas = preview;
-  lastResultImageData = currentImageData;
-  resultCompareBeforeUrl = null;
-  // The mask is optional (a preview or a worker path may not return one), but
-  // retouch needs the alpha channel; derive it from the canvas when absent.
-  lastResultAlpha = mask ? new Uint8ClampedArray(mask) : alphaBytesFromCanvas(canvas);
-  resultRevision += 1;
-  scenePanel.refreshProduct(true);
-  // Add (or update) this run's session-library entry with the pixels shown.
-  storeLibraryResult(canvas);
-
+  // A fresh inference replaces the pixels, so the editable text layer is gone
+  // (the user can add text again to the new cut-out).
+  clearTextSession();
   const ctx = canvas.getContext('2d')!;
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const alpha = outputAlphaStats(data, 4, 3);
   const verdict = classifyOutputAlpha(alpha);
+  // Crop the result canvas to the tight bounding box of the alpha channel
+  // so the product layer dimensions match the product contour, not the original
+  // image. A washed result carries a faint whole-frame ghost; a stricter floor
+  // keeps that haze out of the product bounds the resize tool reports.
+  const bboxThreshold = verdict === 'washed' ? PRODUCT_BBOX_ALPHA_THRESHOLD : 1;
+  const { canvas: croppedCanvas } = cropCanvasToAlphaBBox(canvas, bboxThreshold);
+  const { canvas: croppedPreview } = cropCanvasToAlphaBBox(preview, bboxThreshold);
+  
+  lastResultCanvas = croppedCanvas;
+  productOffset = { x: 0, y: 0 };
+  lastPreviewCanvas = croppedPreview;
+  lastResultImageData = currentImageData;
+  resultCompareBeforeUrl = null;
+  // The mask is optional (a preview or a worker path may not return one), but
+  // retouch needs the alpha channel; derive it from the canvas when absent.
+  lastResultAlpha = mask ? new Uint8ClampedArray(mask) : alphaBytesFromCanvas(croppedCanvas);
+  resultRevision += 1;
+  scenePanel.refreshProduct(true);
+  // Add (or update) this run's session-library entry with the pixels shown.
+  storeLibraryResult(croppedCanvas);
 
   // The compare view pairs the original photo with the current composite.
   // Preview + compare "after" are painted from the stored cut-out onto the chosen
@@ -4703,6 +6328,7 @@ function finishResult(
     studioResult();
     markJobSettled();
     queuePersistProject(canvas, mask);
+    resetPhotoHistory('Cut-out');
   } else {
     // The Stage-1 preview is already exportable; only the label differs.
     setConsoleStatus('Preview ready — refining edges…', true);
@@ -4806,11 +6432,23 @@ function loadSelectedModel(): void {
   window.smokeModelPaused = false;
   window.smokeModelId = selectedModel.id;
   window.smokeProvider = selectedProvider;
+  const directModelUrl = /^https?:/i.test(selectedModel.url)
+    ? selectedModel.url
+    : ASSET_BASE
+      ? assetUrl(selectedModel.url)
+      : null;
+  window.smokeModelUrl = selectedModel.url;
+  window.smokeModelDirectUrl = directModelUrl;
+  window.smokeModelSha256 = selectedModel.sha256 ?? null;
+  window.smokeModelVerified = false;
   workerResponded = false;
   resetProgressClock();
   hideRecovery();
   setConsoleStatus(`Loading model ${selectedModel.id}…`, true);
-  log(`Loading model: ${selectedModel.id} (${selectedModel.url})`);
+  log(
+    `Loading model: ${selectedModel.id} (${selectedModel.url})` +
+      (directModelUrl ? ` — direct ${directModelUrl}` : ''),
+  );
   const force = providerForceFor(selectedProvider);
   if (overrideProvider) {
     log(`Provider forced to: ${overrideProvider} (retry after a GPU failure)`);
@@ -4818,16 +6456,30 @@ function loadSelectedModel(): void {
   } else if (forcedProvider) log(`Provider forced to: ${forcedProvider} (from ?provider=)`);
   else if (force === 'wasm') log('Provider: CPU (WASM)');
   setSelectorsDisabled(true);
+  const deviceMobile = readDeviceMobile();
   worker.postMessage({
     kind: 'set-model',
     modelUrl: selectedModel.url,
+    // The worker tries this absolute URL first so the model no longer waits for
+    // the service worker to install/claim; a failure falls back to modelUrl.
+    directModelUrl,
+    // Pins the on-device cache to this manifest revision and is verified before
+    // the session is built.
+    sha256: selectedModel.sha256,
     inputSize: selectedModel.inputSize,
     outputIsProbability: selectedModel.outputIsProbability,
+    outputNormalization: selectedModel.outputNormalization,
     forceProvider: force,
     modelId: selectedModel.id,
     // Lets the worker use a shorter warm-run watchdog on a phone (see
     // MOBILE_WEBGPU_TIMEOUT_MS in public/inference-worker.js).
-    mobile: readDeviceMobile(),
+    mobile: deviceMobile,
+    // Warm the GPU only for an adapter classifyGpuAdapter() approved; a forced
+    // or unverified adapter must not run an extra inference by default.
+    warmup: webGpuUsable(),
+    lowMemory:
+      deviceMobile ||
+      ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4,
   });
 
   // The worker answers a set-model with a 'queued' progress message immediately,
@@ -4872,6 +6524,10 @@ function webGpuSelectable(): boolean {
 
 // The header chip reports the runtime that is actually executing (falling back to
 // the selected one before the worker has reported), in plain CPU/GPU terms.
+// Clicking it swaps that runtime label for the live engine-usage percentage and
+// back, so the chip doubles as a quick CPU/GPU load readout.
+let enginePillShowsPercent = false;
+
 function updateEnginePill(): void {
   if (!enginePillEl) return;
   const reported = window.smokeProvider;
@@ -4881,148 +6537,261 @@ function updateEnginePill(): void {
       : reported === 'webgpu' || reported === 'wasm'
         ? reported
         : selectedProvider;
-  const label = runtime === 'webgpu' ? 'GPU' : 'CPU';
   enginePillEl.dataset.runtime = runtime;
   enginePillEl.dataset.busy = String(studioView.running);
+  const runtimeLabel = runtime === 'webgpu' ? 'GPU' : 'CPU';
+  const label = enginePillShowsPercent ? `${Math.round(engineLoadPercent)}%` : runtimeLabel;
   if (enginePillLabelEl) enginePillLabelEl.textContent = label;
-  enginePillEl.setAttribute('aria-label', `Execution runtime: ${label}`);
-  enginePillEl.title = studioView.running ? `Running on ${label}` : `Active execution runtime: ${label}`;
-  if (enginePopoverOpen) renderEnginePopover();
+  enginePillEl.setAttribute(
+    'aria-label',
+    enginePillShowsPercent
+      ? `Execution runtime: ${runtimeLabel}, usage ${Math.round(engineLoadPercent)}%`
+      : `Execution runtime: ${runtimeLabel}`,
+  );
+  enginePillEl.title = enginePillShowsPercent
+    ? `${Math.round(engineLoadPercent)}% ${runtimeLabel} usage — click to show the runtime`
+    : studioView.running
+      ? `Running on ${runtimeLabel}`
+      : `Active execution runtime: ${runtimeLabel}`;
 }
 
-function formatMemory(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
-  const mb = bytes / 1048576;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
-}
+// 100 ms samples with momentum: the readout starts at 0% when idle and glides
+// toward the engine's real utilisation instead of jumping in tens.
+window.setInterval(() => {
+  const busy = studioView.running || studioView.refining || modelLoadInFlight;
+  engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
+  if (enginePillShowsPercent) updateEnginePill();
+}, RUNTIME_LOAD_SAMPLE_MS);
 
-function readHeapUsage(): { used: number; limit: number } | null {
-  const memory = (
-    performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }
-  ).memory;
-  if (!memory || !memory.jsHeapSizeLimit) return null;
-  return { used: memory.usedJSHeapSize, limit: memory.jsHeapSizeLimit };
-}
-
-function engineRuntimeLabel(): string {
-  return enginePillEl?.dataset.runtime === 'webgpu' ? 'GPU (WebGPU)' : 'CPU (WASM)';
-}
-
-// The chip is a status control, not a settings menu: it opens a small card with
-// what the engine is doing and how much memory the tab is using.
-function renderEnginePopover(): void {
-  if (!enginePopoverEl) return;
-  const rows: Array<[string, string]> = [];
-  const status = studioView.running
-    ? studioView.percent === null
-      ? 'Working'
-      : `Working · ${studioView.percent}%`
-    : studioView.refining
-      ? 'Refining edges'
-      : 'Idle';
-  rows.push(['Status', status]);
-  rows.push(['Runtime', engineRuntimeLabel()]);
-  rows.push([
-    'Model',
-    selectedModel ? `${selectedModel.label} · ${formatMemory(selectedModel.size)}` : 'Not loaded yet',
-  ]);
-  if (gpuState?.adapter) rows.push(['GPU adapter', gpuState.adapter]);
-  if (navigator.hardwareConcurrency) rows.push(['CPU threads', String(navigator.hardwareConcurrency)]);
-  const heap = readHeapUsage();
-  if (heap) rows.push(['JS heap', `${formatMemory(heap.used)} / ${formatMemory(heap.limit)}`]);
-
-  enginePopoverEl.replaceChildren();
-  const title = document.createElement('div');
-  title.className = 'enginePopoverTitle';
-  title.append(document.createTextNode('Runtime status'));
-  const badge = document.createElement('span');
-  badge.className = 'enginePopoverBadge';
-  badge.textContent = engineRuntimeLabel();
-  title.append(badge);
-  enginePopoverEl.append(title);
-
-  const list = document.createElement('dl');
-  list.className = 'enginePopoverRows';
-  for (const [key, value] of rows) {
-    const dt = document.createElement('dt');
-    dt.textContent = key;
-    const dd = document.createElement('dd');
-    dd.textContent = value;
-    dd.title = value;
-    list.append(dt, dd);
-  }
-  enginePopoverEl.append(list);
-
-  if (heap) {
-    const bar = document.createElement('div');
-    bar.className = 'enginePopoverBar';
-    const fill = document.createElement('span');
-    fill.className = 'enginePopoverBarFill';
-    fill.style.width = `${Math.min(100, Math.round((heap.used / heap.limit) * 100))}%`;
-    bar.append(fill);
-    enginePopoverEl.append(bar);
-  }
-}
-
-function positionEnginePopover(): void {
-  if (!enginePopoverEl || !enginePillEl) return;
-  const margin = 8;
-  const width = Math.min(304, window.innerWidth - margin * 2);
-  enginePopoverEl.style.width = `${width}px`;
-  const height = enginePopoverEl.offsetHeight;
-  const rect = enginePillEl.getBoundingClientRect();
-  const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin));
-  let top = rect.bottom + 8;
-  if (top + height > window.innerHeight - margin) {
-    top = Math.max(margin, rect.top - height - 8);
-  }
-  enginePopoverEl.style.left = `${left}px`;
-  enginePopoverEl.style.top = `${top}px`;
-}
-
-function setEnginePopoverOpen(open: boolean): void {
-  if (!enginePopoverEl || !enginePillEl) return;
-  enginePopoverOpen = open;
-  if (open) {
-    renderEnginePopover();
-    enginePopoverEl.hidden = false;
-    enginePillEl.setAttribute('aria-expanded', 'true');
-    positionEnginePopover();
-  } else {
-    enginePopoverEl.hidden = true;
-    enginePillEl.setAttribute('aria-expanded', 'false');
-  }
-}
-
+// The chip is a status toggle, not a menu: each click swaps the runtime name
+// for the live usage percentage and back.
 enginePillEl?.addEventListener('click', (event) => {
   event.stopPropagation();
-  setEnginePopoverOpen(!enginePopoverOpen);
-});
-document.addEventListener('pointerdown', (event) => {
-  if (!enginePopoverOpen) return;
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (enginePopoverEl?.contains(target) || enginePillEl?.contains(target)) return;
-  setEnginePopoverOpen(false);
-});
-document.addEventListener(
-  'keydown',
-  (event) => {
-    if (event.key !== 'Escape' || !enginePopoverOpen) return;
-    event.stopPropagation();
-    setEnginePopoverOpen(false);
-    enginePillEl?.focus();
-  },
-  true,
-);
-window.addEventListener('resize', () => {
-  if (enginePopoverOpen) positionEnginePopover();
+  enginePillShowsPercent = !enginePillShowsPercent;
+  updateEnginePill();
 });
 
 function announceModel(): void {
   if (!selectedModel) return;
   const sizeMb = (selectedModel.size / 1048576).toFixed(0);
   log(`Model: ${selectedModel.label} — ${sizeMb} MB download, cached after the first visit`);
+}
+
+// The engine picker lists the free model plus every VIP demo pack. Selecting a
+// pack that is not cached opens a confirmation; confirming downloads it through
+// the worker's normal resumable/verified path and then makes it the active model.
+let vipDownloadStatus: { id: string; text: string } | null = null;
+const downloadedVipIds = new Set<string>();
+let pendingVipModel: VipModelPlan | null = null;
+let bypassDownloadPromptOnce = false;
+
+function vipEngineModel(plan: VipModelPlan): ModelManifestEntry {
+  return {
+    id: plan.id,
+    file: plan.url,
+    url: plan.url,
+    size: plan.weightsBytes,
+    sha256: plan.sha256,
+    label: `${plan.label} (VIP demo)`,
+    description: `${plan.task} · ${plan.license} · ${plan.sourceLabel}`,
+    inputSize: plan.inputSize,
+    outputIsProbability: plan.outputNormalization === 'none',
+    normalization: plan.normalization,
+    outputNormalization: plan.outputNormalization,
+  };
+}
+
+function freeManifestModel(): ModelManifestEntry | null {
+  if (selectedModel && !vipModelById(selectedModel.id)) return selectedModel;
+  return models.find((model) => model.default) ?? models[0] ?? null;
+}
+
+function activeVipPlan(): VipModelPlan | null {
+  return selectedModel ? (vipModelById(selectedModel.id) ?? null) : null;
+}
+
+function renderModelPicker(): void {
+  const select = document.getElementById('vipModelSelect') as HTMLSelectElement | null;
+  const summary = document.getElementById('vipModelsPlan');
+  const freeModel = freeManifestModel();
+  const activePlan = activeVipPlan();
+  if (select) {
+    select.innerHTML = '';
+    if (freeModel) {
+      const option = new Option(
+        `Free · ${freeModel.label} · ${formatVipBytes(freeModel.size)}`,
+        freeModel.id,
+        freeModel.id === selectedModel?.id,
+        freeModel.id === selectedModel?.id,
+      );
+      option.dataset.sizeBytes = String(freeModel.size);
+      select.append(option);
+    }
+    // Smallest download first, so the list reads from the lightest pack to the
+    // heaviest instead of the catalogue's flagship-first order.
+    const ordered = [...VIP_MODELS].sort((a, b) => a.weightsBytes - b.weightsBytes);
+    for (const model of ordered) {
+      const onDevice = downloadedVipIds.has(model.id);
+      const option = new Option(
+        `♛ ${model.label} — ${model.task} · ` +
+          `${formatCreditCents(model.demoRateCents)}/img · ` +
+          `${formatVipBytes(model.weightsBytes)}` +
+          (onDevice ? ' ✓ on device' : ' download'),
+        model.id,
+        model.id === selectedModel?.id,
+        model.id === selectedModel?.id,
+      );
+      option.dataset.sizeBytes = String(model.weightsBytes);
+      select.append(option);
+    }
+    select.disabled = !freeModel;
+    select.value = selectedModel?.id ?? freeModel?.id ?? '';
+  }
+  if (summary) {
+    if (activePlan) {
+      const status =
+        vipDownloadStatus && vipDownloadStatus.id === activePlan.id
+          ? vipDownloadStatus.text
+          : downloadedVipIds.has(activePlan.id)
+            ? 'on this device'
+            : `${formatVipBytes(activePlan.weightsBytes)} download`;
+      summary.textContent = `♛ ${activePlan.label} active · ${status} · ${formatCreditCents(activePlan.demoRateCents)}/image demo rate`;
+    } else {
+      summary.textContent = `Free model active · ${vipPlanSummary()}`;
+    }
+  }
+  automationPanel.refreshQuote();
+}
+
+function updateVipDownloadStatus(status: { id: string; text: string } | null): void {
+  vipDownloadStatus = status;
+  if (activeVipPlan()) renderModelPicker();
+}
+
+/** Marks packs already cached by an earlier visit so they skip the confirmation. */
+async function refreshDownloadedVipModels(): Promise<void> {
+  let changed = false;
+  await Promise.all(
+    VIP_MODELS.map(async (plan) => {
+      if (downloadedVipIds.has(plan.id)) return;
+      const cached = await isUrlCached(plan.url, plan.sha256).catch(() => false);
+      if (cached) {
+        downloadedVipIds.add(plan.id);
+        changed = true;
+      }
+    }),
+  );
+  if (changed) renderModelPicker();
+}
+
+function showVipDownloadDialog(plan: VipModelPlan): void {
+  pendingVipModel = plan;
+  if (vipDownloadTitleEl) vipDownloadTitleEl.textContent = `Download ${plan.label}?`;
+  if (vipDownloadSummaryEl) {
+    vipDownloadSummaryEl.textContent =
+      `This is a free demo download. It runs on this device and uses the $5 demo credit at ` +
+      `${formatCreditCents(plan.demoRateCents)} per image when you process a photo.`;
+  }
+  if (vipDownloadSizeEl) vipDownloadSizeEl.textContent = formatVipBytes(plan.weightsBytes);
+  if (vipDownloadRamEl) vipDownloadRamEl.textContent = formatVipBytes(plan.peakRamBytes);
+  if (vipDownloadRateEl) {
+    vipDownloadRateEl.textContent = `${formatCreditCents(plan.demoRateCents)}/image · ${vipQualityLabel(plan.qualityTier)}`;
+  }
+  if (vipDownloadLicenseEl) vipDownloadLicenseEl.textContent = `${plan.license} · ${plan.sourceLabel}`;
+  if (vipDownloadDialogEl) vipDownloadDialogEl.hidden = false;
+  vipDownloadConfirmBtn?.focus();
+}
+
+function hideVipDownloadDialog(): void {
+  if (vipDownloadDialogEl) vipDownloadDialogEl.hidden = true;
+  pendingVipModel = null;
+  renderModelPicker();
+}
+
+function activateFreeModel(): void {
+  const freeModel = freeManifestModel();
+  if (!freeModel || selectedModel?.id === freeModel.id) {
+    renderModelPicker();
+    return;
+  }
+  selectedModel = freeModel;
+  savePref(LS_MODEL, freeModel.id);
+  vipDownloadStatus = null;
+  renderModelPicker();
+  void ensureModelLoaded(true);
+}
+
+function activateVipModel(plan: VipModelPlan): void {
+  selectedModel = vipEngineModel(plan);
+  savePref(LS_MODEL, plan.id);
+  vipDownloadStatus = { id: plan.id, text: `preparing ${formatVipBytes(plan.weightsBytes)} download` };
+  renderModelPicker();
+  // The user just answered the download confirmation, so the metered-link prompt
+  // must not ask a second time for the same transfer.
+  bypassDownloadPromptOnce = true;
+  void ensureModelLoaded(true)
+    .then((ok) => {
+      if (!ok) {
+        vipDownloadStatus = { id: plan.id, text: 'download paused — reconnect to retry' };
+        renderModelPicker();
+      }
+    })
+    .finally(() => {
+      bypassDownloadPromptOnce = false;
+    });
+}
+
+async function selectVipModel(plan: VipModelPlan): Promise<void> {
+  const cached = await isUrlCached(plan.url, plan.sha256).catch(() => false);
+  if (cached) {
+    downloadedVipIds.add(plan.id);
+    activateVipModel(plan);
+    return;
+  }
+  renderModelPicker();
+  showVipDownloadDialog(plan);
+}
+
+document.getElementById('vipModelSelect')?.addEventListener('change', (event) => {
+  const select = event.target as HTMLSelectElement;
+  const id = select.value;
+  if (!id || id === selectedModel?.id) return;
+  const plan = vipModelById(id);
+  if (!plan) {
+    activateFreeModel();
+    return;
+  }
+  void selectVipModel(plan);
+});
+
+vipDownloadConfirmBtn?.addEventListener('click', () => {
+  const plan = pendingVipModel;
+  if (!plan) return;
+  hideVipDownloadDialog();
+  activateVipModel(plan);
+});
+
+vipDownloadCancelBtn?.addEventListener('click', hideVipDownloadDialog);
+vipDownloadDialogEl?.addEventListener('pointerdown', (event) => {
+  if (event.target === vipDownloadDialogEl) hideVipDownloadDialog();
+});
+
+/** Called after a successful load so the picker can mark a pack as on-device. */
+function noteSelectedModelReady(modelId: string): void {
+  savePref(LS_MODEL, modelId);
+  const plan = vipModelById(modelId);
+  if (!plan) {
+    vipDownloadStatus = null;
+    renderModelPicker();
+    return;
+  }
+  downloadedVipIds.add(plan.id);
+  vipDownloadStatus = { id: plan.id, text: 'on this device' };
+  renderModelPicker();
+  showToast(`${plan.label} is ready on this device.`, {
+    kind: 'success',
+    title: 'Model downloaded',
+  });
 }
 
 function applyProviderUi(): void {
@@ -5084,14 +6853,26 @@ function resolveProvider(): 'webgpu' | 'wasm' {
 }
 
 function resolveModel(): ModelManifestEntry {
+  const byParamVip = forcedModel ? vipModelById(forcedModel) : null;
+  if (byParamVip) {
+    log(`Model forced to: ${byParamVip.label} (VIP demo pack from ?model=)`);
+    return vipEngineModel(byParamVip);
+  }
   const byParam = resolveModelParam(models, forcedModel);
   if (byParam) {
     log(`Model forced to: ${byParam.id} (from ?model=)`);
     return byParam;
   }
-  if (forcedModel) log(`Unknown model "${forcedModel}" from ?model=; using the only served model.`);
-  // One model is served; ?model= still resolves for scripted runs, but there is
-  // no preference to honour beyond it.
+  if (forcedModel) log(`Unknown model "${forcedModel}" from ?model=; using the saved model.`);
+  // A saved VIP demo pack wins over the free default. The worker checks its
+  // on-device cache, so an offline launch can still use a pack downloaded
+  // earlier and falls back to the normal retry/pause path when it cannot.
+  const saved = loadPref<string>(LS_MODEL, (value): value is string => typeof value === 'string');
+  const savedVip = saved ? vipModelById(saved) : null;
+  if (savedVip) {
+    log(`Model: ${savedVip.label} (saved VIP demo pack)`);
+    return vipEngineModel(savedVip);
+  }
   return resolveModelParam(models, defaultModelId(models)) ?? models[0];
 }
 
@@ -5175,65 +6956,39 @@ function getPhotoPresetSettings(): PhotoPresetSettings {
     mask: { ...maskAdjust },
     background: { ...background },
     format: exportFormat,
+    engine: {
+      tileGrid,
+      refineEnabled: refineConfig.enabled,
+      refineStrength: refineConfig.edgeRefinement.strength,
+      refineEdgeSensitivity: refineConfig.edgeRefinement.edgeSensitivity,
+      islandCleanup: refineConfig.cleanup.islandCleanup,
+    },
   };
 }
 
-function applyPhotoPresetSettings(settings: PhotoPresetSettings): void {
-  setMaskAdjust({ ...settings.mask });
-  setBackground({ ...settings.background });
-  chooseExportFormat(settings.format);
+function applyEnginePresetSettings(engine: AutomationEngineSettings): void {
+  tileGrid = engine.tileGrid;
+  savePref('remove-bg:tiles', tileGrid);
+  refineConfig.enabled = engine.refineEnabled;
+  refineConfig.edgeRefinement.enabled = engine.refineEnabled;
+  refineConfig.edgeRefinement.strength = engine.refineStrength;
+  refineConfig.edgeRefinement.edgeSensitivity = engine.refineEdgeSensitivity;
+  refineConfig.cleanup.islandCleanup = engine.islandCleanup;
+  applyTilingUi();
+  applyRefineUi();
 }
 
-function applyAutomationBundle(bundle: AutomationPreselectionBundle): void {
-  applyPhotoPresetSettings(bundle.photo);
-  if (bundle.sceneEnabled) {
-    scenePanel.applyPresetSettings(bundle.scene, true);
-  } else {
-    scenePanel.setSceneEnabled(false);
+async function withEnginePreset<T>(
+  engine: AutomationEngineSettings,
+  run: () => Promise<T>,
+): Promise<T> {
+  const previous = getPhotoPresetSettings().engine;
+  applyEnginePresetSettings(engine);
+  try {
+    return await run();
+  } finally {
+    applyEnginePresetSettings(previous);
   }
-  socialPanel.applyPresetSettings(bundle.social);
-  setStudioTab('step', true);
-  showToast('Applied Photo, Scene, and Export preselections.', { kind: 'success' });
-  log('Automation: applied preselections to Photo Tools.');
-}
-
-function applyPresetFromAutomation(preset: Preset): void {
-  if (preset.kind === 'photo') {
-    applyPhotoPresetSettings(preset.settings);
-    setStudioTab('step', true);
-    showToast(preset.name, { kind: 'info', title: 'Photo preset applied' });
-    return;
-  }
-  if (preset.kind === 'scene') {
-    scenePanel.applyPresetSettings(preset.settings, true);
-    if (sidebarSceneAccEl) sidebarSceneAccEl.open = true;
-    setStudioTab('step', true);
-    showToast(
-      studioView.hasResult ? preset.name : `${preset.name} loaded (process a photo to preview)`,
-      { kind: 'info', title: 'Scene preset applied' },
-    );
-    return;
-  }
-  if (preset.kind === 'social') {
-    socialPanel.applyPresetSettings(preset.settings);
-    if (sidebarExportAccEl) sidebarExportAccEl.open = true;
-    setStudioTab('step', true);
-    showToast(preset.name, { kind: 'info', title: 'Export preset applied' });
-    return;
-  }
-  const photoPreset = presetStore.get(preset.settings.photoPresetId);
-  if (photoPreset?.kind === 'photo') applyPhotoPresetSettings(photoPreset.settings);
-  const scenePreset = preset.settings.scenePresetId ? presetStore.get(preset.settings.scenePresetId) : undefined;
-  if (scenePreset?.kind === 'scene') scenePanel.applyPresetSettings(scenePreset.settings, true);
-  for (const socialId of preset.settings.socialPresetIds) {
-    const socialPreset = presetStore.get(socialId);
-    if (socialPreset?.kind === 'social') {
-      socialPanel.applyPresetSettings(socialPreset.settings);
-      break;
-    }
-  }
-  setStudioTab('step', true);
-  showToast(preset.name, { kind: 'success', title: 'Automation workflow applied' });
 }
 
 // ——— Step editor: engine settings sidebar ———
@@ -5329,6 +7084,66 @@ window.addEventListener('resize', () => {
 sidebarToggleBtn?.addEventListener('click', () => {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';
   setSidebarCollapsed(!collapsed);
+});
+
+// ——— Photo tools panel drag-resize ———
+// The panel is full-width under the product; its handle is on its TOP edge, so
+// dragging UP grows it and dragging DOWN shrinks it (same as the Console).
+const PHOTO_SIDEBAR_MIN_PX = 160; // 10rem
+const PHOTO_SIDEBAR_MAX_FRACTION = 0.6;
+let photoSidebarHeightPx: number | null = null;
+
+function applyPhotoSidebarHeight(px: number | null): void {
+  if (!photoWorkspaceEl || !photoSidebarEl) return;
+  const wsH = photoWorkspaceEl.getBoundingClientRect().height;
+  if (!wsH) return;
+  if (px == null) {
+    photoSidebarHeightPx = null;
+    photoWorkspaceEl.style.removeProperty('--photo-side-height');
+    return;
+  }
+  const max = Math.max(PHOTO_SIDEBAR_MIN_PX, wsH * PHOTO_SIDEBAR_MAX_FRACTION);
+  const min = Math.min(PHOTO_SIDEBAR_MIN_PX, max);
+  const height = Math.max(min, Math.min(px, max));
+  photoSidebarHeightPx = height;
+  photoWorkspaceEl.style.setProperty('--photo-side-height', `${Math.round(height)}px`);
+}
+
+let photoSidebarResizing = false;
+let photoSidebarStartY = 0;
+let photoSidebarStartH = 0;
+
+photoSidebarResizeEl?.addEventListener('pointerdown', (e) => {
+  const pointer = e as PointerEvent;
+  if (!photoSidebarEl || photoSidebarEl.dataset.collapsed === 'true') return;
+  photoSidebarResizing = true;
+  photoSidebarStartY = pointer.clientY;
+  photoSidebarStartH = photoSidebarEl.getBoundingClientRect().height;
+  (photoSidebarResizeEl as HTMLElement).setPointerCapture(pointer.pointerId);
+  document.body.classList.add('photo-sidebar-resizing');
+});
+photoSidebarResizeEl?.addEventListener('pointermove', (e) => {
+  if (!photoSidebarResizing) return;
+  const pointer = e as PointerEvent;
+  // The handle sits on the TOP edge: dragging up (negative delta) grows it.
+  applyPhotoSidebarHeight(photoSidebarStartH - (pointer.clientY - photoSidebarStartY));
+});
+function endPhotoSidebarResize(): void {
+  if (!photoSidebarResizing) return;
+  photoSidebarResizing = false;
+  document.body.classList.remove('photo-sidebar-resizing');
+}
+photoSidebarResizeEl?.addEventListener('pointerup', endPhotoSidebarResize);
+photoSidebarResizeEl?.addEventListener('pointercancel', endPhotoSidebarResize);
+photoSidebarResizeEl?.addEventListener('keydown', (e) => {
+  const key = (e as KeyboardEvent).key;
+  if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
+  e.preventDefault();
+  const current = photoSidebarEl?.getBoundingClientRect().height ?? 0;
+  applyPhotoSidebarHeight(current + (key === 'ArrowUp' ? 24 : -24));
+});
+window.addEventListener('resize', () => {
+  if (photoSidebarHeightPx != null) applyPhotoSidebarHeight(photoSidebarHeightPx);
 });
 sidebarCollapseBtn?.addEventListener('click', () => {
   const collapsed = settingsSidebarEl?.dataset.collapsed === 'true';
@@ -5574,11 +7389,162 @@ reprocessBtn?.addEventListener('click', () => {
 });
 
 inputProcessBtn?.addEventListener('click', (event) => {
-  // The preview itself opens the file picker; the play button must not.
   event.stopPropagation();
   startProcessing();
 });
 inputProcessBtn?.addEventListener('keydown', (event) => event.stopPropagation());
+
+// A horizontal slider should only take a horizontal gesture. Native range
+// inputs jump to the touch point on pointerdown, so a touch or pen must not
+// change the value until the drag is clearly horizontal; a vertical page scroll
+// or a tap would otherwise move the thumb and snap it back. Track the gesture
+// axis and keep the start value for every non-horizontal gesture.
+type RangeGesture = {
+  input: HTMLInputElement;
+  startValue: string;
+  startX: number;
+  startY: number;
+  lastX: number;
+  pointerId: number;
+  pointerType: string;
+  axis: 'none' | 'x' | 'y';
+};
+let rangeGesture: RangeGesture | null = null;
+
+/** Puts the thumb back without firing another input event, so the native event
+ *  that triggered the revert still reaches the app with the original value. */
+function resetRangeValue(gesture: RangeGesture): void {
+  if (gesture.input.value !== gesture.startValue) gesture.input.value = gesture.startValue;
+}
+
+function restoreRangeValue(input: HTMLInputElement, value: string): void {
+  if (input.value === value) return;
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/** Maps a horizontal pointer position onto the slider's min/max/step. */
+function rangeValueFromX(input: HTMLInputElement, clientX: number): string {
+  const rect = input.getBoundingClientRect();
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const step = Number(input.step) || 1;
+  // The thumb is about as wide as the track is tall; inset by half a thumb so
+  // both ends are reachable without leaving the control.
+  const inset = Math.min(rect.height, 20) / 2;
+  const usable = Math.max(1, rect.width - inset * 2);
+  const ratio = Math.min(1, Math.max(0, (clientX - rect.left - inset) / usable));
+  const raw = min + ratio * (max - min);
+  const snapped = Math.round((raw - min) / step) * step + min;
+  return String(Math.min(max, Math.max(min, snapped)));
+}
+
+function setRangeFromPointer(gesture: RangeGesture, clientX: number): void {
+  gesture.lastX = clientX;
+  const value = rangeValueFromX(gesture.input, clientX);
+  if (gesture.input.value === value) return;
+  gesture.input.value = value;
+  gesture.input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    const input = target?.closest?.('input[type="range"]') as HTMLInputElement | null;
+    if (!input) return;
+    rangeGesture = {
+      input,
+      startValue: input.value,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      pointerId: event.pointerId,
+      pointerType: event.pointerType,
+      axis: 'none',
+    };
+    if (event.pointerType !== 'mouse') {
+      // Touch and pen must not jump the thumb to the touch point. Suppress the
+      // native jump and drive the value from the horizontal drag instead.
+      event.preventDefault();
+      input.focus({ preventScroll: true });
+      try {
+        input.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is best-effort.
+      }
+    }
+  },
+  true,
+);
+
+// Undo the pointerdown jump (and any move before the gesture is horizontal).
+// Mouse clicks may still jump to the clicked point, as desktop users expect.
+document.addEventListener(
+  'input',
+  (event) => {
+    const gesture = rangeGesture;
+    if (!gesture || event.target !== gesture.input) return;
+    if (gesture.axis === 'x' && gesture.pointerType !== 'mouse') {
+      const value = rangeValueFromX(gesture.input, gesture.lastX);
+      if (gesture.input.value !== value) gesture.input.value = value;
+      return;
+    }
+    if (gesture.axis === 'x') return;
+    if (gesture.axis === 'none' && gesture.pointerType === 'mouse') return;
+    resetRangeValue(gesture);
+  },
+  true,
+);
+
+document.addEventListener(
+  'pointermove',
+  (event) => {
+    const gesture = rangeGesture;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const dx = Math.abs(event.clientX - gesture.startX);
+    const dy = Math.abs(event.clientY - gesture.startY);
+    if (gesture.axis === 'none' && Math.max(dx, dy) >= 4) {
+      gesture.axis = dx >= dy ? 'x' : 'y';
+    }
+    if (gesture.axis === 'y') {
+      resetRangeValue(gesture);
+      return;
+    }
+    if (gesture.axis === 'x' && gesture.pointerType !== 'mouse') {
+      event.preventDefault();
+      setRangeFromPointer(gesture, event.clientX);
+    }
+  },
+  true,
+);
+
+function endRangeGesture(event: PointerEvent, cancelled: boolean): void {
+  const gesture = rangeGesture;
+  if (!gesture || gesture.pointerId !== event.pointerId) return;
+  // A vertical drag is a page scroll, and a cancelled gesture is not an edit.
+  if (cancelled || gesture.axis === 'y') {
+    restoreRangeValue(gesture.input, gesture.startValue);
+  } else if (gesture.pointerType !== 'mouse') {
+    // A touch/pen tap without movement still commits the touched position:
+    // nothing moved, so the value is set on finger-up instead of being reverted.
+    if (gesture.axis === 'none') {
+      // Mark the gesture horizontal first, so the document-level input guard
+      // keeps the tap value instead of restoring the start value.
+      gesture.axis = 'x';
+      setRangeFromPointer(gesture, event.clientX);
+    }
+    gesture.input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  if (gesture.input.hasPointerCapture(event.pointerId)) {
+    gesture.input.releasePointerCapture(event.pointerId);
+  }
+  rangeGesture = null;
+}
+
+document.addEventListener('pointerup', (event) => endRangeGesture(event, false), true);
+document.addEventListener('pointercancel', (event) => endRangeGesture(event, true), true);
 
 // Restore every engine control to its default: the GPU gate's provider, mask
 // threshold/feather off, tiling off, and the stock edge-refinement config.
@@ -5623,7 +7589,11 @@ function failPendingRuns(err: Error): void {
 // Posts one run message. The tensor buffer is transferred, so it cannot be
 // reused after this call.
 function postRunMessage(runId: number, imageData: ImageData): void {
-  const tensor = imageDataToTensor(imageData);
+  const tensor = imageDataToTensor(
+    imageData,
+    selectedModel?.inputSize ?? MODEL_SIZE,
+    selectedModel?.normalization ?? 'imagenet',
+  );
   worker!.postMessage(
     { kind: 'run', runId, tensor, width: imageData.width, height: imageData.height },
     [tensor.buffer],
@@ -5722,6 +7692,7 @@ function finishedRun(): void {
 let photoFileInput: HTMLInputElement | null = null;
 
 function chooseFile(): void {
+  flushDeferredNotice();
   if (isRmBgProcessing()) {
     showToast('Background removal is running — wait before adding another photo.', {
       kind: 'warn',
@@ -5757,7 +7728,6 @@ dropZone.addEventListener('keydown', (e) => {
 // The selected-photo preview replaces the drop zone once a photo exists, so it
 // takes over the "choose another image" job: clicking it re-opens the picker.
 inputPreviewEl.addEventListener('click', chooseFile);
-newPhotoBtn?.addEventListener('click', chooseFile);
 inputPreviewEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
@@ -5801,6 +7771,14 @@ declare global {
     smokeProvider: string;
     /** Manifest id of the currently loaded model, e.g. 'model_512_int8_fp16'. */
     smokeModelId: string;
+    /** Same-origin model URL (the cache key and fallback transport). */
+    smokeModelUrl: string;
+    /** Absolute asset URL tried directly when a remote asset host is configured. */
+    smokeModelDirectUrl: string | null;
+    /** Manifest SHA-256 the worker used for this load, or null. */
+    smokeModelSha256: string | null;
+    /** True when the worker verified the bytes against the manifest SHA-256. */
+    smokeModelVerified: boolean;
     /** True while the model download is stopped because the link became metered. */
     smokeModelPaused: boolean;
     /** Per-run refinement stage timings (upscale/filter/cleanup/total), or null. */
@@ -5846,9 +7824,41 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   beginLibraryRun();
   // The panel's progress spans the whole run. A model that still has to be
   // fetched starts in the download band; one already on the device starts at
-  // the session-build band, so the bar never sits at a bare 0%.
-  if (!modelReady && !modelError) beginProcPhase('download', 0);
-  else beginProcPhase('prepare', phaseExpectedMs('prepare', 0));
+  // the session-build band, so the bar never sits at a bare 0%. The cache read
+  // here covers a model warmed by an earlier visit but not yet loaded into a
+  // worker session, which would otherwise show "Download 0%" before the worker
+  // reports its cache hit.
+  if (!modelReady && !modelError && !modelCachedOnDevice && selectedModel) {
+    modelCachedOnDevice = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(
+      () => false,
+    );
+  }
+  // A premium pack is pay-per-image from the $5 demo credit, charged only after
+  // a successful cut-out. Editing and the free model never reach this branch.
+  // The Automation batch already charged its billable images, so it is exempt.
+  const premiumPlan = activeVipPlan();
+  if (premiumPlan && !automationModelChargeCovered) {
+    const account = loadDemoAccount();
+    const available = availableCreditCents(account);
+    if (available < premiumPlan.demoRateCents) {
+      const reason =
+        account.balanceCents > 0 && available <= 0
+          ? `The ${formatCreditCents(account.limitCents)} manual limit is reached. Raise it in the studio menu or switch to the free model.`
+          : `This run costs ${formatCreditCents(premiumPlan.demoRateCents)} and ${formatCreditCents(available)} demo credit is available. Switch to the free model to continue.`;
+      setStage('Demo credit unavailable — switch to the free model to continue.');
+      showToast(reason, { kind: 'warn', title: 'Not enough demo credit' });
+      return null;
+    }
+  }
+  const startPhase = initialProcPhase({
+    modelReady,
+    modelError: Boolean(modelError),
+    modelCached: modelCachedOnDevice,
+  });
+  beginProcPhase(
+    startPhase,
+    startPhase === 'prepare' ? phaseExpectedMs('prepare', 0) : 0,
+  );
   studioRunStart();
   // Seed the panel with the phase's starting value immediately, so it never
   // flashes a bare 0% for a model that is already on the device.
@@ -5858,10 +7868,10 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   } catch (e) {
     endProcPhase();
     studioError();
-    // A metered pause is not a failure: the worker stopped on purpose, the
-    // confirmation prompt is already up, and the user can resume it. Only a real
-    // download error shows the recovery panel.
-    if (!(e instanceof MeteredPauseError)) {
+    // A metered or offline pause is not a failure: the worker stopped on
+    // purpose and the download resumes by itself. Only a real download error
+    // shows the recovery panel.
+    if (!(e instanceof MeteredPauseError) && !(e instanceof OfflinePauseError)) {
       error(e instanceof Error ? e.message : String(e), 'download');
     }
     return null;
@@ -5902,6 +7912,23 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   // preview so an automated run reports the refined result, not the interim one.
   await waitForJobSettled();
   finishedRun();
+  if (premiumPlan && !automationModelChargeCovered) {
+    const charge = chargeDemoCredit(
+      premiumPlan.demoRateCents,
+      'model',
+      undefined,
+      undefined,
+      premiumPlan.label,
+    );
+    if (charge.ok) {
+      showToast(
+        `${formatCreditCents(charge.chargedCents)} demo credit used for ${premiumPlan.label}.`,
+        { kind: 'info', title: 'Premium model', durationMs: 5000 },
+      );
+    } else {
+      log(`Premium run finished, but demo credit could not be charged: ${charge.reason}`);
+    }
+  }
   const result: RunDone = {
     timings: [...timings],
     avgMs: timings.reduce((a, b) => a + b, 0) / timings.length,
@@ -5914,8 +7941,143 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
 }
 
 window.runSmoke = runSmoke;
+
+// ——— Automation batch: one cut-out per queued image ———
+// The runner reuses the normal single-image path (model load, mask recovery,
+// edge refinement, the user's mask settings) instead of a second inference
+// pipeline, then hands the panel a private copy of the cut-out to composite.
+let automationCutoutBusy = false;
+// The batch is charged once up front (handling fee + the active model's
+// per-image rate), so the per-image run must not charge the wallet again.
+let automationModelChargeCovered = false;
+
+function automationBatchQuote(billableImages: number): AutomationBatchQuote {
+  const plan = activeVipPlan();
+  const perImageCents = plan?.demoRateCents ?? 0;
+  const baseCents = AUTOMATION_BATCH_BASE_CENTS;
+  const billable = Math.max(0, Math.floor(billableImages));
+  const cents = billable > 0 ? automationQuoteCents(billable, perImageCents, baseCents) : 0;
+  const account = loadDemoAccount();
+  const available = availableCreditCents(account);
+  const affordable = cents <= available;
+  const imagesText = `${billable} image${billable === 1 ? '' : 's'}`;
+  const label = billable > 0 ? `${imagesText} · ${plan?.label ?? 'free model'}` : 'Library cut-outs only';
+  return {
+    cents,
+    baseCents,
+    perImageCents,
+    billableImages: billable,
+    label,
+    affordable,
+    reason: affordable
+      ? undefined
+      : `This batch needs ${formatCreditCents(cents)}, but only ${formatCreditCents(available)} is available under the ${formatCreditCents(account.limitCents)} manual limit.`,
+  };
+}
+
+function chargeAutomationBatch(billableImages: number): AutomationBatchCharge {
+  const quote = automationBatchQuote(billableImages);
+  if (quote.billableImages <= 0) return { ...quote, ok: true, chargedCents: 0 };
+  const charge = chargeDemoCredit(
+    quote.cents,
+    'automation',
+    undefined,
+    undefined,
+    `Batch · ${quote.label}`,
+  );
+  if (!charge.ok) {
+    return {
+      ...quote,
+      ok: false,
+      chargedCents: 0,
+      reason: `This batch needs ${formatCreditCents(quote.cents)} of demo credit. ${charge.reason}`,
+    };
+  }
+  log(
+    `Automation batch credit: ${formatCreditCents(quote.cents)} for ${quote.billableImages} image(s) · ${activeVipPlan()?.label ?? 'free model'}.`,
+  );
+  showToast(
+    `${formatCreditCents(quote.cents)} demo credit used for ${quote.billableImages} image(s).`,
+    { kind: 'info', title: 'Batch started', durationMs: 6000 },
+  );
+  return { ...quote, ok: true, chargedCents: charge.chargedCents };
+}
+
+function refundAutomationBatch(unusedImages: number, charge: AutomationBatchCharge): void {
+  const unused = Math.max(0, Math.floor(unusedImages));
+  if (unused <= 0 || charge.chargedCents <= 0) return;
+  const refundCents = automationRefundCents(
+    unused,
+    charge.billableImages,
+    charge.perImageCents,
+    charge.chargedCents,
+  );
+  if (refundCents <= 0) return;
+  const label = `Batch refund · ${unused} unused image${unused === 1 ? '' : 's'}`;
+  refundDemoCredit(refundCents, 'automation', undefined, undefined, label);
+  log(`Automation batch credit refunded: ${formatCreditCents(refundCents)} for ${unused} unused image(s).`);
+  showToast(`${formatCreditCents(refundCents)} demo credit returned for ${unused} unused image(s).`, {
+    kind: 'info',
+    title: 'Batch refund',
+    durationMs: 5000,
+  });
+}
+
+async function automationCutout(
+  item: AutomationQueueItem,
+  engine: AutomationEngineSettings,
+): Promise<HTMLCanvasElement | null> {
+  if (automationCutoutBusy) return null;
+  // A Library entry that already has a cut-out is composited as-is: its pixels
+  // already carry the crop, resize, retouch and text layers, so re-running the
+  // model would throw those edits away.
+  if (item.hasCutout) {
+    try {
+      return canvasFromImage(await loadImageElement(item.previewUrl));
+    } catch {
+      return null;
+    }
+  }
+  const blob =
+    item.blob ??
+    (await fetch(item.previewUrl)
+      .then((res) => res.blob())
+      .catch(() => null));
+  if (!blob) return null;
+  const file = new File([blob], item.name || 'photo.png', {
+    type: blob.type || 'image/png',
+  });
+  automationCutoutBusy = true;
+  automationBatchActive = true;
+  automationModelChargeCovered = true;
+  try {
+    return await withEnginePreset(engine, async () => {
+      await loadImageFromFile(file, librarySavingEnabled, false);
+      if (!currentImageData) return null;
+      const done = await runSmoke();
+      if (!done || !lastResultCanvas) return null;
+      // A copy, so a later edit to the studio canvas cannot change a finished
+      // batch file.
+      const copy = document.createElement('canvas');
+      copy.width = lastResultCanvas.width;
+      copy.height = lastResultCanvas.height;
+      const ctx = copy.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(lastResultCanvas, 0, 0);
+      return copy;
+    });
+  } finally {
+    automationBatchActive = false;
+    automationModelChargeCovered = false;
+    automationCutoutBusy = false;
+  }
+}
 window.smokeModelReady = false;
 window.smokeModelId = '';
+window.smokeModelUrl = '';
+window.smokeModelDirectUrl = null;
+window.smokeModelSha256 = null;
+window.smokeModelVerified = false;
 window.smokeModelPaused = false;
 // A getter so the harness always reads the current run's stage timings.
 Object.defineProperty(window, 'smokeRefineStages', { get: () => smokeRefineStages });
@@ -5963,6 +8125,7 @@ function refreshProcPercent(downloadPercent = 0): void {
 }
 
 let lastLoadStage: LoadStage | null = null;
+let lastLoadDetail: string | null = null;
 let lastProgress: {
   stage: LoadStage;
   percent: number;
@@ -5977,6 +8140,7 @@ let progressClockOffset = 0;
 function resetProgressClock(): void {
   lastProgress = null;
   lastLoadStage = null;
+  lastLoadDetail = null;
   progressClockOffset = 0;
 }
 
@@ -5998,11 +8162,41 @@ function updateLoadProgress(msg: {
   // animates while the load runs.
   setConsoleStatus(describeProgress(msg), true);
 
+  if (msg.stage === 'cache-hit' || msg.stage === 'downloaded' || msg.stage === 'ready') {
+    modelCachedOnDevice = true;
+  } else if (msg.stage === 'downloading') {
+    modelCachedOnDevice = false;
+  }
+  const vipPlan = selectedModel ? vipModelById(selectedModel.id) : null;
+  if (vipPlan) {
+    const vipPct = Math.max(0, Math.min(100, Math.round(msg.percent)));
+    const text =
+      msg.stage === 'downloading'
+        ? `downloading — ${vipPct}% of ${formatVipBytes(msg.totalBytes ?? vipPlan.weightsBytes)}`
+        : msg.stage === 'downloaded'
+          ? 'verifying the download…'
+          : msg.stage === 'cache-hit'
+            ? 'already on this device'
+            : msg.stage === 'creating-session'
+              ? 'building the session…'
+              : msg.stage === 'ready'
+                ? 'on this device'
+                : `preparing ${formatVipBytes(vipPlan.weightsBytes)} download`;
+    if (vipDownloadStatus?.text !== text) {
+      updateVipDownloadStatus({ id: vipPlan.id, text });
+    }
+  }
   const phase = phaseForStage(msg.stage);
   const pct = Math.max(0, Math.min(100, Math.round(msg.percent)));
-  if (phase === 'download') {
+  if (msg.stage === 'cache-check') {
+    // The storage probe is not a download of its own. Keep the phase the run
+    // started in: a cached model stays in prepare, a first fetch stays in
+    // download, and the label never flashes "Download 0%" before a cache hit.
+    refreshProcPercent();
+  } else if (phase === 'download') {
     // Only the download has a real, measurable percentage; the panel maps it into
     // its band of the run beside the global percentage.
+    if (activeProcPhase !== 'download') beginProcPhase('download', 0);
     refreshProcPercent(pct);
   } else {
     // Everything else (runtime, session creation) is not a measurable
@@ -6013,9 +8207,11 @@ function updateLoadProgress(msg: {
     refreshProcPercent();
   }
 
-  if (msg.stage !== lastLoadStage) {
+  const detail = msg.detail ?? null;
+  if (msg.stage !== lastLoadStage || (detail && detail !== lastLoadDetail)) {
     lastLoadStage = msg.stage;
-    const extra = msg.detail ? ` (${msg.detail})` : '';
+    lastLoadDetail = detail;
+    const extra = detail ? ` (${detail})` : '';
     log(`Load stage: ${msg.stage}${extra}`);
   }
 }
@@ -6043,9 +8239,10 @@ setInterval(() => {
 }, 250);
 
 // ——— Boot ———
-// Order: build the provider gate (cheap), load the manifest (source of truth
-// for models), then start the worker + asset cache, resolve defaults, and
-// auto-load the default model. The page needs no manual step for a first run.
+// Order: build the provider gate (cheap) and load the manifest (source of truth
+// for models). The worker, asset cache and default model start on the first
+// Studio open (`openStudio` → `ensureEngineStarted`), so a landing-page visitor
+// never downloads the model or reserves its ~1 GB of transient memory.
 // No model binary is committed; npm run fetch-models downloads them and writes
 // the manifest.
 setStage('Starting…');
@@ -6200,31 +8397,88 @@ function updateHeaderCollapse(): void {
 window.addEventListener('scroll', updateHeaderCollapse, { passive: true });
 updateHeaderCollapse();
 
-async function boot(): Promise<void> {
-  // GPU gate first: it decides which provider is offered and the default. The
-  // shared device probe lets an unverified mobile adapter stay off the default
-  // (it remains selectable; see provider-gate.ts).
-  gpuState = await detectWebGpu({ deviceClass: readDeviceMobile() ? 'mobile' : 'desktop' });
-  log(gpuState.reason);
-  // Probe whenever an adapter exists — even one the gate did not endorse — so the
-  // GPU stays selectable in Advanced options (the user is warned, not blocked).
-  if (gpuState.adapterPresent) {
-    // Only request the WebGPU-capable ORT bundle when this host can actually
-    // serve it (see webGpuRuntimeHosted). Probed before the worker starts so a
-    // host without the jsep binary never 404s the worker's importScripts.
-    runtimeHasWebGpuBundle = await webGpuRuntimeHosted();
-    log(runtimeHasWebGpuBundle ? 'WebGPU runtime files are served by this host.' : 'This host does not serve the WebGPU runtime; CPU (WASM) will be used.');
-  }
+let engineStarted = false;
+let manifestRetryTimer: number | null = null;
+let workspaceRestorePromise: Promise<void> | null = null;
+// True while the model is absent because the browser is offline. The online
+// handler resumes the download automatically; no reload is needed.
+let pendingModelResume = false;
 
+/** Restores the last photo (and the Library) once, independent of the engine. */
+function ensureWorkspaceRestored(): Promise<void> {
+  if (workspaceRestorePromise) return workspaceRestorePromise;
+  workspaceRestorePromise = (async () => {
+    try {
+      await restorePersistedProject();
+    } catch (e) {
+      log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`);
+    }
+    try {
+      await hydrateLibraryFromWorkspace();
+    } catch (e) {
+      log(`WARNING: could not list the saved projects (${e instanceof Error ? e.message : String(e)}).`);
+    }
+  })();
+  return workspaceRestorePromise;
+}
+
+/** Loads the manifest, falling back to the last good copy on this device. */
+async function tryLoadManifest(): Promise<boolean> {
   try {
-    const manifest = await fetchModelsManifest();
-    models = manifest.models;
-    log(`Model manifest: ${models.length} model(s) — ${models.map((m) => m.id).join(', ')}`);
+    const loaded = await loadModelsManifest();
+    models = loaded.manifest.models;
+    log(
+      loaded.source === 'cache'
+        ? `Model manifest: ${models.length} model(s) — ${models.map((m) => m.id).join(', ')} (saved copy; the network is unavailable)`
+        : `Model manifest: ${models.length} model(s) — ${models.map((m) => m.id).join(', ')}`,
+    );
+    return true;
   } catch (e) {
-    error(e instanceof Error ? e.message : String(e));
-    showError('Model manifest could not be loaded. The model files are missing from this deployment; reload once they are available.');
-    return;
+    const message = e instanceof Error ? e.message : String(e);
+    // Keep this on the stage line/log but do not pop a toast or recovery panel:
+    // the user has not done anything yet, and an offline launch is expected to
+    // resolve itself when the connection returns.
+    log(`ERROR: ${message}`);
+    recordDiagnosticError(message);
+    processingLabel.classList.remove('working');
+    processingLabel.classList.add('is-error');
+    processingLabel.textContent =
+      navigator.onLine === false
+        ? 'Offline — waiting for a connection…'
+        : 'Model manifest unavailable — waiting to retry…';
+    deferNotice(
+      'The model files could not be loaded. Reconnect, then try again — nothing was lost.',
+      'download',
+    );
+    return false;
   }
+}
+
+function stopManifestRetry(): void {
+  if (manifestRetryTimer === null) return;
+  window.clearInterval(manifestRetryTimer);
+  manifestRetryTimer = null;
+}
+
+function scheduleManifestRetry(): void {
+  if (manifestRetryTimer !== null) return;
+  manifestRetryTimer = window.setInterval(() => {
+    if (!navigator.onLine) return;
+    void (async () => {
+      if (!(await tryLoadManifest())) return;
+      stopManifestRetry();
+      clearDeferredNotice();
+      // The retry only fetches the manifest; the engine stays cold until the
+      // Studio is opened, so a landing-page visitor never loads the model.
+      if (document.body.classList.contains('studio-open')) await ensureEngineStarted();
+    })();
+  }, 5000);
+}
+
+/** Starts the worker and the model path once the manifest is known. */
+async function startEngine(): Promise<void> {
+  if (engineStarted || !models.length) return;
+  engineStarted = true;
 
   // Mask adjustments: from localStorage, with ?maskThreshold= / ?maskFeather=
   // overriding for automated runs. The UI always offers them (defaults off).
@@ -6241,28 +8495,109 @@ async function boot(): Promise<void> {
 
   announceModel();
   applyProviderUi();
+  renderModelPicker();
+  void refreshDownloadedVipModels();
   log(`Provider default: ${selectedProvider}`);
   log(`Model default: ${selectedModel.id}`);
 
   await initWorker();
+  setStage('Select a photo to download the model and remove its background.');
   log('Select a photo to download the model and remove its background.');
 
-  // Decide whether to confirm before the (large) first download. Wi-Fi and
-  // unknown/desktop connections load straight away; a cellular or data-saver
-  // connection asks first, stating the model size — but only when the model is
-  // not already on this device, and not once the user has said "remember".
-  // Either way the auto-load is one step for the user — there is no manual
-  // "Load model" click on a first visit.
-  if (await needsDownloadConfirmation()) {
+  // A saved VIP pack only stays selected while its bytes are on this device. If
+  // the cache was cleared, fall back to the free model instead of starting a
+  // multi-hundred-MB transfer just because the Studio opened; the user can pick
+  // the pack again (and confirm the download) in Engine controls.
+  const savedVip = forcedModel ? null : activeVipPlan();
+  if (savedVip && !(await isUrlCached(savedVip.url, savedVip.sha256).catch(() => false))) {
+    const free = freeManifestModel();
+    if (free) {
+      selectedModel = free;
+      savePref(LS_MODEL, free.id);
+      vipDownloadStatus = null;
+      renderModelPicker();
+      log(`Saved VIP pack ${savedVip.label} is not on this device; using the free model.`);
+    }
+  }
+
+  // Offline with no model on this device: wait instead of hammering a dead
+  // network. The online handler starts the download; partial bytes from an
+  // interrupted transfer are resumed by the worker.
+  if (navigator.onLine === false && !(await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false))) {
+    // No pending flag: nothing was requested yet, so the online handler still
+    // runs the metered-connection gate instead of spending data silently.
+    setStage('Offline — the model will download when the connection returns.');
+    log('Offline: the model is not on this device yet; waiting for a connection.');
+  } else if (await needsDownloadConfirmation()) {
+    // Decide whether to confirm before the (large) first download. Wi-Fi and
+    // unknown/desktop connections load straight away; a cellular or data-saver
+    // connection asks first, stating the model size — but only when the model is
+    // not already on this device, and not once the user has said "remember".
     showNetWarn();
     log('Waiting for confirmation before the model download (metered connection).');
   } else {
     autoLoadModel();
   }
 
-  // Durable storage is best-effort and never blocks the first paint. Restore
-  // the last workspace after the model path is wired so a reloaded phone shows
-  // its cut-out even while the model is still absent.
+  // Keep checking for an unmetered link: if this visit is waiting on a metered
+  // connection (or the download failed), the model still downloads in the
+  // background as soon as Wi-Fi is available.
+  startModelFetchLoop();
+}
+
+// The engine is cold until the Studio opens or a photo action needs it. Loading
+// the 58 MB model and its ORT session at boot would spend the landing page's
+// memory (the model needs ~1 GB of transient tensors) before the visitor has
+// asked for anything, which is what made desktop tabs run out of memory.
+let engineStartPromise: Promise<void> | null = null;
+
+function ensureEngineStarted(): Promise<void> {
+  // Await an in-flight start even though `startEngine` has already flipped
+  // `engineStarted`: a photo action can arrive while the worker is still being
+  // created, and returning early would make it see a null worker and abort.
+  if (engineStartPromise) return engineStartPromise;
+  if (engineStarted) return Promise.resolve();
+  engineStartPromise = (async () => {
+    if (!models.length) {
+      if (!(await tryLoadManifest())) {
+        scheduleManifestRetry();
+        return;
+      }
+      stopManifestRetry();
+      clearDeferredNotice();
+    }
+    await startEngine();
+  })()
+    .catch((e) => {
+      // `openStudio` fires this without awaiting it, so surface a failure here
+      // instead of leaving an unhandled rejection in the console.
+      error(e instanceof Error ? e.message : String(e), 'generic');
+    })
+    .finally(() => {
+      engineStartPromise = null;
+    });
+  return engineStartPromise;
+}
+
+async function boot(): Promise<void> {
+  // GPU gate first: it decides which provider is offered and the default. The
+  // shared device probe lets an unverified mobile adapter stay off the default
+  // (it remains selectable; see provider-gate.ts).
+  gpuState = await detectWebGpu({ deviceClass: readDeviceMobile() ? 'mobile' : 'desktop' });
+  log(gpuState.reason);
+  // Probe whenever an adapter exists — even one the gate did not endorse — so the
+  // GPU stays selectable in Advanced options (the user is warned, not blocked).
+  if (gpuState.adapterPresent) {
+    // Only request the WebGPU-capable ORT bundle when this host can actually
+    // serve it (see webGpuRuntimeHosted). Probed before the worker starts so a
+    // host without the jsep binary never 404s the worker's importScripts.
+    runtimeHasWebGpuBundle = await webGpuRuntimeHosted();
+    log(runtimeHasWebGpuBundle ? 'WebGPU runtime files are served by this host.' : 'This host does not serve the WebGPU runtime; CPU (WASM) will be used.');
+  }
+
+  // Durable storage is best-effort and never blocks the first paint. The saved
+  // photo is restored regardless of the manifest/model: an offline launch must
+  // still show the last edit that is already on this device.
   void ensurePersistentStorage()
     .then((health) =>
       log(
@@ -6272,14 +8607,21 @@ async function boot(): Promise<void> {
       ),
     )
     .catch(() => {});
-  void restorePersistedProject().catch((e) =>
-    log(`WARNING: could not restore the last workspace (${e instanceof Error ? e.message : String(e)}).`),
-  );
+  void ensureWorkspaceRestored();
 
-  // Keep checking for an unmetered link: if this visit is waiting on a metered
-  // connection (or the download failed), the model still downloads in the
-  // background as soon as Wi-Fi is available.
-  startModelFetchLoop();
+  // The manifest is small and cached, so it loads at boot; the engine itself
+  // stays cold until the Studio opens (see `ensureEngineStarted`). A landing
+  // page visit must not download the model or reserve its memory.
+  if (await tryLoadManifest()) {
+    setStage('Ready — open the Studio to process a photo.');
+    // Automation drives `window.runSmoke` without opening the Studio and waits
+    // on `smokeModelReady`, so it keeps the eager engine it had before. A real
+    // visitor's landing page stays cold.
+    if (navigator.webdriver) void ensureEngineStarted();
+  } else {
+    scheduleManifestRetry();
+  }
+
   // React immediately to a mid-session switch: pause an in-flight download the
   // moment the link becomes metered (the periodic loop already handles the
   // reverse, Wi-Fi returning).
@@ -6322,6 +8664,76 @@ function watchConnectionChanges(): void {
   });
 }
 
+// ——— Online / offline ———
+// Losing the connection is not a dead end: the partial model bytes stay in
+// IndexedDB and the same page resumes (or starts over) when the browser reports
+// that it is online again. No reload prompt and no automatic popup on launch.
+async function handleOnline(): Promise<void> {
+  log('Connection restored.');
+  if (!engineStarted) {
+    if (!(await tryLoadManifest())) return;
+    stopManifestRetry();
+    clearDeferredNotice();
+    // A landing-page visitor only needs the manifest refreshed; the engine
+    // starts on the first Studio open, not because the network came back.
+    if (document.body.classList.contains('studio-open')) await ensureEngineStarted();
+    return;
+  }
+  // A cold offline launch can reach the manifest and model setup but fail to
+  // fetch the ORT runtime files. Recreate the worker now that the network is
+  // back, then resume the model from the bytes already on this device.
+  if (workerFailed) {
+    log('Online: restarting the inference worker.');
+    worker?.terminate();
+    worker = null;
+    workerFailed = false;
+    await initWorker();
+  }
+  if (!selectedModel || modelReady || modelLoadInFlight) return;
+  const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+  modelCachedOnDevice = cached;
+  const downloadFailed = !!modelError && classifyError(modelError) === 'download';
+  const shouldResume = cached || pendingModelResume || downloadFailed;
+  pendingModelResume = false;
+  modelError = null;
+  hideRecovery();
+  clearDeferredNotice();
+  if (shouldResume) {
+    setStage('Connection restored — resuming the model download…');
+    log('Online: resuming the model download.');
+    loadSelectedModel();
+    return;
+  }
+  // Nothing was requested before the drop: run the normal gate so a metered
+  // connection still asks before spending data.
+  await ensureModelLoaded();
+}
+
+function handleOffline(): void {
+  log('Offline.');
+  if (modelLoadInFlight) {
+    log('Offline: pausing the model download; the bytes already received are kept.');
+    worker?.postMessage({ kind: 'cancel-model', reason: 'offline' });
+    return;
+  }
+  if (!modelReady) {
+    // Only an interrupted/failed transfer is resumed without asking again. A
+    // cold offline launch has no consent yet, so the online handler runs the
+    // metered gate.
+    if (modelError && classifyError(modelError) === 'download') {
+      pendingModelResume = true;
+      // The recovery panel's only useful action would be "retry", which cannot
+      // work until the connection returns; the online handler retries for us.
+      modelError = null;
+      hideRecovery();
+    }
+    setStage('Offline — waiting for a connection…');
+  }
+}
+
+window.addEventListener('online', () => void handleOnline());
+window.addEventListener('offline', handleOffline);
+
 // Besides the one-shot load at boot, the page checks on a timer whether the
 // model still needs downloading, so a visit that started on a metered link (or
 // whose download failed) warms the on-device cache as soon as an unmetered link
@@ -6345,9 +8757,23 @@ function stopModelFetchLoop(): void {
 
 async function modelFetchTick(): Promise<void> {
   if (!selectedModel || workerFailed) return;
-  const cached = modelReady || (await isUrlCached(selectedModel.url).catch(() => false));
+  if (modelReady) {
+    stopModelFetchLoop();
+    return;
+  }
+  // Do not open the cache/IndexedDB while the worker is writing the model; that
+  // only competes with the download and the durable write.
+  if (modelLoadInFlight) return;
+  // A failed attempt waits for the online event or an explicit retry; retrying
+  // every couple of seconds would hammer a host that is genuinely missing the
+  // model.
+  if (modelError) return;
+  // The online event owns the resume; a dead link must not start a request.
+  if (navigator.onLine === false) return;
+  const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+  modelCachedOnDevice = cached;
   if (cached) {
-    // The model is loaded or already on this device; the loop has nothing left to do.
+    // The model is already on this device; the loop has nothing left to do.
     stopModelFetchLoop();
     return;
   }
@@ -6375,16 +8801,21 @@ async function modelFetchTick(): Promise<void> {
 // metered. Consent is per-session; it is never remembered across visits.
 async function needsDownloadConfirmation(): Promise<boolean> {
   if (!selectedModel) return false;
+  // Offline there is nothing to confirm yet; the online handler starts the
+  // transfer, and the prompt (if any) is evaluated then.
+  if (navigator.onLine === false) return false;
   // An explicit ?model=/?provider= override is a deliberate, scripted choice,
   // and an automated (WebDriver) session must never block on a modal — CI's
   // Chromium reports a metered-looking connection, which would otherwise stall
   // the harness. The metered test opts out of the WebDriver flag itself.
   const confirmed =
+    bypassDownloadPromptOnce ||
     sessionStorage.getItem('remove-bg:download-confirmed') === '1' ||
     Boolean(forcedModel || forcedProvider || navigator.webdriver);
   // The model may already be on this device (Cache API), in which case there is
   // nothing to download and no reason to warn about data usage.
-  const cached = await isUrlCached(selectedModel.url).catch(() => false);
+  const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+  modelCachedOnDevice = cached;
   if (cached) log('Model already on this device; skipping the download confirmation.');
   return shouldConfirmDownload({
     sizeBytes: selectedModel.size,
@@ -6447,8 +8878,38 @@ function settleDownloadPrompt(confirmed: boolean): void {
  * one is already ready (a provider change).
  */
 async function ensureModelLoaded(force = false): Promise<boolean> {
+  // Any caller that needs the model starts the engine first: this covers a photo
+  // action that races the Studio opening, and a direct `runSmoke` call.
+  await ensureEngineStarted();
+  if (!selectedModel || !worker) return false;
   if (!force && (modelLoadInFlight || modelReady)) return true;
-  if (modelLoadInFlight) return true;
+  if (modelLoadInFlight) {
+    // A force load (switching to a VIP pack) must wait for the current model to
+    // settle; returning early would leave the old session active.
+    try {
+      await waitForModel();
+    } catch {
+      // The previous load failed; the forced load below replaces it.
+    }
+    if (!selectedModel || !worker) return false;
+  }
+  flushDeferredNotice();
+  // A photo action while offline: say so once (the user acted), keep the app
+  // usable, and let the online handler start the download. A model already on
+  // this device can still load without the network.
+  if (navigator.onLine === false && selectedModel) {
+    const cached = await isUrlCached(selectedModel.url, selectedModel.sha256).catch(() => false);
+    modelCachedOnDevice = cached;
+    if (!cached) {
+      pendingModelResume = true;
+      setStage('Offline — the model will download when the connection returns.');
+      showToast('You are offline. The model download will resume automatically when you reconnect.', {
+        kind: 'warn',
+        title: 'Offline',
+      });
+      return false;
+    }
+  }
   if (await needsDownloadConfirmation()) {
     const confirmed = await requestDownloadConfirmation();
     // The prompt's confirm button starts the download itself; this covers a

@@ -1,10 +1,10 @@
 // Pure batch-queue helpers for the Automation tab: combines images picked
-// from the Session Library with files or folders chosen directly from disk,
-// strictly capped at `AUTOMATION_QUEUE_LIMIT` (50).
+// from the Session Library with files or folders chosen directly from disk.
+// The queue has no fixed cap; the runner still processes one image at a time
+// so a large catalogue cannot exhaust memory.
 
-import { VIP_BATCH_LIMIT } from './automation-limits';
-
-export const AUTOMATION_QUEUE_LIMIT = VIP_BATCH_LIMIT;
+/** Default capacity: unbounded. An explicit limit is only used by tests. */
+const UNBOUNDED = Number.POSITIVE_INFINITY;
 
 export interface AutomationLibrarySource {
   id: number;
@@ -45,7 +45,7 @@ export function isSupportedImageFile(name: string, mimeType: string): boolean {
 
 export function remainingQueueCapacity(
   queue: readonly AutomationQueueItem[],
-  limit: number = AUTOMATION_QUEUE_LIMIT,
+  limit: number = UNBOUNDED,
 ): number {
   return Math.max(0, limit - queue.length);
 }
@@ -53,7 +53,7 @@ export function remainingQueueCapacity(
 export function appendLibraryToQueue(
   queue: readonly AutomationQueueItem[],
   items: readonly AutomationLibrarySource[],
-  limit: number = AUTOMATION_QUEUE_LIMIT,
+  limit: number = UNBOUNDED,
 ): QueueAppendResult {
   const existingLibraryIds = new Set(
     queue.map((item) => item.libraryId).filter((id): id is number => typeof id === 'number'),
@@ -102,7 +102,7 @@ export interface AutomationFileSource {
 export function appendFilesToQueue(
   queue: readonly AutomationQueueItem[],
   items: readonly AutomationFileSource[],
-  limit: number = AUTOMATION_QUEUE_LIMIT,
+  limit: number = UNBOUNDED,
 ): QueueAppendResult {
   const nextQueue = [...queue];
   let addedCount = 0;

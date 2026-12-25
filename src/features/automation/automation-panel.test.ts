@@ -1,11 +1,10 @@
 // Source-level and store-integration guards for the Automation preview workspace,
-// Library -> Automation 50-image batch queue, direct Library card actions, removal
+// Library -> Automation batch queue, direct Library card actions, removal
 // of inline presets from other tabs, and non-blocking rm-bg processing guards.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AUTOMATION_RELEASE_ENABLED } from './automation-limits';
-import { AUTOMATION_QUEUE_LIMIT } from './automation-queue';
 import { createPresetStore, memoryStorage } from './preset-store';
 import { DEFAULT_BACKGROUND } from '../background-removal/background-color';
 
@@ -18,28 +17,41 @@ const HTML = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
 const CSS = readFileSync(resolve(ROOT, 'src/style.css'), 'utf8');
 const STUDIO_AI_CSS = readFileSync(resolve(ROOT, 'src/studio-ai.css'), 'utf8');
 
-describe('Automation preview workspace, preselections, and 50-image batch queue', () => {
-  it('keeps batch execution gated behind AUTOMATION_RELEASE_ENABLED', () => {
-    expect(AUTOMATION_RELEASE_ENABLED).toBe(false);
-    expect(AUTOMATION_QUEUE_LIMIT).toBe(50);
+describe('Automation preview workspace, preselections, and batch queue', () => {
+  it('ships a live runner whose start button waits for a queued image', () => {
+    expect(AUTOMATION_RELEASE_ENABLED).toBe(true);
     expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[\s\S]*?disabled/);
+    expect(AUTOMATION_PANEL).toContain('async function startBatch');
+    expect(AUTOMATION_PANEL).toContain('cutoutForItem');
   });
 
-  it('provides center sample preview, cross-tab preselections, and saved sets without window dialogs', () => {
+  it('provides center sample preview, cross-tab preselections, and no saved preset sets', () => {
     for (const id of [
       'automationWorkspace',
       'automationPreviewCanvas',
       'automationSampleSelect',
-      'automationApplyStudioBtn',
-      'automationSavedSelect',
-      'automationSaveSetBtn',
+      'automationDimsCarousel',
+      'automationSceneCarousel',
+      'automationStageBody',
+      'automationStageCollapse',
+      'automationStageResize',
+      'automationSidebarCollapse',
       'automationLibraryList',
       'automationAddImagesBtn',
       'automationAddFolderBtn',
       'automationQueueList',
+      'autoSocialCustomWidth',
+      'autoSocialCustomHeight',
     ]) {
       expect(AUTOMATION_PANEL).toContain(`id="${id}"`);
     }
+    // "Apply to Studio tabs" is gone: the batch owns its preselections.
+    expect(AUTOMATION_PANEL).not.toContain('automationApplyStudioBtn');
+    expect(AUTOMATION_PANEL).not.toContain('Apply to Studio tabs');
+    expect(AUTOMATION_PANEL).not.toContain('automationSavedSelect');
+    expect(AUTOMATION_PANEL).not.toContain('automationSaveSetBtn');
+    expect(HTML).not.toContain('automationLoadSetBtn');
+    expect(HTML).not.toContain('automationDeleteSetBtn');
     expect(AUTOMATION_PANEL).toContain('webkitdirectory');
     expect(AUTOMATION_PANEL).not.toMatch(/\bwindow\.(prompt|alert|open)\b/);
   });
@@ -58,9 +70,70 @@ describe('Automation preview workspace, preselections, and 50-image batch queue'
       expect(SOCIAL_PANEL).not.toContain(removedId);
       expect(MAIN).not.toContain(removedId);
     }
-    expect(MAIN).toMatch(/function applyAutomationBundle\(/);
+    expect(MAIN).not.toMatch(/function applyAutomationBundle\(/);
+    expect(AUTOMATION_PANEL).not.toContain('onApplyPreselections');
     expect(SCENE_PANEL).toMatch(/function applyPresetSettings\(/);
     expect(SOCIAL_PANEL).toMatch(/function applyPresetSettings\(/);
+  });
+
+  it('quotes a batch before charging and refunds images the run never reaches', () => {
+    expect(AUTOMATION_PANEL).toContain('quoteBatch');
+    expect(AUTOMATION_PANEL).toContain('refundBatch');
+    expect(AUTOMATION_PANEL).toContain('id="automationQuote"');
+    expect(AUTOMATION_PANEL).toContain('id="automationTopUpBtn"');
+    expect(AUTOMATION_PANEL).toMatch(/billableTotal - billableDone/);
+    expect(MAIN).toContain('function automationBatchQuote');
+    expect(MAIN).toContain('function refundAutomationBatch');
+    expect(MAIN).toContain('refundBatch: (unusedImages, charge)');
+  });
+
+  it('charges only batches and successful premium runs, never editing', () => {
+    expect(MAIN).toMatch(/await waitForJobSettled\(\);\s*finishedRun\(\);\s*if \(premiumPlan/);
+    expect(MAIN).not.toContain('refundModelCharge');
+    for (const id of ['studioUsageLimit', 'studioUsageHistory', 'studioUsageAction']) {
+      expect(HTML).toContain(`id="${id}"`);
+    }
+    expect(MAIN).toContain('availableCreditCents');
+    expect(MAIN).toContain('setDemoLimit');
+  });
+
+  it('exposes cut-out engine controls for batch presets', () => {
+    for (const id of [
+      'autoTileGrid',
+      'autoRefineEnabled',
+      'autoRefineStrength',
+      'autoRefineSensitivity',
+      'autoIslandCleanup',
+    ]) {
+      expect(AUTOMATION_PANEL).toContain(`id="${id}"`);
+    }
+    expect(AUTOMATION_PANEL).toMatch(/cutoutForItem\(item, bundle\.photo\.engine\)/);
+    expect(MAIN).toMatch(/withEnginePreset\(engine, async \(\) =>/);
+    expect(MAIN).toMatch(/applyEnginePresetSettings\(engine\)/);
+    expect(AUTOMATION_PANEL).toContain('id="automationEngineFields"');
+    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = engineSync/);
+    expect(AUTOMATION_PANEL).toMatch(/bundle\.photo\.engine = \{ \.\.\.DEFAULT_ENGINE_SETTINGS \}/);
+    expect(AUTOMATION_PANEL).toContain('function applyStudioEngineSettings');
+  });
+
+  it('drives the preview from dimensions and a full scene carousel, not a social frame', () => {
+    expect(AUTOMATION_PANEL).not.toContain('automationSocialFrame');
+    expect(AUTOMATION_PANEL).toContain('id="automationDimsCarousel"');
+    expect(AUTOMATION_PANEL).toMatch(/for \(const scene of FREE_SCENES\)/);
+    expect(AUTOMATION_PANEL).toMatch(
+      /activeProduct !== lastActiveProduct\) previewSourceChosen = false/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(
+      /<option value="active">Studio cut-out<\/option>\s*<option value="scenes">Scenes<\/option>/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(/function updateCustomSocialDims\(\)/);
+    expect(AUTOMATION_PANEL).toMatch(/customWidth: soc\.customWidth/);
+    expect(CSS).toMatch(
+      /\.automationDimChip\s*\{[^}]*flex:\s*0 0 calc\(\(100% - 0\.7rem\) \/ 3\)/,
+    );
+    expect(CSS).toMatch(
+      /@media \(min-aspect-ratio: 1\/1\) and \(max-width: 960px\)[\s\S]*?\.automationWorkspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) min\(22rem, 44%\)/,
+    );
   });
 
   it('persists and resolves composite Automation workflows in the preset store', () => {
@@ -73,7 +146,8 @@ describe('Automation preview workspace, preselections, and 50-image batch queue'
     const social = store.create('social', 'IG Square', {
       platformId: 'instagram',
       formatIds: ['square'],
-      source: 'photo',
+      customWidth: null,
+      customHeight: null,
     });
     const workflow = store.create('automation', 'White + IG', {
       photoPresetId: photo.id,
@@ -91,13 +165,20 @@ describe('Automation preview workspace, preselections, and 50-image batch queue'
       mask: { threshold: 12, feather: 2 },
       background: { kind: 'color', hex: '#ffffff', alpha: 100 },
       format: 'jpeg',
+      engine: {
+        tileGrid: 1,
+        refineEnabled: true,
+        refineStrength: 0.5,
+        refineEdgeSensitivity: 1,
+        islandCleanup: 'fine',
+      },
     });
     expect(DEFAULT_BACKGROUND.kind).toBe('transparent');
   });
 });
 
 describe('Library edit-to-Photo action and non-blocking rm-bg processing guards', () => {
-  it('provides Library 5-image intake with multi-plus add, edit pencil button, and To Automation transfer', () => {
+  it('provides multi-image Library intake with multi-plus add, edit pencil button, and To Automation transfer', () => {
     expect(HTML).toContain('id="librarySendAutomation"');
     expect(HTML).toContain('id="libraryAddImages"');
     expect(HTML).toContain('id="libraryEmptyPick"');
@@ -109,15 +190,18 @@ describe('Library edit-to-Photo action and non-blocking rm-bg processing guards'
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);
     expect(CSS).toContain('.cardEditBtn');
     expect(CSS).toContain('.librarySendBtn');
-    expect(CSS).toContain('.libraryCountBadge');
+    expect(HTML).not.toContain('id="libraryCountBadge"');
+    expect(CSS).not.toContain('.libraryCountBadge');
   });
 
-  it('disables only add-image controls while rm-bg runs and leaves all Studio tabs unlocked', () => {
+  it('keeps Library add-image controls active while rm-bg runs and leaves all Studio tabs unlocked', () => {
     expect(MAIN).toMatch(/function isRmBgProcessing\(\)/);
     expect(MAIN).toContain("dropZone.setAttribute('aria-disabled', String(rmBusy))");
-    expect(MAIN).toContain('if (libraryAddImagesBtn) {');
-    expect(MAIN).toContain('if (libraryEmptyPickBtn) {');
-    expect(MAIN).toContain('if (newPhotoBtn) newPhotoBtn.disabled = rmBusy');
+    expect(MAIN).toContain('if (photoMenuNewEl) photoMenuNewEl.disabled = rmBusy');
+    expect(MAIN).toMatch(
+      /function updateLibraryAddControls\(\): void \{[\s\S]*?btn\.disabled = false/,
+    );
+    expect(MAIN).not.toMatch(/libraryAddImagesBtn\.disabled = rmBusy/);
   });
 
   it('includes semantic Studio dark surface tokens and unified Automation + Photo sidebar styles', () => {

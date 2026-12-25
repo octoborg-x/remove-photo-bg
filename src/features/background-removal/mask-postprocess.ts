@@ -73,6 +73,31 @@ export interface MaskAdjust {
 
 export const DEFAULT_MASK_ADJUST: MaskAdjust = { threshold: 0, feather: 0 };
 
+/**
+ * Default contrast applied around alpha 0.5. The model's soft mask ramps over
+ * roughly ten pixels at the product contour, which reads as a translucent halo
+ * (background colour bleeding through a faint alpha band). A contrast around
+ * 0.5 narrows that ramp to a 1–3 px anti-aliased edge without a hard binary
+ * cut. 1 = off.
+ */
+export const DEFAULT_EDGE_CONTRAST = 2.4;
+
+/** Steepens the alpha transition around 0.5 while keeping a soft, anti-aliased
+ *  edge. Values below 0.5/k collapse to 0 and above 1 - 0.5/k to 255. */
+export function sharpenAlphaTransition(
+  mask: Uint8ClampedArray,
+  contrast: number = DEFAULT_EDGE_CONTRAST,
+): Uint8ClampedArray {
+  if (!(contrast > 1)) return mask;
+  const out = new Uint8ClampedArray(mask.length);
+  for (let i = 0; i < mask.length; i++) {
+    const a = mask[i] / 255;
+    const v = (a - 0.5) * contrast + 0.5;
+    out[i] = v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
+  }
+  return out;
+}
+
 export function isMaskAdjust(v: unknown): v is MaskAdjust {
   if (typeof v !== 'object' || v === null) return false;
   const o = v as Record<string, unknown>;

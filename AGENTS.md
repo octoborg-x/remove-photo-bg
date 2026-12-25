@@ -5,13 +5,29 @@ spec and `PHASE*_REPORT.md` the history.
 
 ## Studio tabs
 
-The Studio keeps all six tabs live: Photo, Scene, Bulk, Library, Social and
-Automation (`STUDIO_TABS` and the markup order match). `tabHasEngineControls()`
-is true for `step` and `bulk`, so the console and engine sidebar are available on
-both and close with their toggles disabled on the other tabs. Scene, Library,
-Social and Automation remain interactive feature surfaces; do not add
-`data-empty-tab` or otherwise hide them. The Photo tab is the default workspace
-and owns the result sidebar described below.
+The Studio keeps three tabs live: Photo, Library and Automation (`STUDIO_TABS`
+and the markup order match). `tabHasEngineControls()` is true for `step`, so the
+console and engine sidebar are available on Photo and close with their toggles
+disabled on Library and Automation. Library and Automation remain interactive
+feature surfaces; do not add `data-empty-tab` or otherwise hide them. The Photo
+tab is the default workspace and owns the result sidebar described below. The
+Automation tab and the Library's "send selected" action share one gear +
+AI-chip icon (`#icon-automation`), so the destination is recognisable in both
+places. The tab strip icons are Photo (a picture with a magic wand and sparkles),
+Library (a folder) and Automation (that gear + AI chip). Each tab colours its icon
+from the logo: Photo cyan, Library blue, Automation purple (`--logo-cyan` /
+`--logo-blue` / `--logo-purple` feed `--tab-accent` in `src/style.css`). The active
+tab underline keeps the shared `--brand-gradient` (cyan → blue → purple).
+
+## Studio chrome
+
+The top bar carries a fullscreen grip. Dragging the grip or the bar's empty space
+up past 44 px enters browser full screen; dragging down leaves it. The burger
+button `#studioMenuBtn` replaces the old close and theme buttons: `#studioMenu`
+holds Light / Dark / System default (synced with the landing theme menu) above a
+divider and `#studioExit`, which closes the studio. Outside pointerdown and Escape
+close the menu. `.studioTopBar` sits at `z-index: 30`, above the body but below the
+splash. Browser coverage lives in Scenario 1 of `scripts/run-browser-tests.mjs`.
 
 ## Browser harnesses & the GPU path
 
@@ -33,7 +49,7 @@ Privacy-first product analytics live in `src/features/analytics/` (consent-gated
 best-effort, no image data) and a separate Cloudflare Worker in
 `cloudflare/analytics-worker/` (Workers Analytics Engine + D1). Analytics is **off
 by default**: with `VITE_ANALYTICS_ENDPOINT` unset there is no banner, no events,
-and the CSP stays `connect-src 'self'`. See `docs/analytics-architecture.md`,
+and the CSP stays `connect-src 'self'` plus the fixed VIP model origins. See `docs/analytics-architecture.md`,
 `docs/analytics-events.md`, `docs/analytics-deployment.md`, and
 `docs/quality-reporting.md`. The `no-upload-path` test still forbids image-bearing
 uploads everywhere except the text-only analytics module, which is separately
@@ -49,11 +65,23 @@ record (downscaled source blob, quantized 8-bit raw mask, input size). The mask 
 kept at the model's input resolution (512² ≈ 262 KB) and upscaled with bilinear
 smoothing on restore, so a retouch starts from the same cut-out. `listProjects`
 is newest-first, and `pruneOldProjects` drops the oldest artifacts beyond
-`MAX_STORED_PROJECTS` (30) or `MAX_STORED_BYTES` (100 MB), always keeping the
+`MAX_STORED_PROJECTS` (60) or `MAX_STORED_BYTES` (256 MB), always keeping the
 newest project. Nothing leaves the browser. Crop, resize and retouch store the
 finished PNG as `resultBlob` (with an empty mask) so restore is exact; a tiled
 run stores its already-adjusted full-resolution mask and restore skips mask
-recovery for it.
+recovery for it. A photo added to the Library before it is processed is stored
+too (`hasResult: false`), so a batch of unprocessed imports survives a reload.
+
+`ProjectEditState` rides beside the pixels: the editable `textOverlays` (plus
+`textBaseBlob`, the pixels under them), `textVisible`, the Scene preset settings
+(`ScenePresetSettings`, which carries shadow and photography effects),
+`sceneEnabled`, the background/product layer eyes and the product drag offset.
+`captureEditState()` runs on every workspace write, so a reopened project comes
+back with its non-destructive layers instead of baked pixels only. Layer changes
+that leave the pixels alone (scene, shadow, effects, layer eyes, product drag)
+call the debounced `scheduleEditStateSave()`; text and crop/resize save
+immediately. `applyEditState()` replays them after the restored result is on
+stage, recomposing the text layer from `textBaseBlob` so it stays editable.
 
 `src/storage/quota.ts` is best-effort only: `ensurePersistentStorage()` asks for
 `navigator.storage.persist()` and never blocks on failure. `main.ts` persists the
@@ -61,8 +89,12 @@ source when a photo is added, then result/mask after each final (including crop,
 resize and retouch), through a serialized `projectWriteQueue`. Writes are gated
 by `navigator.webdriver` (Puppeteer stays deterministic); append `?persist=1` to
 opt in under automation. `restorePersistedProject()` runs after the model wiring
-and uses `finishResult()` with the stored canvas, so the restore path reuses the
-normal result/library UI but skips success analytics.
+and reopens the last workspace through `restoreWorkspaceProject()`: a stored
+`resultBlob` is shown directly, a stored mask is recomposited, and
+`applyEditState()` then restores the layers. Both paths reuse the normal
+result/library UI but skip success analytics. `hydrateLibraryFromWorkspace()`
+then lists the other stored projects in the Library tab (thumbnail as the card
+image); opening one restores that project without inference.
 
 The service worker (`public/sw.js`) precaches the app shell from the
 build-generated `/precache-manifest.json` into a build-keyed
@@ -93,7 +125,14 @@ tab owns a workspace: the composite stage on the left and the scene library
 beside it. On phones both sidebars are in-flow bottom panels under the product
 frame (the workspace is a flex column, the frame keeps at least 10.5rem), so the
 photo stays visible while a panel is open; only the panel items scroll. The
-gallery is a horizontal strip of exactly two rows. The
+gallery is a horizontal strip of exactly two rows. In the Photo sidebar's Scene
+accordion the gallery and the device upload share the sidebar body scroll;
+`.photoSidebar .sceneScroll` must stay `max-height: none`,
+`overflow: visible`, `overscroll-behavior: auto`, because a nested scroll box
+there trapped wheel/touch and made the device upload and the scene cards
+unreachable. Inside the vertical scene menus `.sceneField` is `flex: none` (the
+horizontal export bar is the only place it flex-grows); on phones the Scene and
+Export accordions tighten their gaps and hide an empty status line. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom.
 Shadow controls are opacity, blur, angle, distance and base: `shadowPlan` rotates
@@ -151,30 +190,110 @@ worker request carries `effects` as plain data. `#sceneEffectsBtn` opens
 changing stored values. Do not add a model, API, dependency, or claim
 physically accurate relighting / depth-aware blur.
 
-Premium concept artwork is now catalogued as `PREMIUM_SCENES` (eight files under
-`public/scenes/premium/`, thumbnails at `public/scenes/thumbnails/premium-*.webp`).
-They are **concept resolution and stay locked**: `PREMIUM_SCENES` carries
-`status: 'coming-soon'` preview metadata only, `sceneById` is still free-only, and
-nothing in the editor can select them. See `public/scenes/premium/README.md` for
-provenance and the production-render checklist.
+Social exports always use what the canvas shows: the active Scene/Shadow/Effects
+composite when it is on, otherwise the cut-out. There is no Photo/Scene source
+switch, and custom dimensions and platform presets are both active at once (no
+"Enable custom" gate).
+
+There is **no premium tier**: `PREMIUM_PACKS`, `PREMIUM_SCENES`, the locked
+cards and the premium badge are gone. The eight concept scenes that used to be
+locked (Ramadan, Eid, national celebration, seasonal botanical, Moroccan riad,
+professional studio, lifestyle home, luxury editorial) were re-rendered at
+1600 × 1200 from the owner-supplied concepts and ship in the Free Pack as
+`free-events-*` and `free-interiors-*`, so the catalog is 20 free scenes across
+six categories (`cosmetics`, `electronics`, `fashion`, `food`, `events`,
+`interiors`). Every scene is selectable; do not reintroduce a locked card
+without a real entitlement and export path.
 
 ## Automation tab (preset library)
 
-`src/features/automation/` holds the preset foundation for the batch workflow, not
-a second editor. `preset-types.ts` defines versioned Photo, Scene, Social export
-and composite Automation presets; `preset-schema.ts` validates and normalises
-every stored value; `preset-store.ts` is a localStorage-backed CRUD store under
-`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 / VIP 50
-batch caps, `checkBatchSize`, `AUTOMATION_MAX_CONCURRENCY = 1` and
-`AUTOMATION_RELEASE_ENABLED = false`. Presets store settings only — never source
-photos, masks, blobs or object URLs; a custom scene background is session-only.
+`src/features/automation/` holds the batch workflow, not a second editor.
+`preset-types.ts` defines versioned Photo, Scene, Social export and composite
+Automation presets; `preset-schema.ts` validates and normalises every stored
+value; `preset-store.ts` is a localStorage-backed CRUD store under
+`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 batch cap
+(`FREE_BATCH_LIMIT`), the uncapped VIP limit, `checkBatchSize`,
+`AUTOMATION_MAX_CONCURRENCY = 1` and `AUTOMATION_RELEASE_ENABLED = true`. Presets
+store settings only — never source photos, masks, blobs or object URLs; a custom
+scene background is session-only.
 
-The tab is `#tabAutomation`/`#panelAutomation` and is live: it shows the pipeline,
-the saved preset library and the batch limits. Batch execution is still disabled
-(`automationStartBtn`), and `AUTOMATION_RELEASE_ENABLED` stays `false` until the
-runner, real VIP entitlement and exports work end-to-end. Do not flip the release
-flag to fake VIP access. The architecture audit and next milestones are in
+The tab is `#tabAutomation`/`#panelAutomation`, it is live for **every plan**, and
+its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled as soon
+as the queue holds an image: the runner asks `main.ts` for one cut-out per item
+(`cutoutForItem`), composites the preselected Photo/Scene/Social output and
+downloads the batch as a ZIP. A Library item that already has a cut-out is
+composited as-is so its crop/retouch/text edits survive; a raw image runs the
+free model through the normal single-image path (`runSmoke`), and
+`automationBatchActive` keeps the user on the Automation tab during the run. Free
+batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
+while a run is in flight and the queue is locked. The engine sidebar's
+`#vipModelSelect` is one Model picker: the free model plus four genuine VIP demo
+packs (`src/domain/models/vip-models.ts`), listed below it smallest-download-first
+with a `♛` crown, their per-image demo rate and their download size. Selecting an
+uncached pack opens `#vipDownloadDialog` (size, peak RAM, license, rate); confirming
+stores the choice under `remove-bg:model` and lets the worker download the
+Hugging Face ONNX artifact through its normal resumable, SHA-256-verified path.
+The pack becomes the active model and is cached for later visits. The picker marks
+cached packs `on device`; a saved pack whose cache was cleared falls back to the
+free model instead of downloading on boot. The disabled `#computeModeToggle`
+previews the browser-only / server-side choice; every pack is a browser-only WASM
+build. The architecture audit and next milestones are in
 `docs/automation-architecture.md`.
+
+There is **no "Apply to Studio" action**: the batch owns its own preselections and
+never pushes them into the Photo, Scene or Export tabs.
+
+The workspace is two blocks: the preview block (`#automationStageCol`, with the
+batch bar, the dimension strip, the live preview and the scene strip) and the
+preselections/batch sidebar (`#automationSidebar`). The preview source select
+(`#automationSampleSelect`) reads `Studio cut-out` or `Scenes`. `Studio cut-out`
+mirrors the Photo tab: when that tab has a scene enabled, `previewScene()` takes
+its settings (`getStudioScene`) so the preview **and the batch output** composite
+with the scene the user sees in Photo; otherwise the Automation preselection
+applies. Moving a Scene control or picking a scene card switches the source to
+`Scenes`, so the control the user just moved is the one that is used. The scene
+strip is always visible (it is no longer hidden behind the source select) and
+`renderSceneCarousel` highlights the effective scene, showing `Studio · <name>`
+in the Scene accordion while it follows Photo.
+
+On phones (≤960px) the blocks stack and both collapse from their header chevron
+(`#automationStageCollapse`, `#automationSidebarCollapse`, `data-collapsed`), and
+the preview block resizes from the handle on its **bottom border**
+(`#automationStageResize`, `--automation-stage-height`, arrow keys work too), so
+the scene strip under the preview is reachable instead of being squeezed out.
+`#automationStageBody` clips its content and `#automationFeedback` sits outside it,
+above the handle, so a short block can never push the handle out of reach.
+Collapsing the sidebar hands its space to the preview. Both handles are hidden on
+the wide layout, which keeps the two-column grid.
+
+The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
+the Photo kebab, so the primary action sits at the tab-strip corner and the menu
+follows it.
+
+## Demo credit, premium models and VIP packs
+
+`src/features/account/demo-credits.ts` is the local $5 demo wallet. A new Free
+account starts at 500 cents (`DEMO_CREDIT_CENTS`) and the amount is stored under
+`remove-bg:demo-credits`; it is a transparent on-device ledger, not a payment
+balance. Only two things spend it: a successful premium (VIP) cut-out charges the
+model's `demoRateCents` (`$0.02` Lowest, `$0.05` Performance, `$0.10` Ultra), and
+`Start batch` reserves `AUTOMATION_BATCH_BASE_CENTS` (20) + billable images × the
+active model's rate. Editing, free-model removal, a failed premium run and
+Library items with an existing cut-out cost nothing. The batch refunds the
+per-image part for every queued image it never reached; if it reaches none, the
+handling fee comes back too. A premium run is charged only after its cut-out
+succeeds, never at start.
+
+The Studio profile menu shows `#studioUsageBlock` above Appearance: balance,
+remaining bar, Automation / Premium-models split, a manual spending limit
+(`DEMO_LIMIT_OPTIONS`: $0 paused through $5; the default is the full grant), and
+the last three charges/refunds. `availableCreditCents` is the smaller of the
+balance and the cap, and every preflight uses it. At zero available credit
+`#studioUsageAction` opens the landing `#plans` in a new tab, so the studio and
+its batch queue survive. The Automation limits box quotes the current queue
+(`#automationQuote`) before `Start batch`; `#automationTopUpBtn` opens the same
+plans. Keep the wallet best-effort and local; do not add an account, card or
+network call without a real billing backend.
 
 ## Crop & resize (Photo result)
 
@@ -202,41 +321,136 @@ Applying an edit replaces `lastResultCanvas`/`lastPreviewCanvas`, recomputes
 the edited PNG back to the library entry; `currentImageData` is never mutated, so
 re-processing stays non-destructive.
 
+Crop and resize act on the product layer only: they read the cut-out from
+`productBase()` (the text base when a text layer exists, otherwise
+`lastResultCanvas`) and never bake the Scene composite or the text layer into the
+new pixels. A committed text layer is rebased onto the new product frame
+(`rebaseTextOverlayForCrop`) and recomposed, while the Scene/Shadow/Effects layers
+stay enabled and re-render around the new cut-out. The editor therefore shows the
+product dimensions, not the scene export size, and neither layer is lost.
+
+## Text overlay (Photo result)
+
+`#textButton` opens `src/features/background-removal/text-tool.ts`: the fields live
+in `#photoTextPanel` inside the Photo sidebar (like crop/resize) and the text
+itself is dragged directly on the product. The layer is real DOM text over
+`.compareStage` while the tool is open, so the preview is WYSIWYG; `Apply`
+rasterises the same data with `drawTextOverlays` from the pure
+`text-overlay.ts`. No model, no API, and no downloaded font — `font-src 'self'`
+allows only the system stacks in `TEXT_FONTS`. `TextOverlay` is plain data
+(position/size as fractions of the cut-out, rotation, opacity, colour, outline,
+shadow, font/weight/italic/align/tracking/line-height), and `drawTextOverlays` is
+the single rasteriser used by the preview, export and library write.
+
+The tool snapshots the pre-text pixels on open (`textBaseCanvas`/
+`textBasePreview`) and shows those behind the DOM glyphs, so re-opening a
+committed layer never draws it twice. `Apply` composes onto the base, replaces
+`lastResultCanvas`/`lastPreviewCanvas`, bumps `resultRevision`, writes the PNG to
+the library entry and persists it; `Cancel` and the X close discard the
+uncommitted edit and restore the snapshot. Crop, resize,
+a fresh inference and `clearOutput` drop the editable layer (`clearTextSession`)
+because the pixels are already baked; a retouch save re-draws the committed layer
+on the regenerated pixels and rebases it. The browser coverage lives in Scenario 1
+of `scripts/run-browser-tests.mjs`; `text-overlay.test.ts` covers the pure
+clamping, measurement and draw maths.
+
+Text is also a real layer row (`data-layer="text"`, `#photoLayerTextToggle`) in
+the Photo layer list, above the product. The row appears only while text exists;
+its eye toggles `photoTextVisible` and recomposes the preview/export from
+`textBaseCanvas` without deleting the editable overlays. Opening the text tool
+reveals a hidden layer, and Cancel restores the previous visibility. The layer
+list renders only enabled layers: Product and Background always, Text when it
+exists, and Scene/Shadow/Photography Effect only while their tool is enabled.
+Disabled rows are removed (`hidden`, backed by `.photoLayerRow[hidden]`), and
+`#sidebarLayersState` counts visible/enabled rows.
+
 ## Photo workspace sidebar, layers and rulers
 
 The Photo result is wrapped by `#photoWorkspace` (grid: product + sidebar) and
 `#photoStageShell` (left ruler / stage / bottom ruler). `#photoSidebar` is the
 right-hand tool panel on desktop and an in-flow bottom panel on phones
 (`≤639px`); `#photoSidebarToggle` in the result bar and `#photoSidebarCollapse`
-open and close it. It holds the two-layer list and the crop/resize panel.
+open and close it. It holds the layer list, the crop/resize panel and the text
+panel.
 
-The layer list is exactly two rows — transparent background first, inferenced
-product second. Each row has only an eye toggle (`#photoLayerBgToggle`,
-`#photoLayerProductToggle`), so layers can be shown/hidden individually. The
-checkerboard belongs to the `.photoLayerList` container, never to a row, so the
-rows stay flat and only the container carries the transparency style. Visibility
-is applied through `data-bg-visible` / `data-product-visible` on `.resultCompare`.
+The layer list shows only enabled layers: transparent Background and Product
+always, Text while text exists, and Scene/Shadow/Photography Effect only while
+their tool is enabled. Each row has an eye toggle, and the eye is the separate
+show/hide control: hiding an enabled layer keeps its row, while disabling a tool
+removes its row. The Text eye (`#photoLayerTextToggle`) hides the text pixels but
+keeps the editable overlays, so it can be shown again without re-entering the
+tool. The checkerboard belongs to the `.photoLayerList` container, never to a
+row, so the rows stay flat and only the container carries the transparency
+style. Product/background visibility is applied through `data-bg-visible` /
+`data-product-visible` on `.resultCompare`; `.photoLayerRow[hidden]` removes
+disabled rows despite the row's flex display.
 
 `photo-rulers.ts` is pure and unit-tested (`rulerTicks`, `rulerLabel`); it chooses
-a nice pixel step so labels never collide. `renderPhotoRulers` in `main.ts` paints
-`#photoRulerLeft` / `#photoRulerBottom` in real product pixels, offsets the ticks
-to the centred stage's edges, and is re-run on stage resize, result render and the
-editor's live `onPreview` callback — so the rulers follow a resize as it happens.
+a nice pixel step so labels never collide, keeps only whole steps and drops a
+trailing step whose label would be clipped by the ruler's end. `renderPhotoRulers`
+in `main.ts` paints `#photoRulerLeft` / `#photoRulerBottom` in real product pixels,
+offsets the ticks to the centred stage's edges, and is re-run on stage resize,
+result render and the editor's live `onPreview` callback — so the rulers follow a
+resize as it happens.
+
+The Photo tab's three-dot menu (`#photoMenuWrap` in the tab strip, live only on
+Photo) holds **New image** (`#photoMenuNew`, the old result-bar image input),
+**Editor mode** (`#photoEditorModeToggle`) and **Rulers**
+(`#photoRulersToggle`). Editor mode is one switch for the editing chrome: off
+hides the result action strip and closes the tool sidebar together, on restores
+both. Rulers writes `data-rulers="on|off"` on `#photoStageShell`, which drops the
+two ruler tracks so the stage takes the freed space. A hairline divider separates
+New image from the switches, and both switches reuse the Library kebab's
+`saveSwitchTrack` / `saveSwitchKnob` design. Both toggles persist under
+`remove-bg:photo-editor-mode` and `remove-bg:photo-rulers`.
+
+`#photoUndoBtn` / `#photoRedoBtn` in the result actions are one Photo-tab history
+stack (`PHOTO_HISTORY_LIMIT = 10`). Every pixel-changing edit (inference, crop,
+resize, text apply, retouch save) records a snapshot of the PNG data URL, the
+preview, the shared `imageData`/alpha references, the text layer and the
+scene/background/layer settings. Undo and redo reload the snapshot, so they
+restore pixels and non-destructive layers together. The snapshot stores PNG
+data URLs rather than full-resolution canvases to keep a long history affordable.
+
+The result action strip pins its history controls and its background/download/
+sidebar controls at the two ends; only the brush-to-compare tool box
+(`.resultActionsScroll`) scrolls on narrow screens. Its inset shadow appears on
+the side that still hides a tool: dark slate in light mode, a white glow in dark
+mode.
+
+The Text and Scene layer rows carry an edit button (`#photoLayerTextEdit`,
+`#photoLayerSceneEdit`) beside the eye. Text reopens the text tool with its
+committed overlay; Scene opens the Scene accordion, so a restored layer can be
+edited again after a reload.
+
+`#photoSidebarReload` sits beside `#photoSidebarClose` in the Editor Tools head.
+It calls `scenePanel.reloadAssets()`: clears the scene asset cache and failed
+thumbnails, bumps a cache-busting query and rebuilds the gallery, so an offline
+or failed scene load can be retried without reloading the page.
 
 ## Session Library
 
 The tabs are **Photo, Scene, Bulk, Library** (`STUDIO_TABS` order and the markup
-order must match). The Library tab is session-only: `session-library.ts` holds a
-pure reducer over `SessionEntry` records (`add`, `set-result`, `add-version`,
-`activate`, `remove`; 12-entry budget), while `main.ts` owns the blobs and object
-URLs. Every loaded photo adds a placeholder, every inference result fills its
-cut-out (`storeLibraryResult`, serialised so a preview cannot land after its
-refined final), and a re-process adds a new version. Re-opening a completed entry
-restores the full-resolution PNG without inference; an unprocessed entry re-runs
-from its stored blob. The grid supports a name filter, per-card selection,
-select-all, ZIP export and delete-selected; the kebab menu in the tab row holds
-the "save new cut-outs" toggle (`remove-bg:library-save`) and the byte budget.
-The library is never persisted across reloads.
+order must match). `session-library.ts` holds a pure reducer over `SessionEntry`
+records (`add`, `set-result`, `add-version`, `activate`, `remove`), while
+`main.ts` owns the blobs and object URLs. Every loaded photo adds a placeholder,
+every inference result fills its cut-out (`storeLibraryResult`, serialised so a
+preview cannot land after its refined final), and a re-process adds a new
+version. Re-opening a completed entry restores the full-resolution PNG without
+inference; an unprocessed entry re-runs from its stored blob. The grid supports a
+name filter, per-card selection, select-all, ZIP export and delete-selected; the
+kebab menu in the tab row holds the "save new cut-outs" toggle
+(`remove-bg:library-save`) and the byte budget.
+
+The Library survives a reload through the durable workspace: boot restores the
+last project and `hydrateLibraryFromWorkspace()` lists every other stored project
+(newest first) with its WebP thumbnail as the card image. A card that has a
+`libraryProjectIds` entry reopens through `restoreWorkspaceProject(projectId,
+{ entryId })`, which reloads the original photo, the result pixels and the
+`ProjectEditState` layers (Scene, shadow, effects, editable text, layer eyes,
+product offset) without inference, so an edited cut-out comes back editable.
+Hydrated cards join `libraryResultBlobs` only once opened, and deleting a card
+deletes its stored project (`deleteProject`).
 
 ## Opening images from Library / Bulk
 
@@ -244,12 +458,21 @@ Library and Bulk cards carry a pencil at the bottom-left (`data-edit-action`,
 `createCardEditButton` in `main.ts`) that opens the shared `#openInMenu` with
 **Open in Photo** and **Open in Scene**. Scene is disabled for an entry without a
 cut-out. A photo opened from either queue loads with `loadImageFromFile(file,
-..., false)`: it does **not** start inference. The Photo input preview still
-shows a play button (`#inputProcessBtn`) for that case, wired to
-`startProcessing()` → `runSmoke()`; the result bar no longer has a `#processBtn`
-— re-process lives in the engine controls (`#reprocessBtn`). A local file picked
-by the user still auto-starts. `reopenEntry` and `openBulkItemInStep` both pass
-`autoProcess = false`.
+..., false)`: it does **not** start inference. The play control is the small
+green icon (`#inputProcessBtn`) at the right end of the studio tab strip — not a
+large button over the photo — wired to `startProcessing()` → `runSmoke()`; the
+result bar no longer has a `#processBtn` — re-process lives in the engine
+controls (`#reprocessBtn`). A local file picked by the user still auto-starts.
+`reopenEntry` and `openBulkItemInStep` both pass `autoProcess = false`.
+
+## Range sliders
+
+Every horizontal `input[type='range']` is `touch-action: pan-y`, and `main.ts`
+runs a document-level pointer guard (`RangeGesture` / `restoreRangeValue`) that
+restores the start value when a gesture is vertical. A page scroll or a vertical
+drag over a slider therefore cannot move its thumb; a horizontal drag still
+changes the value. A touch or pen tap that does not move commits the touched
+position on pointer-up, so the thumb lands where the finger touched.
 
 ## Console & engine controls
 
@@ -257,7 +480,17 @@ The terminal (`#consoleToggle`) and the engine-controls sidebar
 (`#sidebarToggle`) belong to the inference editors: `tabHasEngineControls` is
 true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
 disabled on Scene, Library and Social; on Photo and Bulk they toggle
-independently, and the console keeps streaming a bulk batch's log lines.
+independently, and the console keeps streaming a bulk batch's log lines. The
+header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
+that label for the live engine-usage percentage (and back on the next click).
+The pill opens no panel. Usage is sampled every 100 ms
+(`RUNTIME_LOAD_SAMPLE_MS` in `src/features/background-removal/runtime-load.ts`)
+and moves with momentum toward the engine's busy/idle target, so it starts at 0%
+when idle and glides with real values instead of stepping through coarse
+multiples of ten. The processing bar starts a cached model in the prepare
+band (`initialProcPhase` / `modelCachedOnDevice`), and the worker's
+`cache-check` stage keeps the current phase, so a model already on the device
+never flashes "Download 0%" before its session is built.
 
 ## Photo result stage
 
@@ -267,6 +500,13 @@ Photo workspace directly and the `.studioTabBody` 0.5rem inset is the only gap,
 so the Photo tab reads like the other tabs instead of nesting a second card.
 The workspace's right sidebar (bottom on phones) is `#photoSidebar`; it is
 independent of the engine-controls sidebar on the left.
+
+The compare split's "before" layer is the original source. It must stay
+`object-fit: cover`: a crop or resize can give the product a different aspect
+ratio, and `contain` would letterbox the original so the edited product shows
+through on the left of the divider. The generic `#outputBox img` rule therefore
+excludes `.compareImg`; its `contain` out-specifies the `.compareBefore` rule
+otherwise.
 
 ## Retouch toolbar placement
 

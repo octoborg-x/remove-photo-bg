@@ -45,6 +45,7 @@ const CORE_RUNTIME_URLS = [
   '/compositor-worker.js',
   '/theme-init.js',
   '/no-dev-server.js',
+  '/models-manifest.json',
 ];
 let shellCacheName = SHELL_CACHE_DEFAULT;
 
@@ -124,10 +125,15 @@ const REMOTE_DIRS = ['models/'];
 // Relative path under the app scope for a persistent request, or null if the
 // request is not one we persist (e.g. `models/` -> `model_512_int8_fp16.onnx`).
 function persistentRelativePath(url) {
+  const requestUrl = new URL(url);
+  // Only this origin's /models and /wasm paths are proxied/cached. A direct
+  // fetch to the remote asset host (the inference worker's fast path) must stay
+  // untouched, even when that host's path also contains `models/`.
+  if (requestUrl.origin !== self.location.origin) return null;
   // Derive the base path from the worker's own scope so a sub-path deployment
   // (vite `base: './'`) still matches, rather than assuming a root deployment.
   const base = new URL(self.registration.scope).pathname;
-  const pathname = new URL(url).pathname;
+  const pathname = requestUrl.pathname;
   if (!pathname.startsWith(base)) return null;
   const relative = pathname.slice(base.length);
   return PERSISTENT_DIRS.some((dir) => relative.startsWith(dir)) ? relative : null;
@@ -144,9 +150,17 @@ async function fetchAsset(request, relativePath) {
   // `.../resolve/main/models/...`).
   const base = ASSET_BASE.endsWith('/') ? ASSET_BASE : `${ASSET_BASE}/`;
   const target = new URL(relativePath, base).toString();
-  // `cors` mode is required so the worker can read the body (to cache it) and so
-  // the response is not opaque. The origin must allow this via CORS.
-  return fetch(target, { mode: 'cors', credentials: 'omit', cache: 'no-store' });
+  // Forward a resume range to the origin. `cors` mode is required so the worker
+  // can read the body (to cache it) and so the response is not opaque.
+  const headers = new Headers();
+  const range = request.headers.get('range');
+  if (range) headers.set('Range', range);
+  return fetch(target, {
+    mode: 'cors',
+    credentials: 'omit',
+    cache: 'no-store',
+    headers,
+  });
 }
 
 // Resolves an app-relative path against the worker's own scope, so a sub-path
@@ -155,18 +169,31 @@ function scopedUrl(path) {
   return new URL(String(path).replace(/^\//, ''), self.registration.scope).toString();
 }
 
-async function precacheShell() {
-  let manifest = null;
+let shellManifestCache = null;
+
+/** Reads the build's precache manifest and fixes the shell cache name. This is
+ *  tiny; the asset fetches happen later, after clients are claimed. */
+async function loadShellManifest() {
+  if (shellManifestCache) return shellManifestCache;
   try {
     const res = await fetch(PRECACHE_MANIFEST_URL, { cache: 'no-store' });
-    if (res.ok) manifest = await res.json();
+    if (!res.ok) return null;
+    const manifest = await res.json();
+    if (!manifest || !Array.isArray(manifest.urls)) return null;
+    const buildTag = String(manifest.buildId || 'v1').replace(/[^a-zA-Z0-9_-]/g, '');
+    shellCacheName = SHELL_CACHE_PREFIX + buildTag;
+    shellManifestCache = manifest;
+    return manifest;
   } catch {
     // Dev server (no build manifest) or a transient failure: fall back to the
     // lazy runtime caches below, never fail the install.
+    return null;
   }
-  if (!manifest || !Array.isArray(manifest.urls)) return;
-  const buildTag = String(manifest.buildId || 'v1').replace(/[^a-zA-Z0-9_-]/g, '');
-  shellCacheName = SHELL_CACHE_PREFIX + buildTag;
+}
+
+async function precacheShell(manifest = null) {
+  manifest = manifest ?? (await loadShellManifest());
+  if (!manifest) return;
   const cache = await caches.open(shellCacheName);
   const urls = new Set([...CORE_RUNTIME_URLS, ...manifest.urls]);
   await Promise.all(
@@ -190,14 +217,18 @@ async function precacheShell() {
 }
 
 self.addEventListener('install', (event) => {
+  // Only the two small manifests block activation. The shell assets are fetched
+  // after clients are claimed, so a first visit can start the model download
+  // while the app shell fills in the background.
   event.waitUntil(loadModelManifest());
-  event.waitUntil(precacheShell());
+  event.waitUntil(loadShellManifest());
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
+      const shellManifest = await loadShellManifest();
       // Compute which model buckets are still current so the prune below keeps
       // only the live revision of each shipped model.
       const byLeaf = await loadModelManifest();
@@ -224,18 +255,23 @@ self.addEventListener('activate', (event) => {
         }
         return name.startsWith('remove-bg-assets-');
       });
-      await Promise.all(stale.map((name) => caches.delete(name)));
+      // Claim first so the page can start the model immediately; the prune and
+      // the shell precache then run in the background.
       await self.clients.claim();
+      await Promise.all(stale.map((name) => caches.delete(name)));
+      await precacheShell(shellManifest);
     })(),
   );
 });
 
 // App shell paths (document, hashed bundles, worker script). Served cache-first
-// from the build-keyed shell cache, which is populated on install in production
-// and stays empty in dev so HMR is never served stale.
+// from the build-keyed shell cache, which is populated after activation in
+// production and stays empty in dev so HMR is never served stale.
 function isShellRequest(url) {
+  const requestUrl = new URL(url);
+  if (requestUrl.origin !== self.location.origin) return false;
   const scope = new URL(self.registration.scope).pathname;
-  const pathname = new URL(url).pathname;
+  const pathname = requestUrl.pathname;
   if (!pathname.startsWith(scope)) return false;
   const relative = pathname.slice(scope.length);
   return (
@@ -246,6 +282,7 @@ function isShellRequest(url) {
     relative === 'compositor-worker.js' ||
     relative === 'theme-init.js' ||
     relative === 'no-dev-server.js' ||
+    relative === 'models-manifest.json' ||
     relative.startsWith('assets/')
   );
 }
@@ -278,6 +315,14 @@ self.addEventListener('fetch', (event) => {
 
   const isModel = relativePath.startsWith('models/');
   const cacheName = isModel ? modelBucketName(relativePath) : CACHE_NAME;
+
+  // A range request is a resume of a partial model download. The inference
+  // worker owns those bytes (it stores the chunks), so pass the range straight
+  // through instead of fetching and caching the whole file again.
+  if (request.headers.has('range')) {
+    event.respondWith(fetchAsset(request, relativePath));
+    return;
+  }
 
   const cacheWrite = (async () => {
     const cache = await caches.open(cacheName);

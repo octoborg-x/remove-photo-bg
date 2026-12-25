@@ -8,8 +8,6 @@ image files: no model, no API and no GPU work is involved in using them.
 ```
 public/scenes/free/<scene-id>.webp        1600 × 1200, RGB, WebP (quality 86)
 public/scenes/thumbnails/<scene-id>.webp   480 × 360, RGB, WebP (quality 80)
-public/scenes/premium/<name>.webp           512 × 683, RGB, WebP concept
-public/scenes/thumbnails/premium-<name>.webp 360 × 480, RGB, WebP concept
 ```
 
 The file name is the catalog id, so `src/features/scenes/catalog.ts` resolves
@@ -20,8 +18,9 @@ background: `/scenes/free/${id}.webp`
 thumbnail:  `/scenes/thumbnails/${id}.webp`
 ```
 
-Twelve scenes ship in the Free Pack (three per category: cosmetics,
-electronics, fashion, food). The whole set is ~440 KB.
+Twenty scenes ship in the Free Pack: three each for cosmetics, electronics,
+fashion and food, plus four `events` and four `interiors` scenes. The whole set
+is under ~1.2 MB.
 
 ## Provenance
 
@@ -37,27 +36,26 @@ sheet; `free-food-fresh` ("Fresh Minimal Studio") and `free-fashion-pedestal`
 ("Luxury Neutral Pedestal") use the repeated studio panels. No external stock
 imagery was substituted.
 
-## Premium concept artwork
+## Event and interior scenes
 
-The eight files in `public/scenes/premium/` were cropped from the owner-supplied
-`smartcut-premium-scene-concepts.zip` eight-panel visual direction sheet. They
-are AI-generated early concepts, not final production artwork, and are 512 × 683
-rather than the 1600 × 1200 used by the Free Pack. Matching 360 × 480 thumbnails
-are `public/scenes/thumbnails/premium-*.webp`.
+The eight `events` and `interiors` backgrounds were rendered from the
+owner-supplied `smartcut-premium-scene-concepts.zip` eight-panel visual direction
+sheet (Ramadan nights, Eid celebration, national celebration, seasonal botanical,
+Moroccan riad, professional studio, lifestyle home, luxury editorial). Each
+concept was extended from 512 × 683 to the 1600 × 1200 Free Pack frame with
+mirror/feather fill and encoded to WebP, with matching 480 × 360 thumbnails.
 
-`PREMIUM_SCENES` in the catalog records the metadata with
-`status: 'coming-soon'`. These scenes are not in `FREE_SCENES`, cannot be
-selected in the editor, and are not shown on the landing page. Keep the
-collections Coming Soon until each scene is re-rendered at production
-resolution, placement is tuned, provenance/licence review is recorded, and the
-VIP entitlement and export path is tested. See `public/scenes/premium/README.md`.
+They are ordinary Free Pack scenes: `FREE_SCENES` lists them, `sceneById`
+resolves them, and every card is selectable. The former `PREMIUM_PACKS` /
+`PREMIUM_SCENES` collections and their locked cards were removed; there is no
+gated scene tier.
 
 ## Adding a scene
 
 1. Drop `<scene-id>.webp` into `free/` and a 4:3 thumbnail into `thumbnails/`.
 2. Append an entry to `FREE_SCENES` in `src/features/scenes/catalog.ts` with a
    placement and a shadow default.
-3. Run `npm test` — `catalog.test.ts` pins the Free Pack to twelve scenes and
+3. Run `npm test` — `catalog.test.ts` pins the Free Pack to twenty scenes and
    checks that every id has both files under the expected paths.
 
 A missing file is handled at runtime: the card is marked "Unavailable" and the

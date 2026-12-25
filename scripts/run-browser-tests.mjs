@@ -739,6 +739,94 @@ try {
         automationMenuFrame.groups.join('|') === 'Engine controls|Editor tools',
       JSON.stringify(automationMenuFrame),
     );
+    // Mobile: both Automation blocks collapse and the preview block resizes from
+    // its bottom edge, so the scene strip under the preview stays reachable.
+    // Width only: changing isMobile/hasTouch makes Puppeteer reload the page and
+    // the Studio state (result, active tab) would be lost.
+    await page.setViewport({ width: 390, height: 780 });
+    await sleep(300);
+    const mobileLayout = await page.evaluate(() => {
+      const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const stage = rect('#automationStageCol');
+      const carousel = rect('#automationSceneCarousel');
+      const sidebar = rect('#automationSidebar');
+      const visible = (sel) => {
+        const el = document.getElementById(sel);
+        return !!el && getComputedStyle(el).display !== 'none';
+      };
+      const actions = [...(document.getElementById('studioTabActions')?.children ?? [])];
+      return {
+        stageH: Math.round(stage?.height ?? 0),
+        sidebarH: Math.round(sidebar?.height ?? 0),
+        carouselVisible: !!carousel && !!stage && carousel.height > 40 && carousel.bottom <= stage.bottom + 1,
+        collapseVisible: visible('automationStageCollapse'),
+        sidebarCollapseVisible: visible('automationSidebarCollapse'),
+        resizeVisible: visible('automationStageResize'),
+        playFirst:
+          actions.indexOf(document.getElementById('inputProcessBtn')) >= 0 &&
+          actions.indexOf(document.getElementById('inputProcessBtn')) <
+            actions.indexOf(document.getElementById('photoMenuWrap')),
+      };
+    });
+    record(
+      'on a phone the Automation blocks collapse and the preview resizes over the scene strip',
+      mobileLayout.collapseVisible &&
+        mobileLayout.sidebarCollapseVisible &&
+        mobileLayout.resizeVisible &&
+        mobileLayout.carouselVisible &&
+        mobileLayout.stageH > 200 &&
+        mobileLayout.sidebarH > 60 &&
+        mobileLayout.playFirst,
+      JSON.stringify(mobileLayout),
+    );
+    const collapsedStage = await page.evaluate(async () => {
+      document.getElementById('automationStageCollapse')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const col = document.getElementById('automationStageCol');
+      const body = document.getElementById('automationStageBody');
+      return {
+        attr: col?.dataset.collapsed ?? '',
+        bodyHidden: !body || getComputedStyle(body).display === 'none',
+        stageH: Math.round(col?.getBoundingClientRect().height ?? 0),
+      };
+    });
+    const resizeHandle = await page.$('#automationStageResize');
+    const stageBeforeDrag = await page.evaluate(async () => {
+      document.getElementById('automationStageCollapse')?.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return Math.round(document.getElementById('automationStageCol')?.getBoundingClientRect().height ?? 0);
+    });
+    const resizeBox = resizeHandle ? await resizeHandle.boundingBox() : null;
+    if (resizeBox) {
+      await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(resizeBox.x + resizeBox.width / 2, resizeBox.y + resizeBox.height / 2 + 90, { steps: 8 });
+      await page.mouse.up();
+    }
+    await sleep(120);
+    const dragged = await page.evaluate(() => {
+      const col = document.getElementById('automationStageCol');
+      const stage = col?.getBoundingClientRect();
+      const carousel = document.getElementById('automationSceneCarousel')?.getBoundingClientRect();
+      return {
+        stageH: Math.round(stage?.height ?? 0),
+        resized: col?.dataset.resized ?? '',
+        carouselVisible: !!stage && !!carousel && carousel.height > 40 && carousel.bottom <= stage.bottom + 1,
+      };
+    });
+    record(
+      'the Automation block collapses from its header and grows from its bottom edge',
+      collapsedStage.attr === 'true' &&
+        collapsedStage.bodyHidden &&
+        collapsedStage.stageH < 120 &&
+        dragged.resized === 'true' &&
+        dragged.stageH > stageBeforeDrag + 40 &&
+        dragged.carouselVisible,
+      `collapsed ${collapsedStage.stageH}/${collapsedStage.attr}/${collapsedStage.bodyHidden} before ${stageBeforeDrag} after ${dragged.stageH} carousel ${dragged.carouselVisible}`,
+    );
+    await page.setViewport({ width: 1280, height: 900 });
+    await sleep(200);
+
     const queued = await page.evaluate(async () => {
       document.getElementById('automationLibSelectAllBtn')?.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -3252,8 +3340,10 @@ try {
     await page.waitForFunction(() => document.getElementById('inputProcessBtn')?.hidden === false, { timeout: 20000 });
     const playInfo = await page.evaluate(() => {
       const btn = document.getElementById('inputProcessBtn');
+      const menu = document.getElementById('photoMenuWrap');
       const cs = getComputedStyle(btn);
       const r = btn.getBoundingClientRect();
+      const m = menu?.getBoundingClientRect();
       const tabs = document.querySelector('.studioTabs')?.getBoundingClientRect();
       return {
         inTabs: !!btn.closest('.studioTabs'),
@@ -3261,7 +3351,8 @@ try {
         border: cs.borderWidth,
         background: cs.backgroundColor,
         color: cs.color,
-        rightGap: tabs ? Math.round(tabs.right - r.right) : -1,
+        beforeMenu: !!m && r.right <= m.left + 1,
+        menuRightGap: tabs && m ? Math.round(tabs.right - m.right) : -1,
       };
     });
     record(
@@ -3270,9 +3361,10 @@ try {
         !playInfo.overPreview &&
         playInfo.border === '0px' &&
         playInfo.background === 'rgba(0, 0, 0, 0)' &&
-        playInfo.rightGap >= 0 &&
-        playInfo.rightGap < 24,
-      `tabs ${playInfo.inTabs} preview ${playInfo.overPreview} border ${playInfo.border} right ${playInfo.rightGap} color ${playInfo.color}`,
+        playInfo.beforeMenu &&
+        playInfo.menuRightGap >= 0 &&
+        playInfo.menuRightGap < 24,
+      `tabs ${playInfo.inTabs} preview ${playInfo.overPreview} border ${playInfo.border} beforeMenu ${playInfo.beforeMenu} menuRight ${playInfo.menuRightGap} color ${playInfo.color}`,
     );
 
     await page.close();

@@ -191,10 +191,7 @@ import type {
   ModelManifestEntry,
   WorkerProgressMessage,
 } from './features/background-removal/types';
-import {
-  createAutomationPanel,
-  type AutomationPreselectionBundle,
-} from './features/automation/automation-panel';
+import { createAutomationPanel } from './features/automation/automation-panel';
 import type { AutomationQueueItem } from './features/automation/automation-queue';
 import { VIP_MODELS, formatVipBytes, vipPlanSummary } from './domain/models/vip-models';
 import type {
@@ -462,7 +459,10 @@ const automationPanel = createAutomationPanel({
   getPhotoSettings: () => getPhotoPresetSettings(),
   getSceneSettings: () => scenePanel.getPresetSettings(),
   getSocialSettings: () => socialPanel.getPresetSettings(),
-  onApplyPreselections: (bundle) => applyAutomationBundle(bundle),
+  getStudioScene: () =>
+    scenePanel.isSceneEnabled()
+      ? { enabled: true, settings: scenePanel.getPresetSettings() }
+      : null,
   cutoutForItem: (item, engine) => automationCutout(item, engine),
   getPlan: () => 'free',
   log: (message) => log(message),
@@ -6402,12 +6402,14 @@ function updateEnginePill(): void {
       : `Execution runtime: ${runtimeLabel}`,
   );
   enginePillEl.title = enginePillShowsPercent
-    ? `${Math.round(engineLoadPercent)}% ${runtimeLabel} usage over the last 5s — click to show the runtime`
+    ? `${Math.round(engineLoadPercent)}% ${runtimeLabel} usage — click to show the runtime`
     : studioView.running
       ? `Running on ${runtimeLabel}`
       : `Active execution runtime: ${runtimeLabel}`;
 }
 
+// 100 ms samples with momentum: the readout starts at 0% when idle and glides
+// toward the engine's real utilisation instead of jumping in tens.
 window.setInterval(() => {
   const busy = studioView.running || studioView.refining || modelLoadInFlight;
   engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
@@ -6645,42 +6647,12 @@ async function withEnginePreset<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const previous = getPhotoPresetSettings().engine;
-  tileGrid = engine.tileGrid;
-  refineConfig.enabled = engine.refineEnabled;
-  refineConfig.edgeRefinement.enabled = engine.refineEnabled;
-  refineConfig.edgeRefinement.strength = engine.refineStrength;
-  refineConfig.edgeRefinement.edgeSensitivity = engine.refineEdgeSensitivity;
-  refineConfig.cleanup.islandCleanup = engine.islandCleanup;
+  applyEnginePresetSettings(engine);
   try {
     return await run();
   } finally {
-    tileGrid = previous.tileGrid;
-    refineConfig.enabled = previous.refineEnabled;
-    refineConfig.edgeRefinement.enabled = previous.refineEnabled;
-    refineConfig.edgeRefinement.strength = previous.refineStrength;
-    refineConfig.edgeRefinement.edgeSensitivity = previous.refineEdgeSensitivity;
-    refineConfig.cleanup.islandCleanup = previous.islandCleanup;
+    applyEnginePresetSettings(previous);
   }
-}
-
-function applyPhotoPresetSettings(settings: PhotoPresetSettings): void {
-  setMaskAdjust({ ...settings.mask });
-  setBackground({ ...settings.background });
-  chooseExportFormat(settings.format);
-  applyEnginePresetSettings(settings.engine);
-}
-
-function applyAutomationBundle(bundle: AutomationPreselectionBundle): void {
-  applyPhotoPresetSettings(bundle.photo);
-  if (bundle.sceneEnabled) {
-    scenePanel.applyPresetSettings(bundle.scene, true);
-  } else {
-    scenePanel.setSceneEnabled(false);
-  }
-  socialPanel.applyPresetSettings(bundle.social);
-  setStudioTab('step', true);
-  showToast('Applied Photo, Scene, and Export preselections.', { kind: 'success' });
-  log('Automation: applied preselections to Photo Tools.');
 }
 
 // ——— Step editor: engine settings sidebar ———

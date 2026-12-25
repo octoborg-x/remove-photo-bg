@@ -1,33 +1,41 @@
 import { describe, it, expect } from 'vitest';
 import {
   createRuntimeLoadTracker,
-  runtimeLoadPercent,
   sampleRuntimeLoad,
 } from './runtime-load';
 
 describe('runtime load', () => {
-  it('reports 0% with no samples', () => {
-    expect(runtimeLoadPercent([])).toBe(0);
-  });
-
-  it('averages the busy samples in the window', () => {
-    expect(runtimeLoadPercent([true, true, false, false])).toBe(50);
-    expect(runtimeLoadPercent([true, true, true, false])).toBe(75);
-    expect(runtimeLoadPercent([false, false])).toBe(0);
-  });
-
-  it('keeps only the newest samples', () => {
+  it('starts idle at 0%', () => {
     const tracker = createRuntimeLoadTracker();
-    for (let i = 0; i < 4; i += 1) sampleRuntimeLoad(tracker, true, 4);
-    expect(tracker.samples).toHaveLength(4);
-    const percent = sampleRuntimeLoad(tracker, false, 4);
-    expect(tracker.samples).toEqual([true, true, true, false]);
-    expect(percent).toBe(75);
+    expect(tracker.percent).toBe(0);
+    expect(sampleRuntimeLoad(tracker, false)).toBe(0);
   });
 
-  it('reads 100% while every recent sample was busy', () => {
+  it('glides to 100% while the engine stays busy', () => {
     const tracker = createRuntimeLoadTracker();
-    expect(sampleRuntimeLoad(tracker, true)).toBe(100);
-    expect(sampleRuntimeLoad(tracker, true)).toBe(100);
+    const readings = Array.from({ length: 40 }, () => sampleRuntimeLoad(tracker, true));
+    expect(readings[0]).toBeGreaterThan(0);
+    expect(readings[0]).toBeLessThan(100);
+    expect(readings.at(-1)).toBe(100);
+  });
+
+  it('decays with momentum instead of stepping in tens', () => {
+    const tracker = createRuntimeLoadTracker();
+    for (let i = 0; i < 40; i += 1) sampleRuntimeLoad(tracker, true);
+    const first = sampleRuntimeLoad(tracker, false);
+    const second = sampleRuntimeLoad(tracker, false);
+    expect(first).toBeLessThan(100);
+    expect(first).toBeGreaterThan(second);
+    expect(second).toBeGreaterThan(0);
+    for (let i = 0; i < 40; i += 1) sampleRuntimeLoad(tracker, false);
+    expect(tracker.percent).toBe(0);
+  });
+
+  it('honours a custom momentum', () => {
+    const slow = createRuntimeLoadTracker();
+    const fast = createRuntimeLoadTracker();
+    expect(sampleRuntimeLoad(fast, true, 0.5)).toBeGreaterThan(
+      sampleRuntimeLoad(slow, true, 0.1),
+    );
   });
 });

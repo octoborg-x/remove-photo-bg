@@ -32,7 +32,10 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
       'automationSampleSelect',
       'automationDimsCarousel',
       'automationSceneCarousel',
-      'automationApplyStudioBtn',
+      'automationStageBody',
+      'automationStageCollapse',
+      'automationStageResize',
+      'automationSidebarCollapse',
       'automationLibraryList',
       'automationAddImagesBtn',
       'automationAddFolderBtn',
@@ -42,6 +45,9 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     ]) {
       expect(AUTOMATION_PANEL).toContain(`id="${id}"`);
     }
+    // "Apply to Studio tabs" is gone: the batch owns its preselections.
+    expect(AUTOMATION_PANEL).not.toContain('automationApplyStudioBtn');
+    expect(AUTOMATION_PANEL).not.toContain('Apply to Studio tabs');
     expect(AUTOMATION_PANEL).not.toContain('automationSavedSelect');
     expect(AUTOMATION_PANEL).not.toContain('automationSaveSetBtn');
     expect(HTML).not.toContain('automationLoadSetBtn');
@@ -64,7 +70,8 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
       expect(SOCIAL_PANEL).not.toContain(removedId);
       expect(MAIN).not.toContain(removedId);
     }
-    expect(MAIN).toMatch(/function applyAutomationBundle\(/);
+    expect(MAIN).not.toMatch(/function applyAutomationBundle\(/);
+    expect(AUTOMATION_PANEL).not.toContain('onApplyPreselections');
     expect(SCENE_PANEL).toMatch(/function applyPresetSettings\(/);
     expect(SOCIAL_PANEL).toMatch(/function applyPresetSettings\(/);
   });
@@ -81,7 +88,7 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     }
     expect(AUTOMATION_PANEL).toMatch(/cutoutForItem\(item, bundle\.photo\.engine\)/);
     expect(MAIN).toMatch(/withEnginePreset\(engine, async \(\) =>/);
-    expect(MAIN).toMatch(/applyEnginePresetSettings\(settings\.engine\)/);
+    expect(MAIN).toMatch(/applyEnginePresetSettings\(engine\)/);
     expect(AUTOMATION_PANEL).toContain('id="automationEngineFields"');
     expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = engineSync/);
     expect(AUTOMATION_PANEL).toMatch(/bundle\.photo\.engine = \{ \.\.\.DEFAULT_ENGINE_SETTINGS \}/);

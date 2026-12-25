@@ -1,37 +1,33 @@
 // Browser APIs do not expose OS-level CPU or GPU utilisation, so the studio
 // reports how much of the recent window the selected engine (WASM threads or
-// WebGPU) was actually running this app's work. It reads 100% during an
-// inference and decays to 0% once the engine is idle.
+// WebGPU) was actually running this app's work. Samples arrive every 100 ms and
+// the readout moves with momentum, so it glides to the real value instead of
+// stepping through coarse multiples of ten.
 
-export const RUNTIME_LOAD_WINDOW_MS = 5000;
-export const RUNTIME_LOAD_SAMPLE_MS = 500;
-export const RUNTIME_LOAD_CAPACITY = RUNTIME_LOAD_WINDOW_MS / RUNTIME_LOAD_SAMPLE_MS;
+export const RUNTIME_LOAD_SAMPLE_MS = 100;
+/** Share of the remaining gap to the current target closed by one tick. */
+export const RUNTIME_LOAD_MOMENTUM = 0.2;
+/** Close enough to idle/full to snap to a clean 0 or 100. */
+const RUNTIME_LOAD_SNAP = 0.5;
 
 export interface RuntimeLoadTracker {
-  samples: boolean[];
+  /** Smoothed utilisation, 0–100. Starts idle. */
+  percent: number;
 }
 
 export function createRuntimeLoadTracker(): RuntimeLoadTracker {
-  return { samples: [] };
+  return { percent: 0 };
 }
 
-/** Records one busy/idle sample and returns the utilisation for the window. */
+/** Records one busy/idle sample and returns the smoothed utilisation. */
 export function sampleRuntimeLoad(
   tracker: RuntimeLoadTracker,
   busy: boolean,
-  capacity = RUNTIME_LOAD_CAPACITY,
+  momentum = RUNTIME_LOAD_MOMENTUM,
 ): number {
-  tracker.samples.push(busy);
-  if (tracker.samples.length > capacity) {
-    tracker.samples.splice(0, tracker.samples.length - capacity);
-  }
-  return runtimeLoadPercent(tracker.samples);
-}
-
-/** Percentage of busy samples, rounded to a whole number. */
-export function runtimeLoadPercent(samples: readonly boolean[]): number {
-  if (samples.length === 0) return 0;
-  let busy = 0;
-  for (const sample of samples) if (sample) busy += 1;
-  return Math.round((busy / samples.length) * 100);
+  const target = busy ? 100 : 0;
+  tracker.percent += (target - tracker.percent) * momentum;
+  if (tracker.percent < RUNTIME_LOAD_SNAP) tracker.percent = 0;
+  if (tracker.percent > 100 - RUNTIME_LOAD_SNAP) tracker.percent = 100;
+  return Math.round(tracker.percent);
 }

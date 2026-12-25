@@ -90,8 +90,12 @@ export interface AutomationPanelOptions {
   getSceneSettings?: () => ScenePresetSettings;
   /** Sync the active Studio Social settings when editor tools follow Studio. */
   getSocialSettings?: () => SocialPresetSettings;
-  /** Apply the full preselected Photo + Scene + Social bundle to Studio tabs. */
-  onApplyPreselections?: (bundle: AutomationPreselectionBundle) => void;
+  /**
+   * Live Photo-tab scene state. The "Studio cut-out" preview mirrors the Photo
+   * tab, so it composites with the scene that is active there instead of the
+   * Automation preselection.
+   */
+  getStudioScene?: () => { enabled: boolean; settings: ScenePresetSettings } | null;
   /** Log status message to Studio console. */
   log?: (message: string) => void;
   /** Produce the transparent cut-out for one queued image (runs the model). */
@@ -243,10 +247,25 @@ function template(): string {
 
   return `
     <div id="automationWorkspace" class="automationWorkspace" data-automation-state="available">
-      <div class="automationStageCol">
+      <div id="automationStageCol" class="automationStageCol" data-collapsed="false">
         <div class="automationStageBar">
           <div class="automationStageBarTop">
-            <h3 class="automationTitle">Automation</h3>
+            <div class="automationStageTitleRow">
+              <button
+                id="automationStageCollapse"
+                type="button"
+                class="automationCollapseBtn"
+                aria-expanded="true"
+                aria-controls="automationStageBody"
+                aria-label="Collapse automation preview"
+                title="Collapse automation preview"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <h3 class="automationTitle">Automation</h3>
+            </div>
             <button
               id="automationStartBtn"
               type="button"
@@ -261,6 +280,9 @@ function template(): string {
               <span id="automationStartLabel" class="automationStartLabel">Start batch</span>
             </button>
           </div>
+        </div>
+
+        <div id="automationStageBody" class="automationStageBody">
           <div class="automationStageBarMeta">
             <div
               id="automationDimsCarousel"
@@ -276,42 +298,61 @@ function template(): string {
               </select>
             </label>
           </div>
+
+          <div id="automationPreviewStage" class="automationPreviewStage">
+            <canvas
+              id="automationPreviewCanvas"
+              class="automationPreviewCanvas"
+              width="900"
+              height="680"
+              aria-label="Automation live scene preview"
+            ></canvas>
+          </div>
+
+          <div
+            id="automationSceneCarousel"
+            class="automationSceneCarousel"
+            aria-label="Scene previews"
+          ></div>
         </div>
 
-        <div id="automationPreviewStage" class="automationPreviewStage">
-          <canvas
-            id="automationPreviewCanvas"
-            class="automationPreviewCanvas"
-            width="900"
-            height="680"
-            aria-label="Automation live scene preview"
-          ></canvas>
-        </div>
+        <p id="automationFeedback" class="automationFeedback" role="status" aria-live="polite"></p>
 
         <div
-          id="automationSceneCarousel"
-          class="automationSceneCarousel"
-          aria-label="Scene previews"
-          hidden
-        ></div>
+          id="automationStageResize"
+          class="automationStageResize"
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize automation preview"
+          tabindex="0"
+          title="Drag to resize the automation preview"
+        >
+          <span class="automationStageResizeGrip" aria-hidden="true"></span>
+        </div>
+      </div>
 
-        <div class="automationStageFoot">
-          <div class="automationFootActions">
-            <button id="automationApplyStudioBtn" type="button" class="automationBtn automationBtn--primary">
-              Apply to Studio tabs
+      <aside id="automationSidebar" class="automationSidebar" aria-label="Automation preselections and batch queue" data-collapsed="false">
+        <div class="automationSidebarHead">
+          <span class="automationSidebarTitle">Preselections &amp; Batch</span>
+          <div class="automationSidebarHeadActions">
+            <span id="automationQueueBadge" class="automationQueueBadge">0</span>
+            <button
+              id="automationSidebarCollapse"
+              type="button"
+              class="automationCollapseBtn"
+              aria-expanded="true"
+              aria-controls="automationSidebarBody"
+              aria-label="Collapse preselections"
+              title="Collapse preselections"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
             </button>
           </div>
         </div>
-        <p id="automationFeedback" class="automationFeedback" role="status" aria-live="polite"></p>
-      </div>
 
-      <aside class="automationSidebar" aria-label="Automation preselections and batch queue">
-        <div class="automationSidebarHead">
-          <span class="automationSidebarTitle">Preselections &amp; Batch</span>
-          <span id="automationQueueBadge" class="automationQueueBadge">0</span>
-        </div>
-
-        <div class="automationSidebarBody">
+        <div id="automationSidebarBody" class="automationSidebarBody">
           <!-- Batch queue: Library + direct folder/files -->
           <details id="automationQueueSection" class="automationAcc" open>
             <summary class="automationAccHead">
@@ -669,9 +710,18 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const dimsCarouselEl = must<HTMLElement>('#automationDimsCarousel');
   const sceneCarouselEl = must<HTMLElement>('#automationSceneCarousel');
   const feedbackEl = must<HTMLElement>('#automationFeedback');
-  const applyStudioBtn = must<HTMLButtonElement>('#automationApplyStudioBtn');
   const startBtn = must<HTMLButtonElement>('#automationStartBtn');
   const startLabelEl = must<HTMLElement>('#automationStartLabel');
+
+  // Mobile layout: the Automation block collapses from its title row and grows
+  // or shrinks from the handle on its bottom border; the preselections block
+  // collapses from its head. Both handles are hidden on the wide layout.
+  const workspaceEl = must<HTMLElement>('#automationWorkspace');
+  const stageColEl = must<HTMLElement>('#automationStageCol');
+  const stageCollapseBtn = must<HTMLButtonElement>('#automationStageCollapse');
+  const stageResizeEl = must<HTMLElement>('#automationStageResize');
+  const sidebarEl = must<HTMLElement>('#automationSidebar');
+  const sidebarCollapseBtn = must<HTMLButtonElement>('#automationSidebarCollapse');
 
   // Automation three-dot menu: sync-with-current switches and default loaders.
   // It shares the Studio tab action frame with the Photo and Library menus.
@@ -795,6 +845,77 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const setFeedback = (message: string): void => {
     feedbackEl.textContent = message;
   };
+
+  // ——— Mobile: collapsible blocks + bottom-edge resize ———
+
+  function setStageCollapsed(collapsed: boolean): void {
+    stageColEl.dataset.collapsed = String(collapsed);
+    stageCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    const label = collapsed ? 'Expand automation preview' : 'Collapse automation preview';
+    stageCollapseBtn.setAttribute('aria-label', label);
+    stageCollapseBtn.title = label;
+  }
+
+  function setSidebarCollapsed(collapsed: boolean): void {
+    sidebarEl.dataset.collapsed = String(collapsed);
+    sidebarCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    const label = collapsed ? 'Expand preselections' : 'Collapse preselections';
+    sidebarCollapseBtn.setAttribute('aria-label', label);
+    sidebarCollapseBtn.title = label;
+  }
+
+  stageCollapseBtn.addEventListener('click', () => {
+    setStageCollapsed(stageColEl.dataset.collapsed !== 'true');
+  });
+  sidebarCollapseBtn.addEventListener('click', () => {
+    setSidebarCollapsed(sidebarEl.dataset.collapsed !== 'true');
+  });
+
+  const STAGE_MIN_PX = 200; // 12.5rem, the CSS floor for a dragged block
+  const STAGE_MAX_FRACTION = 0.85;
+  let stageResizing = false;
+  let stageStartY = 0;
+  let stageStartH = 0;
+
+  function applyStageHeight(px: number): void {
+    const available = workspaceEl.getBoundingClientRect().height;
+    if (!available) return;
+    const max = Math.max(STAGE_MIN_PX, available * STAGE_MAX_FRACTION);
+    const height = Math.max(STAGE_MIN_PX, Math.min(px, max));
+    stageColEl.style.setProperty('--automation-stage-height', `${Math.round(height)}px`);
+    stageColEl.dataset.resized = 'true';
+  }
+
+  stageResizeEl.addEventListener('pointerdown', (event) => {
+    const pointer = event as PointerEvent;
+    if (stageColEl.dataset.collapsed === 'true') return;
+    stageResizing = true;
+    stageStartY = pointer.clientY;
+    stageStartH = stageColEl.getBoundingClientRect().height;
+    stageResizeEl.setPointerCapture(pointer.pointerId);
+    document.body.classList.add('automation-stage-resizing');
+    event.preventDefault();
+  });
+  stageResizeEl.addEventListener('pointermove', (event) => {
+    if (!stageResizing) return;
+    const pointer = event as PointerEvent;
+    // The handle sits on the BOTTOM edge: dragging down grows the block.
+    applyStageHeight(stageStartH + (pointer.clientY - stageStartY));
+  });
+  function endStageResize(): void {
+    if (!stageResizing) return;
+    stageResizing = false;
+    document.body.classList.remove('automation-stage-resizing');
+  }
+  stageResizeEl.addEventListener('pointerup', endStageResize);
+  stageResizeEl.addEventListener('pointercancel', endStageResize);
+  stageResizeEl.addEventListener('keydown', (event) => {
+    const key = (event as KeyboardEvent).key;
+    if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
+    event.preventDefault();
+    const current = stageColEl.getBoundingClientRect().height;
+    applyStageHeight(current + (key === 'ArrowDown' ? 24 : -24));
+  });
 
   function applyStudioPhotoSettings(): void {
     if (!options.getPhotoSettings) return;
@@ -989,12 +1110,16 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
     // Scene
     const s = bundle.scene;
+    const sceneState = previewScene();
+    const fromStudio = sampleSelect.value === 'active' && Boolean(options.getStudioScene?.()?.enabled);
     sceneEnabledInput.checked = bundle.sceneEnabled;
     sceneControlsEl.dataset.disabled = String(!bundle.sceneEnabled);
     for (const ctrl of sceneControlsEl.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
       ctrl.disabled = !bundle.sceneEnabled;
     }
-    sceneMetaEl.textContent = bundle.sceneEnabled ? (sceneById(s.sceneId)?.name ?? 'On') : 'Off';
+    sceneMetaEl.textContent = sceneState.enabled
+      ? `${fromStudio ? 'Studio · ' : ''}${sceneById(sceneState.settings.sceneId)?.name ?? 'On'}`
+      : 'Off';
     sceneFitSelect.value = s.adjustments.fit;
     sceneBackdropInput.value = s.backdrop;
     sceneScaleInput.value = String(Math.round(s.adjustments.scale * 100));
@@ -1052,13 +1177,42 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (activeOpt) activeOpt.disabled = !hasActive;
     if (!previewSourceChosen) sampleSelect.value = hasActive ? 'active' : 'scenes';
     if (sampleSelect.value === 'active' && !hasActive) sampleSelect.value = 'scenes';
-    sceneCarouselEl.hidden = sampleSelect.value !== 'scenes';
     renderDimsCarousel();
     renderSceneCarousel();
   }
 
   function previewProduct(): HTMLCanvasElement | null {
     return options.getProduct?.() ?? null;
+  }
+
+  /**
+   * The "Studio cut-out" source mirrors the Photo tab: when that tab has a
+   * composite scene active, the preview uses it instead of the Automation
+   * preselection. "Scenes" keeps the Automation scene carousel in charge.
+   */
+  function previewScene(): { enabled: boolean; settings: ScenePresetSettings } {
+    if (sampleSelect.value === 'active') {
+      const studio = options.getStudioScene?.() ?? null;
+      if (studio?.enabled) return studio;
+    }
+    return { enabled: bundle.sceneEnabled, settings: bundle.scene };
+  }
+
+  function activeSceneId(): string {
+    const scene = previewScene();
+    return scene.enabled ? scene.settings.sceneId : bundle.scene.sceneId;
+  }
+
+  /**
+   * Touching a scene control takes the preview off the Studio cut-out, so the
+   * control the user just moved is the one the preview and batch use.
+   */
+  function takeOverSceneSource(): void {
+    if (sampleSelect.value !== 'active') return;
+    previewSourceChosen = true;
+    sampleSelect.value = 'scenes';
+    sceneCarouselSignature = '';
+    renderSceneCarousel();
   }
 
   function dimensionSpecs(): BatchOutputSpec[] {
@@ -1114,7 +1268,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   }
 
   function renderSceneCarousel(): void {
-    const signature = `${FREE_SCENES.map((scene) => scene.id).join('|')}#${bundle.scene.sceneId}`;
+    const selectedId = activeSceneId();
+    const signature = `${FREE_SCENES.map((scene) => scene.id).join('|')}#${selectedId}`;
     if (signature === sceneCarouselSignature) return;
     sceneCarouselSignature = signature;
     sceneCarouselEl.innerHTML = '';
@@ -1122,8 +1277,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       const card = createEl('button', 'automationSceneCard');
       card.type = 'button';
       card.title = scene.name;
-      card.setAttribute('aria-pressed', String(scene.id === bundle.scene.sceneId));
-      card.classList.toggle('is-active', scene.id === bundle.scene.sceneId);
+      card.setAttribute('aria-pressed', String(scene.id === selectedId));
+      card.classList.toggle('is-active', scene.id === selectedId);
       const img = document.createElement('img');
       img.src = scene.thumbnail;
       img.alt = '';
@@ -1154,16 +1309,17 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   async function renderPreview(): Promise<void> {
     const token = ++renderToken;
     const product = previewProduct();
+    const sceneState = previewScene();
     const specs = dimensionSpecs();
     const activeSpec = specs[Math.min(activeSpecIndex, Math.max(0, specs.length - 1))];
-    const targetSize = sizePresetById(bundle.scene.sizePresetId);
+    const targetSize = sizePresetById(sceneState.settings.sizePresetId);
     const maxPreview = 900;
     const baseW =
       activeSpec?.width ||
-      (bundle.sceneEnabled ? targetSize.width || 1200 : Math.max(800, product?.width ?? 800));
+      (sceneState.enabled ? targetSize.width || 1200 : Math.max(800, product?.width ?? 800));
     const baseH =
       activeSpec?.height ||
-      (bundle.sceneEnabled ? targetSize.height || 900 : Math.max(600, product?.height ?? 600));
+      (sceneState.enabled ? targetSize.height || 900 : Math.max(600, product?.height ?? 600));
     const downscale = Math.min(1, maxPreview / Math.max(baseW, baseH));
     const width = Math.max(320, Math.round(baseW * downscale));
     const height = Math.max(240, Math.round(baseH * downscale));
@@ -1174,12 +1330,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const ctx = previewCanvas.getContext('2d');
     if (!ctx) return;
 
-    if (bundle.sceneEnabled) {
-      const scene = sceneById(bundle.scene.sceneId) ?? defaultScene();
+    if (sceneState.enabled) {
+      const scene = sceneById(sceneState.settings.sceneId) ?? defaultScene();
       const bgImg = await sceneAssets.get(scene.background);
       if (token !== renderToken) return;
       if (!product) {
-        ctx.fillStyle = bundle.scene.backdrop;
+        ctx.fillStyle = sceneState.settings.backdrop;
         ctx.fillRect(0, 0, width, height);
         if (bgImg) {
           const bgW = bgImg instanceof HTMLImageElement ? bgImg.naturalWidth : bgImg.width;
@@ -1201,11 +1357,11 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
           product,
           null,
           scene.placement,
-          bundle.scene.adjustments,
+          sceneState.settings.adjustments,
           scene.shadow,
-          bundle.scene.backdrop,
+          sceneState.settings.backdrop,
           false,
-          bundle.scene.effects,
+          sceneState.settings.effects,
         ),
         background: bgImg,
         backgroundWidth: bgW,
@@ -1282,8 +1438,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   }
 
   function outputSpecs(): BatchOutputSpec[] {
-    const format: ExportFormat = bundle.sceneEnabled
-      ? (bundle.scene.format as ExportFormat)
+    const sceneState = previewScene();
+    const format: ExportFormat = sceneState.enabled
+      ? (sceneState.settings.format as ExportFormat)
       : bundle.photo.format;
     if (bundle.social.customWidth && bundle.social.customHeight) {
       return [
@@ -1305,8 +1462,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         format,
       }));
     }
-    if (bundle.sceneEnabled) {
-      const size = sizePresetById(bundle.scene.sizePresetId);
+    if (sceneState.enabled) {
+      const size = sizePresetById(sceneState.settings.sizePresetId);
       return [
         {
           label: size.id,
@@ -1332,8 +1489,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    if (bundle.sceneEnabled) {
-      const scene = sceneById(bundle.scene.sceneId) ?? defaultScene();
+    const sceneState = previewScene();
+    if (sceneState.enabled) {
+      const scene = sceneById(sceneState.settings.sceneId) ?? defaultScene();
       const bgImg = await sceneAssets.get(scene.background);
       const bgW = bgImg ? (bgImg instanceof HTMLImageElement ? bgImg.naturalWidth : bgImg.width) : 0;
       const bgH = bgImg ? (bgImg instanceof HTMLImageElement ? bgImg.naturalHeight : bgImg.height) : 0;
@@ -1344,11 +1502,11 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
           product,
           null,
           scene.placement,
-          bundle.scene.adjustments,
+          sceneState.settings.adjustments,
           scene.shadow,
-          bundle.scene.backdrop,
+          sceneState.settings.backdrop,
           false,
-          bundle.scene.effects,
+          sceneState.settings.effects,
         ),
         background: bgImg,
         backgroundWidth: bgW,
@@ -1407,13 +1565,14 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   ): Promise<ZipEntry[]> {
     const used = new Set<string>();
     const entries: ZipEntry[] = [];
+    const sceneState = previewScene();
     for (const spec of outputSpecs()) {
       const canvas = await drawComposite(spec.width, spec.height, product);
       if (!canvas) continue;
       const dataUrl = canvasToDataUrl(
         canvas,
         spec.format,
-        bundle.sceneEnabled ? DEFAULT_BACKGROUND : bundle.photo.background,
+        sceneState.enabled ? DEFAULT_BACKGROUND : bundle.photo.background,
       );
       const extension = exportFormatInfo(spec.format).extension;
       entries.push({
@@ -1731,9 +1890,13 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   sampleSelect.addEventListener('change', () => {
     previewSourceChosen = true;
-    sceneCarouselEl.hidden = sampleSelect.value !== 'scenes';
+    sceneCarouselSignature = '';
+    renderSceneCarousel();
     schedulePreviewRender();
   });
+
+  sceneControlsEl.addEventListener('input', takeOverSceneSource);
+  sceneControlsEl.addEventListener('change', takeOverSceneSource);
 
   engineSyncToggle.addEventListener('click', () => setEngineSync(!engineSync));
   editorSyncToggle.addEventListener('click', () => setEditorSync(!editorSync));
@@ -1826,6 +1989,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   sceneEnabledInput.addEventListener('change', () => {
     bundle.sceneEnabled = sceneEnabledInput.checked;
+    takeOverSceneSource();
     syncControlsToUi();
     schedulePreviewRender();
   });
@@ -2016,39 +2180,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   startBtn.addEventListener('click', () => {
     void startBatch();
   });
-  applyStudioBtn.addEventListener('click', () => {
-    options.onApplyPreselections?.({
-      photo: {
-        mask: { ...bundle.photo.mask },
-        background: { ...bundle.photo.background },
-        format: bundle.photo.format,
-        engine: { ...bundle.photo.engine },
-      },
-      sceneEnabled: bundle.sceneEnabled,
-      scene: {
-        ...bundle.scene,
-        adjustments: clampAdjustments({
-          ...bundle.scene.adjustments,
-          shadow: { ...bundle.scene.adjustments.shadow },
-        }),
-        effects: {
-          enabled: bundle.scene.effects.enabled,
-          activeLookId: bundle.scene.effects.activeLookId,
-          lighting: { ...bundle.scene.effects.lighting },
-          tone: { ...bundle.scene.effects.tone },
-          finishing: { ...bundle.scene.effects.finishing },
-        },
-      },
-      social: {
-        platformId: bundle.social.platformId,
-        formatIds: [...bundle.social.formatIds],
-        customWidth: bundle.social.customWidth,
-        customHeight: bundle.social.customHeight,
-      },
-    });
-    setFeedback('Applied preselections to Photo, Scene, and Social tabs.');
-  });
-
   function refresh(): void {
     syncFromStudioIfNeeded();
     if (engineSync) applyStudioEngineSettings();

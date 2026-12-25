@@ -836,9 +836,10 @@ describe('result toolbar, compare, and quality report', () => {
     expect(MAIN).toMatch(/function startProcessing\(/);
     expect(MAIN).toMatch(/inputProcessBtn\?\.addEventListener\('click'/);
     expect(MAIN).toMatch(/reprocessBtn\?\.addEventListener\('click'/);
-    // The play control lives in the tab bar's right corner, not over the photo.
+    // The play control leads the tab-bar corner, before the tab's three-dot menu.
     const play = HTML.indexOf('id="inputProcessBtn"');
-    expect(play).toBeGreaterThan(HTML.indexOf('id="libraryMenuWrap"'));
+    expect(play).toBeGreaterThan(HTML.indexOf('id="studioTabActions"'));
+    expect(play).toBeLessThan(HTML.indexOf('id="photoMenuWrap"'));
     expect(play).toBeLessThan(HTML.indexOf('id="studioWorkspace"'));
     expect(play < HTML.indexOf('id="inputPreview"') || play > HTML.indexOf('id="dropZone"')).toBe(true);
     expect(CSS).toMatch(/\.inputProcessBtn\s*\{[^}]*color:\s*var\(--color-green-600\)/s);

@@ -235,6 +235,36 @@ browser-only / server-side choice; every planned pack is a browser-only WASM
 build. Keep the VIP options disabled until a pack is actually packaged. The architecture audit and next milestones are in
 `docs/automation-architecture.md`.
 
+There is **no "Apply to Studio" action**: the batch owns its own preselections and
+never pushes them into the Photo, Scene or Export tabs.
+
+The workspace is two blocks: the preview block (`#automationStageCol`, with the
+batch bar, the dimension strip, the live preview and the scene strip) and the
+preselections/batch sidebar (`#automationSidebar`). The preview source select
+(`#automationSampleSelect`) reads `Studio cut-out` or `Scenes`. `Studio cut-out`
+mirrors the Photo tab: when that tab has a scene enabled, `previewScene()` takes
+its settings (`getStudioScene`) so the preview **and the batch output** composite
+with the scene the user sees in Photo; otherwise the Automation preselection
+applies. Moving a Scene control or picking a scene card switches the source to
+`Scenes`, so the control the user just moved is the one that is used. The scene
+strip is always visible (it is no longer hidden behind the source select) and
+`renderSceneCarousel` highlights the effective scene, showing `Studio · <name>`
+in the Scene accordion while it follows Photo.
+
+On phones (≤960px) the blocks stack and both collapse from their header chevron
+(`#automationStageCollapse`, `#automationSidebarCollapse`, `data-collapsed`), and
+the preview block resizes from the handle on its **bottom border**
+(`#automationStageResize`, `--automation-stage-height`, arrow keys work too), so
+the scene strip under the preview is reachable instead of being squeezed out.
+`#automationStageBody` clips its content and `#automationFeedback` sits outside it,
+above the handle, so a short block can never push the handle out of reach.
+Collapsing the sidebar hands its space to the preview. Both handles are hidden on
+the wide layout, which keeps the two-column grid.
+
+The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
+the Photo kebab, so the primary action sits at the tab-strip corner and the menu
+follows it.
+
 ## Crop & resize (Photo result)
 
 `#cropButton` / `#resizeButton` in the Photo result actions open
@@ -423,7 +453,11 @@ disabled on Scene, Library and Social; on Photo and Bulk they toggle
 independently, and the console keeps streaming a bulk batch's log lines. The
 header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
 that label for the live engine-usage percentage (and back on the next click).
-The pill opens no panel. The processing bar starts a cached model in the prepare
+The pill opens no panel. Usage is sampled every 100 ms
+(`RUNTIME_LOAD_SAMPLE_MS` in `src/features/background-removal/runtime-load.ts`)
+and moves with momentum toward the engine's busy/idle target, so it starts at 0%
+when idle and glides with real values instead of stepping through coarse
+multiples of ten. The processing bar starts a cached model in the prepare
 band (`initialProcPhase` / `modelCachedOnDevice`), and the worker's
 `cache-check` stage keeps the current phase, so a model already on the device
 never flashes "Download 0%" before its session is built.

@@ -89,7 +89,11 @@ not the Bulk DOM state.
   fallback. Key: `remove-bg:automation-presets`.
 - `automation-limits.ts` — Free 5 / VIP 50 batch caps, `checkBatchSize`, the
   release flag and `AUTOMATION_MAX_CONCURRENCY = 1`.
-- `automation-panel.ts` — the live preset library and batch-limit panel.
+- `automation-panel.ts` — the live preset library and batch-limit panel. It
+  owns its preselections: there is no "Apply to Studio" action, and the
+  `Studio cut-out` preview source mirrors the Photo tab's active scene through
+  `getStudioScene` so the preview and the batch output composite the same scene
+  the user sees there.
 
 Presets never store source photos, masks, blobs or object URLs. A custom scene
 background is stored as a name plus a session marker and is reported as

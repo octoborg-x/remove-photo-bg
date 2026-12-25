@@ -92,6 +92,11 @@ let MODEL_SIZE = 512;
 // The shipped exports apply sigmoid internally and return probabilities; the
 // older 1024 export returned raw logits.
 let outputIsProbability = true;
+// VIP packs use their own graph IO names and output normalisation. Defaults keep
+// the free model's original contract exactly.
+let inputName = 'input_image';
+let outputName = 'output_image';
+let outputNormalization = null;
 let currentModelId = null;
 // Manifest revision for the current model. It is part of the IndexedDB key, so
 // a re-upload at the same URL cannot be served from the previous revision.
@@ -799,6 +804,8 @@ async function createSession(providers) {
         executionProviders: [ep],
         graphOptimizationLevel: 'all',
       });
+      inputName = session.inputNames?.[0] || 'input_image';
+      outputName = session.outputNames?.[0] || 'output_image';
       sessionInitMs = performance.now() - build0;
       lastProvider = ep;
       if (ep === 'webgpu') {
@@ -901,9 +908,30 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+function normaliseMask(out) {
+  const mode = outputNormalization || (outputIsProbability ? 'none' : 'sigmoid');
+  const mask = new Float32Array(out.length);
+  if (mode === 'minmax') {
+    let min = Infinity;
+    let max = -Infinity;
+    for (let i = 0; i < out.length; i++) {
+      const v = out[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const span = max - min || 1;
+    for (let i = 0; i < out.length; i++) mask[i] = (out[i] - min) / span;
+  } else if (mode === 'sigmoid') {
+    for (let i = 0; i < out.length; i++) mask[i] = 1 / (1 + Math.exp(-out[i]));
+  } else {
+    mask.set(out);
+  }
+  return mask;
+}
+
 async function runInference(tensor) {
   const feeds = {
-    input_image: new ort.Tensor('float32', tensor, [1, 3, MODEL_SIZE, MODEL_SIZE]),
+    [inputName]: new ort.Tensor('float32', tensor, [1, 3, MODEL_SIZE, MODEL_SIZE]),
   };
   const t0 = performance.now();
   try {
@@ -930,18 +958,14 @@ async function runInference(tensor) {
       results = await run;
     }
     const timeMs = performance.now() - t0;
-    const out = results.output_image.data;
+    const out = results[outputName].data;
     // Normalise to a [0,1] probability map here, so the main thread never has to
-    // know whether this export emits logits or probabilities.
-    const mask = new Float32Array(out.length);
-    if (outputIsProbability) {
-      mask.set(out);
-    } else {
-      for (let i = 0; i < out.length; i++) mask[i] = 1 / (1 + Math.exp(-out[i]));
-    }
+    // know whether this export emits logits, probabilities or an unnormalised
+    // matte.
+    const mask = normaliseMask(out);
     return { mask, timeMs };
   } finally {
-    feeds.input_image.dispose?.();
+    for (const feed of Object.values(feeds)) feed.dispose?.();
   }
 }
 
@@ -952,7 +976,7 @@ async function runWarmup() {
   try {
     const data = new Float32Array(MODEL_SIZE * MODEL_SIZE * 3);
     const tensor = new ort.Tensor('float32', data, [1, 3, MODEL_SIZE, MODEL_SIZE]);
-    const run = session.run({ input_image: tensor });
+    const run = session.run({ [inputName]: tensor });
     const limit = deviceIsMobile ? MOBILE_WEBGPU_TIMEOUT_MS : WEBGPU_TIMEOUT_MS;
     try {
       await withTimeout(
@@ -1019,6 +1043,14 @@ self.onmessage = async (e) => {
       if (typeof msg.outputIsProbability === 'boolean') {
         outputIsProbability = msg.outputIsProbability;
       }
+      inputName = 'input_image';
+      outputName = 'output_image';
+      outputNormalization =
+        msg.outputNormalization === 'none' ||
+        msg.outputNormalization === 'sigmoid' ||
+        msg.outputNormalization === 'minmax'
+          ? msg.outputNormalization
+          : null;
       loadStartedAt = performance.now();
       lastStage = null;
       lastReportAt = 0;

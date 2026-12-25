@@ -1556,6 +1556,49 @@
                   <small>Zero-upload browser runtime</small>
                 </span>
               </div>
+              <div id="studioUsageBlock" class="studioUsageBlock" aria-label="Demo credit usage">
+                <div class="studioUsageHead">
+                  <span class="studioUsageKicker">Demo credit</span>
+                  <span class="studioUsagePlan">Free</span>
+                </div>
+                <div class="studioUsageBalanceRow">
+                  <span id="studioUsageBalance" class="studioUsageBalance">$5.00</span>
+                  <span id="studioUsageLeft" class="studioUsageLeft">$5.00 left</span>
+                </div>
+                <div
+                  id="studioUsageTrack"
+                  class="studioUsageTrack"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                  aria-labelledby="studioUsageBalance"
+                >
+                  <span id="studioUsageBar" class="studioUsageBar"></span>
+                </div>
+                <dl class="studioUsageBreakdown">
+                  <div><dt>Automation</dt><dd id="studioUsageAutomation">$0.00</dd></div>
+                  <div><dt>Premium models</dt><dd id="studioUsageModels">$0.00</dd></div>
+                </dl>
+                <label class="studioUsageLimitRow" for="studioUsageLimit">
+                  <span>Manual limit</span>
+                  <select id="studioUsageLimit" class="studioUsageLimit" aria-label="Manual demo credit limit">
+                    <option value="0">$0.00 · paused</option>
+                    <option value="100">$1.00</option>
+                    <option value="200">$2.00</option>
+                    <option value="300">$3.00</option>
+                    <option value="500" selected>$5.00</option>
+                  </select>
+                </label>
+                <ul id="studioUsageHistory" class="studioUsageHistory" aria-label="Recent demo credit activity" hidden></ul>
+                <p id="studioUsageNote" class="studioUsageNote">
+                  Only batches and successful premium runs charge. Editing and free-model removal stay free.
+                </p>
+                <button id="studioUsageAction" type="button" class="studioUsageAction" hidden>
+                  Top up or go VIP
+                </button>
+              </div>
+              <div class="studioMenuDivider" role="separator"></div>
               <p class="studioMenuLabel">Appearance</p>
               <div class="studioThemeModes" role="radiogroup" aria-label="Colour theme mode">
                 <button type="button" class="studioThemeMode" data-theme-mode="light" role="menuitemradio" aria-checked="false" aria-pressed="false">Light</button>
@@ -1583,6 +1626,40 @@
           <div class="flex items-center gap-3">
             <button id="netWarnConfirm" class="px-4 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-on-accent hover:bg-amber-700 transition-colors">Download Model</button>
             <button id="netWarnDismiss" class="px-4 py-2 text-xs font-medium rounded-lg bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 transition-colors">Not Now</button>
+          </div>
+        </div>
+
+        <!-- Free demo download confirmation for a VIP model pack -->
+        <div
+          id="vipDownloadDialog"
+          class="vipDownloadDialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vipDownloadTitle"
+          hidden
+        >
+          <div class="vipDownloadCard">
+            <div class="vipDownloadHead">
+              <span class="vipDownloadCrown" aria-hidden="true">♛</span>
+              <h2 id="vipDownloadTitle" class="vipDownloadTitle">Download this model?</h2>
+            </div>
+            <p id="vipDownloadSummary" class="vipDownloadSummary"></p>
+            <dl class="vipDownloadMeta">
+              <div><dt>Download</dt><dd id="vipDownloadSize">—</dd></div>
+              <div><dt>Peak RAM</dt><dd id="vipDownloadRam">—</dd></div>
+              <div><dt>Demo rate</dt><dd id="vipDownloadRate">—</dd></div>
+              <div><dt>License</dt><dd id="vipDownloadLicense">—</dd></div>
+            </dl>
+            <p class="vipDownloadPrivacy">
+              The pack is downloaded once, then runs entirely on this device. No photo is uploaded.
+              A CPU-only browser can take several minutes for one 1024² image; WebGPU is much faster.
+            </p>
+            <div class="vipDownloadActions">
+              <button id="vipDownloadCancel" type="button" class="vipDownloadBtn">Not now</button>
+              <button id="vipDownloadConfirm" type="button" class="vipDownloadBtn vipDownloadBtn--primary">
+                Download &amp; use
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1816,9 +1893,10 @@
                         <p id="vipModelsPlan" class="vipModelsPlan"></p>
                         <div id="vipModelsInfo" class="infoPanel" hidden>
                           <p><strong>Free model active.</strong> The free on-device model is selected and ready for every photo and batch.</p>
-                          <p><strong>VIP packs.</strong> Higher-resolution models ship with the VIP pack: 2048² matting for fine hair and glass, a portrait model and a fast general fallback. They are visible here with a crown but cannot be selected until they are packaged.</p>
+                          <p><strong>VIP packs, free to try.</strong> Higher-resolution models (2048² matting, portrait, general and a fast fallback) can be downloaded to this device from the Free account. Selecting one asks before the download and states its exact size.</p>
+                          <p><strong>Pay per use.</strong> Downloading is free. A premium model uses the $5 demo credit at its per-image rate — Lowest $0.02, Performance $0.05, Ultra $0.10 — and an Automation batch adds a small $0.20 handling fee.</p>
                           <p><strong>Browser-only.</strong> Every model is a WebAssembly build that runs on this device, so a batch keeps the same privacy guarantee as the free model — nothing is uploaded.</p>
-                          <p><strong>Why the figures.</strong> The download and peak-memory numbers are planning estimates for the converted weights and one 1024px-class image; they are measured again when each model is packaged.</p>
+                          <p><strong>The figures.</strong> Download sizes are the exact published artifact sizes; peak RAM is an estimate for one 1024/2048px image.</p>
                         </div>
                       </div>
 
@@ -1855,7 +1933,7 @@
                             Server
                           </span>
                         </button>
-                        <p class="vipModelsPlan">Every model runs in this browser today. A server-side option arrives with the VIP pack.</p>
+                        <p class="vipModelsPlan">Every model, including the free demo VIP packs, runs in this browser. A server-side option is not available.</p>
                         <div id="computeModeInfo" class="infoPanel" hidden>
                           <p><strong>Model location.</strong> Browser runs the model on this device and never uploads the photo. Server-side would send the photo to a GPU host for heavier models.</p>
                           <p><strong>Not available yet.</strong> The switch is disabled until the server path and its privacy consent exist; the browser-only setting is the only one that runs.</p>

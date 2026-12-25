@@ -26,6 +26,7 @@ import type {
   SocialPresetSettings,
 } from './preset-types';
 import { DEFAULT_ENGINE_SETTINGS } from './preset-types';
+import { formatCreditCents } from '../account/demo-credits';
 import { DEFAULT_BACKGROUND, toRgba } from '../background-removal/background-color';
 import {
   EXPORT_FORMATS,
@@ -78,6 +79,23 @@ export interface AutomationPreselectionBundle {
   social: SocialPresetSettings;
 }
 
+export interface AutomationBatchQuote {
+  /** Total demo credit for this batch, handling fee included. */
+  cents: number;
+  baseCents: number;
+  perImageCents: number;
+  billableImages: number;
+  /** Short human label, e.g. "3 images · BiRefNet Lite". */
+  label: string;
+  affordable: boolean;
+  reason?: string;
+}
+
+export interface AutomationBatchCharge extends AutomationBatchQuote {
+  ok: boolean;
+  chargedCents: number;
+}
+
 export interface AutomationPanelOptions {
   root: HTMLElement;
   /** Current transparent cut-out canvas from Studio, if available. */
@@ -105,10 +123,22 @@ export interface AutomationPanelOptions {
   ) => Promise<HTMLCanvasElement | null>;
   /** Current plan: a free batch is capped, a VIP batch is not. */
   getPlan?: () => Plan;
+  /** Quote a batch without spending anything. */
+  quoteBatch?: (billableImages: number) => AutomationBatchQuote;
+  /**
+   * Charge the demo wallet before a batch runs. `billableImages` counts only the
+   * items that still need the model; a Library cut-out is composited as-is.
+   */
+  chargeBatch?: (billableImages: number) => AutomationBatchCharge;
+  /** Return the per-image part for queued images the run never reached. */
+  refundBatch?: (unusedImages: number, charge: AutomationBatchCharge) => void;
+  /** Landing plans / top-up CTA, opened without leaving the batch queue. */
+  onTopUp?: () => void;
 }
 
 export interface AutomationPanel {
   refresh(): void;
+  refreshQuote(): void;
   setMenuActive(active: boolean): void;
   addLibraryItems(items: readonly AutomationLibrarySource[]): {
     added: number;
@@ -678,8 +708,15 @@ function template(): string {
               <span class="automationLimitPlan">VIP</span>
               <span class="automationLimitValue">Unlimited images</span>
             </div>
+            <div id="automationQuote" class="automationQuote" aria-live="polite">
+              <span class="automationQuoteLabel">Batch quote</span>
+              <span id="automationQuoteValue" class="automationQuoteValue">Queue an image</span>
+            </div>
+            <button id="automationTopUpBtn" type="button" class="automationTopUpBtn" hidden>
+              Raise limit or go VIP
+            </button>
             <p id="automationBatchNote" class="automationNote">
-              The runner processes ${AUTOMATION_MAX_CONCURRENCY} image at a time with the free model on this device.
+              Only images that still need the model are charged. The runner processes ${AUTOMATION_MAX_CONCURRENCY} image at a time; editing and free-model removal stay free.
             </p>
           </div>
         </div>
@@ -712,6 +749,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const feedbackEl = must<HTMLElement>('#automationFeedback');
   const startBtn = must<HTMLButtonElement>('#automationStartBtn');
   const startLabelEl = must<HTMLElement>('#automationStartLabel');
+  const quoteValueEl = must<HTMLElement>('#automationQuoteValue');
+  const topUpBtn = must<HTMLButtonElement>('#automationTopUpBtn');
 
   // Mobile layout: the Automation block collapses from its title row and grows
   // or shrinks from the handle on its bottom border; the preselections block
@@ -1420,6 +1459,33 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     format: ExportFormat;
   }
 
+  let batchQuote: AutomationBatchQuote | null = null;
+
+  function billableImageCount(): number {
+    return queue.filter((item) => !item.hasCutout).length;
+  }
+
+  function renderBatchQuote(): void {
+    const billable = billableImageCount();
+    batchQuote = options.quoteBatch?.(billable) ?? null;
+    if (!batchQuote) {
+      quoteValueEl.textContent = queue.length === 0 ? 'Queue an image' : 'Quote unavailable';
+      topUpBtn.hidden = true;
+      return;
+    }
+    if (queue.length === 0) {
+      quoteValueEl.textContent = 'Queue an image';
+    } else if (batchQuote.billableImages === 0) {
+      quoteValueEl.textContent = 'No model runs needed · $0.00';
+    } else {
+      quoteValueEl.textContent = `${formatCreditCents(batchQuote.cents)} · ${batchQuote.label}`;
+    }
+    quoteValueEl.title = batchQuote.reason ?? '';
+    quoteValueEl.classList.toggle('is-blocked', !batchQuote.affordable);
+    topUpBtn.hidden = batchQuote.affordable;
+    topUpBtn.title = batchQuote.reason ?? 'Raise the manual limit or view VIP plans';
+  }
+
   function updateStartButton(): void {
     if (batchRunning) {
       startBtn.disabled = false;
@@ -1428,13 +1494,16 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       startBtn.dataset.running = 'true';
       return;
     }
+    const blocked = batchQuote !== null && !batchQuote.affordable && batchQuote.billableImages > 0;
     startLabelEl.textContent = 'Start batch';
     startBtn.dataset.running = 'false';
-    startBtn.disabled = queue.length === 0;
+    startBtn.disabled = queue.length === 0 || blocked;
     startBtn.title =
       queue.length === 0
         ? 'Queue at least one image to start'
-        : `Run ${queue.length} queued image${queue.length === 1 ? '' : 's'}`;
+        : blocked
+          ? (batchQuote?.reason ?? 'Not enough demo credit for this batch')
+          : `Run ${queue.length} queued image${queue.length === 1 ? '' : 's'}`;
   }
 
   function outputSpecs(): BatchOutputSpec[] {
@@ -1610,9 +1679,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       return;
     }
 
+    const billableTotal = billableImageCount();
+    let batchCharge: AutomationBatchCharge | null = null;
+    if (options.chargeBatch) {
+      const charge = options.chargeBatch(billableTotal);
+      if (!charge.ok) {
+        setFeedback(charge.reason ?? 'Not enough demo credit for this batch.');
+        options.log?.(`Automation batch blocked: ${charge.reason ?? 'not enough demo credit'}`);
+        return;
+      }
+      if (charge.chargedCents > 0) batchCharge = charge;
+    }
+
     const items = [...queue];
     const entries: ZipEntry[] = [];
     let done = 0;
+    let billableDone = 0;
     let archiveBytes = 0;
     let archiveFull = false;
     batchRunning = true;
@@ -1624,6 +1706,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       for (let i = 0; i < items.length; i += 1) {
         if (batchCancelRequested) break;
         const item = items[i];
+        const wasBillable = !item.hasCutout;
         setFeedback(`Processing ${i + 1} of ${items.length}: ${item.name}…`);
         let product: HTMLCanvasElement | null = null;
         try {
@@ -1635,6 +1718,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
           options.log?.(`Automation batch: skipped ${item.name} (no cut-out).`);
           continue;
         }
+        if (wasBillable) billableDone += 1;
         try {
           const outputs = await composeOutputs(product, item.name);
           for (const output of outputs) archiveBytes += output.data.byteLength;
@@ -1654,6 +1738,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     } finally {
       batchRunning = false;
       batchCancelRequested = false;
+      const unused = Math.max(0, billableTotal - billableDone);
+      if (batchCharge && unused > 0) options.refundBatch?.(unused, batchCharge);
       updateStartButton();
       renderQueueUi();
       renderLibraryPicker();
@@ -1694,6 +1780,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       : total > 0
         ? `${total} queued — add more from Library, a folder, or local files.`
         : 'Select images from Library, or add a folder or local files.';
+    renderBatchQuote();
     updateStartButton();
 
     const signature = `${batchRunning ? '1' : '0'}|${queue
@@ -2180,6 +2267,8 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   startBtn.addEventListener('click', () => {
     void startBatch();
   });
+  topUpBtn.addEventListener('click', () => options.onTopUp?.());
+
   function refresh(): void {
     syncFromStudioIfNeeded();
     if (engineSync) applyStudioEngineSettings();
@@ -2200,6 +2289,10 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   renderLibraryPicker(false);
   return {
     refresh,
+    refreshQuote: () => {
+      renderBatchQuote();
+      updateStartButton();
+    },
     setMenuActive: (active: boolean) => tabMenu.setActive(active),
     addLibraryItems,
     getQueue: () => queue,

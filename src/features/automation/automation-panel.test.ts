@@ -76,6 +76,27 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(SOCIAL_PANEL).toMatch(/function applyPresetSettings\(/);
   });
 
+  it('quotes a batch before charging and refunds images the run never reaches', () => {
+    expect(AUTOMATION_PANEL).toContain('quoteBatch');
+    expect(AUTOMATION_PANEL).toContain('refundBatch');
+    expect(AUTOMATION_PANEL).toContain('id="automationQuote"');
+    expect(AUTOMATION_PANEL).toContain('id="automationTopUpBtn"');
+    expect(AUTOMATION_PANEL).toMatch(/billableTotal - billableDone/);
+    expect(MAIN).toContain('function automationBatchQuote');
+    expect(MAIN).toContain('function refundAutomationBatch');
+    expect(MAIN).toContain('refundBatch: (unusedImages, charge)');
+  });
+
+  it('charges only batches and successful premium runs, never editing', () => {
+    expect(MAIN).toMatch(/await waitForJobSettled\(\);\s*finishedRun\(\);\s*if \(premiumPlan/);
+    expect(MAIN).not.toContain('refundModelCharge');
+    for (const id of ['studioUsageLimit', 'studioUsageHistory', 'studioUsageAction']) {
+      expect(HTML).toContain(`id="${id}"`);
+    }
+    expect(MAIN).toContain('availableCreditCents');
+    expect(MAIN).toContain('setDemoLimit');
+  });
+
   it('exposes cut-out engine controls for batch presets', () => {
     for (const id of [
       'autoTileGrid',

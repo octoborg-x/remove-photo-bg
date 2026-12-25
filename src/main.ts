@@ -191,9 +191,34 @@ import type {
   ModelManifestEntry,
   WorkerProgressMessage,
 } from './features/background-removal/types';
-import { createAutomationPanel } from './features/automation/automation-panel';
+import {
+  createAutomationPanel,
+  type AutomationBatchCharge,
+  type AutomationBatchQuote,
+} from './features/automation/automation-panel';
 import type { AutomationQueueItem } from './features/automation/automation-queue';
-import { VIP_MODELS, formatVipBytes, vipPlanSummary } from './domain/models/vip-models';
+import {
+  VIP_MODELS,
+  formatVipBytes,
+  vipModelById,
+  vipPlanSummary,
+  vipQualityLabel,
+  type VipModelPlan,
+} from './domain/models/vip-models';
+import {
+  AUTOMATION_BATCH_BASE_CENTS,
+  DEMO_CREDIT_EVENT,
+  automationQuoteCents,
+  automationRefundCents,
+  availableCreditCents,
+  chargeDemoCredit,
+  formatCreditCents,
+  loadDemoAccount,
+  refundDemoCredit,
+  setDemoLimit,
+  spentCents,
+  type DemoAccount,
+} from './features/account/demo-credits';
 import type {
   AutomationEngineSettings,
   PhotoPresetSettings,
@@ -260,6 +285,25 @@ const netWarnEl = document.getElementById('netWarn')!;
 const netWarnText = document.getElementById('netWarnText')!;
 const netWarnConfirm = document.getElementById('netWarnConfirm')! as HTMLButtonElement;
 const netWarnDismiss = document.getElementById('netWarnDismiss')! as HTMLButtonElement;
+const vipDownloadDialogEl = document.getElementById('vipDownloadDialog') as HTMLElement | null;
+const vipDownloadTitleEl = document.getElementById('vipDownloadTitle');
+const vipDownloadSummaryEl = document.getElementById('vipDownloadSummary');
+const vipDownloadSizeEl = document.getElementById('vipDownloadSize');
+const vipDownloadRamEl = document.getElementById('vipDownloadRam');
+const vipDownloadRateEl = document.getElementById('vipDownloadRate');
+const vipDownloadLicenseEl = document.getElementById('vipDownloadLicense');
+const vipDownloadConfirmBtn = document.getElementById('vipDownloadConfirm') as HTMLButtonElement | null;
+const vipDownloadCancelBtn = document.getElementById('vipDownloadCancel') as HTMLButtonElement | null;
+const studioUsageBalanceEl = document.getElementById('studioUsageBalance');
+const studioUsageLeftEl = document.getElementById('studioUsageLeft');
+const studioUsageBarEl = document.getElementById('studioUsageBar');
+const studioUsageTrackEl = document.getElementById('studioUsageTrack');
+const studioUsageAutomationEl = document.getElementById('studioUsageAutomation');
+const studioUsageModelsEl = document.getElementById('studioUsageModels');
+const studioUsageNoteEl = document.getElementById('studioUsageNote');
+const studioUsageLimitEl = document.getElementById('studioUsageLimit') as HTMLSelectElement | null;
+const studioUsageHistoryEl = document.getElementById('studioUsageHistory');
+const studioUsageActionEl = document.getElementById('studioUsageAction') as HTMLButtonElement | null;
 const toastHost = document.getElementById('toastHost')!;
 
 // ——— Studio layer, editor tabs, processing progress ———
@@ -340,6 +384,7 @@ const sceneMenuEls = {
 // ——— Core shared preferences & workspace state (declared before panel wiring) ———
 const CONSOLE_PROMPT = '❯';
 const LS_PROVIDER = 'remove-bg:provider';
+const LS_MODEL = 'remove-bg:model';
 const LS_MASK_ADJUST = 'remove-bg:mask-adjust';
 const LS_EXPORT_FORMAT = 'remove-bg:export-format';
 const LS_BACKGROUND = 'remove-bg:background';
@@ -464,6 +509,10 @@ const automationPanel = createAutomationPanel({
       ? { enabled: true, settings: scenePanel.getPresetSettings() }
       : null,
   cutoutForItem: (item, engine) => automationCutout(item, engine),
+  quoteBatch: (billableImages) => automationBatchQuote(billableImages),
+  chargeBatch: (billableImages) => chargeAutomationBatch(billableImages),
+  refundBatch: (unusedImages, charge) => refundAutomationBatch(unusedImages, charge),
+  onTopUp: () => openPlansPage(),
   getPlan: () => 'free',
   log: (message) => log(message),
 });
@@ -1015,10 +1064,102 @@ function closeStudio(): void {
   studioLaunchBtn.focus();
 }
 
+function renderUsageHistory(account: DemoAccount): void {
+  if (!studioUsageHistoryEl) return;
+  studioUsageHistoryEl.replaceChildren();
+  const entries = account.history.slice(-3).reverse();
+  studioUsageHistoryEl.hidden = entries.length === 0;
+  for (const entry of entries) {
+    const row = document.createElement('li');
+    if (entry.kind === 'refund') row.className = 'is-refund';
+    const label = document.createElement('span');
+    label.textContent = entry.label;
+    label.title = new Date(entry.at).toLocaleString();
+    const amount = document.createElement('b');
+    amount.textContent = `${entry.kind === 'refund' ? '+' : '−'}${formatCreditCents(entry.cents)}`;
+    row.append(label, amount);
+    studioUsageHistoryEl.append(row);
+  }
+}
+
+function renderDemoUsage(account: DemoAccount = loadDemoAccount()): void {
+  const granted = Math.max(1, account.initialCents);
+  const percent = Math.min(100, Math.max(0, (spentCents(account) / granted) * 100));
+  const available = availableCreditCents(account);
+  if (studioUsageBalanceEl) studioUsageBalanceEl.textContent = formatCreditCents(account.balanceCents);
+  if (studioUsageLeftEl) {
+    studioUsageLeftEl.textContent =
+      available > 0
+        ? `${formatCreditCents(available)} available`
+        : account.balanceCents > 0
+          ? 'Manual limit reached'
+          : 'Demo credit used';
+  }
+  if (studioUsageBarEl) studioUsageBarEl.style.width = `${percent.toFixed(1)}%`;
+  if (studioUsageTrackEl) {
+    studioUsageTrackEl.setAttribute('aria-valuenow', String(Math.round(percent)));
+    studioUsageTrackEl.setAttribute(
+      'aria-valuetext',
+      `${formatCreditCents(spentCents(account))} of ${formatCreditCents(account.initialCents)} used`,
+    );
+  }
+  if (studioUsageAutomationEl) studioUsageAutomationEl.textContent = formatCreditCents(account.automationCents);
+  if (studioUsageModelsEl) studioUsageModelsEl.textContent = formatCreditCents(account.modelCents);
+  if (studioUsageLimitEl) {
+    const value = String(account.limitCents);
+    if (![...studioUsageLimitEl.options].some((option) => option.value === value)) {
+      studioUsageLimitEl.add(new Option(formatCreditCents(account.limitCents), value));
+    }
+    studioUsageLimitEl.value = value;
+  }
+  renderUsageHistory(account);
+  if (studioUsageNoteEl) {
+    studioUsageNoteEl.textContent =
+      account.balanceCents <= 0
+        ? 'Demo credit used. Editing and free-model removal stay free.'
+        : available <= 0
+          ? 'Manual limit reached. Raise it or use the free model.'
+          : 'Only batches and successful premium runs charge. Editing and free-model removal stay free.';
+  }
+  if (studioUsageActionEl) {
+    studioUsageActionEl.hidden = available > 0;
+    studioUsageActionEl.textContent =
+      account.balanceCents > 0 ? 'Raise limit or go VIP' : 'Top up or go VIP';
+  }
+}
+
+/** Opens the landing plans in a new tab so the studio queue is not lost. */
+function openPlansPage(): void {
+  const link = document.createElement('a');
+  link.href = `${window.location.pathname}#plans`;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+studioUsageLimitEl?.addEventListener('change', () => {
+  setDemoLimit(Number(studioUsageLimitEl.value));
+  automationPanel.refreshQuote();
+});
+
+studioUsageActionEl?.addEventListener('click', () => {
+  setStudioMenuOpen(false);
+  openPlansPage();
+});
+
+window.addEventListener(DEMO_CREDIT_EVENT, () => {
+  renderDemoUsage();
+  automationPanel.refreshQuote();
+});
+renderDemoUsage();
+
 function setStudioMenuOpen(open: boolean): void {
   studioMenuEl.hidden = !open;
   studioMenuBtn.setAttribute('aria-expanded', String(open));
   if (!open) return;
+  renderDemoUsage();
   const selected = studioMenuEl.querySelector<HTMLButtonElement>(
     '[data-theme-mode][aria-pressed="true"]',
   );
@@ -1259,6 +1400,10 @@ document.addEventListener('keydown', (e) => {
   // The brush-settings popover owns Escape the same way while it is open.
   if (retouchBrushPopoverEl && !retouchBrushPopoverEl.hidden) {
     setBrushPopoverOpen(false);
+    return;
+  }
+  if (vipDownloadDialogEl && !vipDownloadDialogEl.hidden) {
+    hideVipDownloadDialog();
     return;
   }
   if (!studioMenuEl.hidden) {
@@ -5678,6 +5823,7 @@ function handleWorkerMessage(msg: WorkerProgressMessage): void {
     );
     setSelectorsDisabled(false);
     settleModel(null);
+    noteSelectedModelReady(loadedModelId);
   } else if (msg.kind === 'model-persisted') {
     log('Model saved on this device for the next visit.');
   } else if (msg.kind === 'adapter-warning') {
@@ -6322,6 +6468,7 @@ function loadSelectedModel(): void {
     sha256: selectedModel.sha256,
     inputSize: selectedModel.inputSize,
     outputIsProbability: selectedModel.outputIsProbability,
+    outputNormalization: selectedModel.outputNormalization,
     forceProvider: force,
     modelId: selectedModel.id,
     // Lets the worker use a shorter warm-run watchdog on a phone (see
@@ -6430,44 +6577,221 @@ function announceModel(): void {
   log(`Model: ${selectedModel.label} — ${sizeMb} MB download, cached after the first visit`);
 }
 
-// One picker for the served model and the planned packs: the free model is the
-// only selectable option, and each VIP pack stays visible but disabled with a
-// crown so the upgrade path is legible before the packs ship.
+// The engine picker lists the free model plus every VIP demo pack. Selecting a
+// pack that is not cached opens a confirmation; confirming downloads it through
+// the worker's normal resumable/verified path and then makes it the active model.
+let vipDownloadStatus: { id: string; text: string } | null = null;
+const downloadedVipIds = new Set<string>();
+let pendingVipModel: VipModelPlan | null = null;
+let bypassDownloadPromptOnce = false;
+
+function vipEngineModel(plan: VipModelPlan): ModelManifestEntry {
+  return {
+    id: plan.id,
+    file: plan.url,
+    url: plan.url,
+    size: plan.weightsBytes,
+    sha256: plan.sha256,
+    label: `${plan.label} (VIP demo)`,
+    description: `${plan.task} · ${plan.license} · ${plan.sourceLabel}`,
+    inputSize: plan.inputSize,
+    outputIsProbability: plan.outputNormalization === 'none',
+    normalization: plan.normalization,
+    outputNormalization: plan.outputNormalization,
+  };
+}
+
+function freeManifestModel(): ModelManifestEntry | null {
+  if (selectedModel && !vipModelById(selectedModel.id)) return selectedModel;
+  return models.find((model) => model.default) ?? models[0] ?? null;
+}
+
+function activeVipPlan(): VipModelPlan | null {
+  return selectedModel ? (vipModelById(selectedModel.id) ?? null) : null;
+}
+
 function renderModelPicker(): void {
   const select = document.getElementById('vipModelSelect') as HTMLSelectElement | null;
   const summary = document.getElementById('vipModelsPlan');
+  const freeModel = freeManifestModel();
+  const activePlan = activeVipPlan();
   if (select) {
     select.innerHTML = '';
-    if (selectedModel) {
+    if (freeModel) {
       const option = new Option(
-        `Free · ${selectedModel.label} · ${formatVipBytes(selectedModel.size)}`,
-        selectedModel.id,
-        true,
-        true,
+        `Free · ${freeModel.label} · ${formatVipBytes(freeModel.size)}`,
+        freeModel.id,
+        freeModel.id === selectedModel?.id,
+        freeModel.id === selectedModel?.id,
       );
-      option.dataset.sizeBytes = String(selectedModel.size);
+      option.dataset.sizeBytes = String(freeModel.size);
       select.append(option);
     }
     // Smallest download first, so the list reads from the lightest pack to the
     // heaviest instead of the catalogue's flagship-first order.
-    const plannedModels = [...VIP_MODELS].sort((a, b) => a.weightsBytes - b.weightsBytes);
-    for (const model of plannedModels) {
+    const ordered = [...VIP_MODELS].sort((a, b) => a.weightsBytes - b.weightsBytes);
+    for (const model of ordered) {
+      const onDevice = downloadedVipIds.has(model.id);
       const option = new Option(
-        `♛ ${model.label} — ${model.task} · ${model.precision} · ` +
-          `${formatVipBytes(model.weightsBytes)} download · ` +
-          `${formatVipBytes(model.peakRamBytes)} peak RAM`,
+        `♛ ${model.label} — ${model.task} · ` +
+          `${formatCreditCents(model.demoRateCents)}/img · ` +
+          `${formatVipBytes(model.weightsBytes)}` +
+          (onDevice ? ' ✓ on device' : ' download'),
         model.id,
+        model.id === selectedModel?.id,
+        model.id === selectedModel?.id,
       );
-      option.disabled = true;
       option.dataset.sizeBytes = String(model.weightsBytes);
       select.append(option);
     }
-    select.disabled = !selectedModel;
-    if (selectedModel) select.value = selectedModel.id;
+    select.disabled = !freeModel;
+    select.value = selectedModel?.id ?? freeModel?.id ?? '';
   }
   if (summary) {
-    summary.textContent = `Free model active · ${vipPlanSummary()}`;
+    if (activePlan) {
+      const status =
+        vipDownloadStatus && vipDownloadStatus.id === activePlan.id
+          ? vipDownloadStatus.text
+          : downloadedVipIds.has(activePlan.id)
+            ? 'on this device'
+            : `${formatVipBytes(activePlan.weightsBytes)} download`;
+      summary.textContent = `♛ ${activePlan.label} active · ${status} · ${formatCreditCents(activePlan.demoRateCents)}/image demo rate`;
+    } else {
+      summary.textContent = `Free model active · ${vipPlanSummary()}`;
+    }
   }
+  automationPanel.refreshQuote();
+}
+
+function updateVipDownloadStatus(status: { id: string; text: string } | null): void {
+  vipDownloadStatus = status;
+  if (activeVipPlan()) renderModelPicker();
+}
+
+/** Marks packs already cached by an earlier visit so they skip the confirmation. */
+async function refreshDownloadedVipModels(): Promise<void> {
+  let changed = false;
+  await Promise.all(
+    VIP_MODELS.map(async (plan) => {
+      if (downloadedVipIds.has(plan.id)) return;
+      const cached = await isUrlCached(plan.url, plan.sha256).catch(() => false);
+      if (cached) {
+        downloadedVipIds.add(plan.id);
+        changed = true;
+      }
+    }),
+  );
+  if (changed) renderModelPicker();
+}
+
+function showVipDownloadDialog(plan: VipModelPlan): void {
+  pendingVipModel = plan;
+  if (vipDownloadTitleEl) vipDownloadTitleEl.textContent = `Download ${plan.label}?`;
+  if (vipDownloadSummaryEl) {
+    vipDownloadSummaryEl.textContent =
+      `This is a free demo download. It runs on this device and uses the $5 demo credit at ` +
+      `${formatCreditCents(plan.demoRateCents)} per image when you process a photo.`;
+  }
+  if (vipDownloadSizeEl) vipDownloadSizeEl.textContent = formatVipBytes(plan.weightsBytes);
+  if (vipDownloadRamEl) vipDownloadRamEl.textContent = formatVipBytes(plan.peakRamBytes);
+  if (vipDownloadRateEl) {
+    vipDownloadRateEl.textContent = `${formatCreditCents(plan.demoRateCents)}/image · ${vipQualityLabel(plan.qualityTier)}`;
+  }
+  if (vipDownloadLicenseEl) vipDownloadLicenseEl.textContent = `${plan.license} · ${plan.sourceLabel}`;
+  if (vipDownloadDialogEl) vipDownloadDialogEl.hidden = false;
+  vipDownloadConfirmBtn?.focus();
+}
+
+function hideVipDownloadDialog(): void {
+  if (vipDownloadDialogEl) vipDownloadDialogEl.hidden = true;
+  pendingVipModel = null;
+  renderModelPicker();
+}
+
+function activateFreeModel(): void {
+  const freeModel = freeManifestModel();
+  if (!freeModel || selectedModel?.id === freeModel.id) {
+    renderModelPicker();
+    return;
+  }
+  selectedModel = freeModel;
+  savePref(LS_MODEL, freeModel.id);
+  vipDownloadStatus = null;
+  renderModelPicker();
+  void ensureModelLoaded(true);
+}
+
+function activateVipModel(plan: VipModelPlan): void {
+  selectedModel = vipEngineModel(plan);
+  savePref(LS_MODEL, plan.id);
+  vipDownloadStatus = { id: plan.id, text: `preparing ${formatVipBytes(plan.weightsBytes)} download` };
+  renderModelPicker();
+  // The user just answered the download confirmation, so the metered-link prompt
+  // must not ask a second time for the same transfer.
+  bypassDownloadPromptOnce = true;
+  void ensureModelLoaded(true)
+    .then((ok) => {
+      if (!ok) {
+        vipDownloadStatus = { id: plan.id, text: 'download paused — reconnect to retry' };
+        renderModelPicker();
+      }
+    })
+    .finally(() => {
+      bypassDownloadPromptOnce = false;
+    });
+}
+
+async function selectVipModel(plan: VipModelPlan): Promise<void> {
+  const cached = await isUrlCached(plan.url, plan.sha256).catch(() => false);
+  if (cached) {
+    downloadedVipIds.add(plan.id);
+    activateVipModel(plan);
+    return;
+  }
+  renderModelPicker();
+  showVipDownloadDialog(plan);
+}
+
+document.getElementById('vipModelSelect')?.addEventListener('change', (event) => {
+  const select = event.target as HTMLSelectElement;
+  const id = select.value;
+  if (!id || id === selectedModel?.id) return;
+  const plan = vipModelById(id);
+  if (!plan) {
+    activateFreeModel();
+    return;
+  }
+  void selectVipModel(plan);
+});
+
+vipDownloadConfirmBtn?.addEventListener('click', () => {
+  const plan = pendingVipModel;
+  if (!plan) return;
+  hideVipDownloadDialog();
+  activateVipModel(plan);
+});
+
+vipDownloadCancelBtn?.addEventListener('click', hideVipDownloadDialog);
+vipDownloadDialogEl?.addEventListener('pointerdown', (event) => {
+  if (event.target === vipDownloadDialogEl) hideVipDownloadDialog();
+});
+
+/** Called after a successful load so the picker can mark a pack as on-device. */
+function noteSelectedModelReady(modelId: string): void {
+  savePref(LS_MODEL, modelId);
+  const plan = vipModelById(modelId);
+  if (!plan) {
+    vipDownloadStatus = null;
+    renderModelPicker();
+    return;
+  }
+  downloadedVipIds.add(plan.id);
+  vipDownloadStatus = { id: plan.id, text: 'on this device' };
+  renderModelPicker();
+  showToast(`${plan.label} is ready on this device.`, {
+    kind: 'success',
+    title: 'Model downloaded',
+  });
 }
 
 function applyProviderUi(): void {
@@ -6529,14 +6853,26 @@ function resolveProvider(): 'webgpu' | 'wasm' {
 }
 
 function resolveModel(): ModelManifestEntry {
+  const byParamVip = forcedModel ? vipModelById(forcedModel) : null;
+  if (byParamVip) {
+    log(`Model forced to: ${byParamVip.label} (VIP demo pack from ?model=)`);
+    return vipEngineModel(byParamVip);
+  }
   const byParam = resolveModelParam(models, forcedModel);
   if (byParam) {
     log(`Model forced to: ${byParam.id} (from ?model=)`);
     return byParam;
   }
-  if (forcedModel) log(`Unknown model "${forcedModel}" from ?model=; using the only served model.`);
-  // One model is served; ?model= still resolves for scripted runs, but there is
-  // no preference to honour beyond it.
+  if (forcedModel) log(`Unknown model "${forcedModel}" from ?model=; using the saved model.`);
+  // A saved VIP demo pack wins over the free default. The worker checks its
+  // on-device cache, so an offline launch can still use a pack downloaded
+  // earlier and falls back to the normal retry/pause path when it cannot.
+  const saved = loadPref<string>(LS_MODEL, (value): value is string => typeof value === 'string');
+  const savedVip = saved ? vipModelById(saved) : null;
+  if (savedVip) {
+    log(`Model: ${savedVip.label} (saved VIP demo pack)`);
+    return vipEngineModel(savedVip);
+  }
   return resolveModelParam(models, defaultModelId(models)) ?? models[0];
 }
 
@@ -7253,7 +7589,11 @@ function failPendingRuns(err: Error): void {
 // Posts one run message. The tensor buffer is transferred, so it cannot be
 // reused after this call.
 function postRunMessage(runId: number, imageData: ImageData): void {
-  const tensor = imageDataToTensor(imageData);
+  const tensor = imageDataToTensor(
+    imageData,
+    selectedModel?.inputSize ?? MODEL_SIZE,
+    selectedModel?.normalization ?? 'imagenet',
+  );
   worker!.postMessage(
     { kind: 'run', runId, tensor, width: imageData.width, height: imageData.height },
     [tensor.buffer],
@@ -7493,6 +7833,23 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
       () => false,
     );
   }
+  // A premium pack is pay-per-image from the $5 demo credit, charged only after
+  // a successful cut-out. Editing and the free model never reach this branch.
+  // The Automation batch already charged its billable images, so it is exempt.
+  const premiumPlan = activeVipPlan();
+  if (premiumPlan && !automationModelChargeCovered) {
+    const account = loadDemoAccount();
+    const available = availableCreditCents(account);
+    if (available < premiumPlan.demoRateCents) {
+      const reason =
+        account.balanceCents > 0 && available <= 0
+          ? `The ${formatCreditCents(account.limitCents)} manual limit is reached. Raise it in the studio menu or switch to the free model.`
+          : `This run costs ${formatCreditCents(premiumPlan.demoRateCents)} and ${formatCreditCents(available)} demo credit is available. Switch to the free model to continue.`;
+      setStage('Demo credit unavailable — switch to the free model to continue.');
+      showToast(reason, { kind: 'warn', title: 'Not enough demo credit' });
+      return null;
+    }
+  }
   const startPhase = initialProcPhase({
     modelReady,
     modelError: Boolean(modelError),
@@ -7555,6 +7912,23 @@ async function runSmoke(imgUrl?: string, runs = WARM_RUNS): Promise<RunDone | nu
   // preview so an automated run reports the refined result, not the interim one.
   await waitForJobSettled();
   finishedRun();
+  if (premiumPlan && !automationModelChargeCovered) {
+    const charge = chargeDemoCredit(
+      premiumPlan.demoRateCents,
+      'model',
+      undefined,
+      undefined,
+      premiumPlan.label,
+    );
+    if (charge.ok) {
+      showToast(
+        `${formatCreditCents(charge.chargedCents)} demo credit used for ${premiumPlan.label}.`,
+        { kind: 'info', title: 'Premium model', durationMs: 5000 },
+      );
+    } else {
+      log(`Premium run finished, but demo credit could not be charged: ${charge.reason}`);
+    }
+  }
   const result: RunDone = {
     timings: [...timings],
     avgMs: timings.reduce((a, b) => a + b, 0) / timings.length,
@@ -7573,6 +7947,81 @@ window.runSmoke = runSmoke;
 // edge refinement, the user's mask settings) instead of a second inference
 // pipeline, then hands the panel a private copy of the cut-out to composite.
 let automationCutoutBusy = false;
+// The batch is charged once up front (handling fee + the active model's
+// per-image rate), so the per-image run must not charge the wallet again.
+let automationModelChargeCovered = false;
+
+function automationBatchQuote(billableImages: number): AutomationBatchQuote {
+  const plan = activeVipPlan();
+  const perImageCents = plan?.demoRateCents ?? 0;
+  const baseCents = AUTOMATION_BATCH_BASE_CENTS;
+  const billable = Math.max(0, Math.floor(billableImages));
+  const cents = billable > 0 ? automationQuoteCents(billable, perImageCents, baseCents) : 0;
+  const account = loadDemoAccount();
+  const available = availableCreditCents(account);
+  const affordable = cents <= available;
+  const imagesText = `${billable} image${billable === 1 ? '' : 's'}`;
+  const label = billable > 0 ? `${imagesText} · ${plan?.label ?? 'free model'}` : 'Library cut-outs only';
+  return {
+    cents,
+    baseCents,
+    perImageCents,
+    billableImages: billable,
+    label,
+    affordable,
+    reason: affordable
+      ? undefined
+      : `This batch needs ${formatCreditCents(cents)}, but only ${formatCreditCents(available)} is available under the ${formatCreditCents(account.limitCents)} manual limit.`,
+  };
+}
+
+function chargeAutomationBatch(billableImages: number): AutomationBatchCharge {
+  const quote = automationBatchQuote(billableImages);
+  if (quote.billableImages <= 0) return { ...quote, ok: true, chargedCents: 0 };
+  const charge = chargeDemoCredit(
+    quote.cents,
+    'automation',
+    undefined,
+    undefined,
+    `Batch · ${quote.label}`,
+  );
+  if (!charge.ok) {
+    return {
+      ...quote,
+      ok: false,
+      chargedCents: 0,
+      reason: `This batch needs ${formatCreditCents(quote.cents)} of demo credit. ${charge.reason}`,
+    };
+  }
+  log(
+    `Automation batch credit: ${formatCreditCents(quote.cents)} for ${quote.billableImages} image(s) · ${activeVipPlan()?.label ?? 'free model'}.`,
+  );
+  showToast(
+    `${formatCreditCents(quote.cents)} demo credit used for ${quote.billableImages} image(s).`,
+    { kind: 'info', title: 'Batch started', durationMs: 6000 },
+  );
+  return { ...quote, ok: true, chargedCents: charge.chargedCents };
+}
+
+function refundAutomationBatch(unusedImages: number, charge: AutomationBatchCharge): void {
+  const unused = Math.max(0, Math.floor(unusedImages));
+  if (unused <= 0 || charge.chargedCents <= 0) return;
+  const refundCents = automationRefundCents(
+    unused,
+    charge.billableImages,
+    charge.perImageCents,
+    charge.chargedCents,
+  );
+  if (refundCents <= 0) return;
+  const label = `Batch refund · ${unused} unused image${unused === 1 ? '' : 's'}`;
+  refundDemoCredit(refundCents, 'automation', undefined, undefined, label);
+  log(`Automation batch credit refunded: ${formatCreditCents(refundCents)} for ${unused} unused image(s).`);
+  showToast(`${formatCreditCents(refundCents)} demo credit returned for ${unused} unused image(s).`, {
+    kind: 'info',
+    title: 'Batch refund',
+    durationMs: 5000,
+  });
+}
 
 async function automationCutout(
   item: AutomationQueueItem,
@@ -7600,6 +8049,7 @@ async function automationCutout(
   });
   automationCutoutBusy = true;
   automationBatchActive = true;
+  automationModelChargeCovered = true;
   try {
     return await withEnginePreset(engine, async () => {
       await loadImageFromFile(file, librarySavingEnabled, false);
@@ -7618,6 +8068,7 @@ async function automationCutout(
     });
   } finally {
     automationBatchActive = false;
+    automationModelChargeCovered = false;
     automationCutoutBusy = false;
   }
 }
@@ -7715,6 +8166,25 @@ function updateLoadProgress(msg: {
     modelCachedOnDevice = true;
   } else if (msg.stage === 'downloading') {
     modelCachedOnDevice = false;
+  }
+  const vipPlan = selectedModel ? vipModelById(selectedModel.id) : null;
+  if (vipPlan) {
+    const vipPct = Math.max(0, Math.min(100, Math.round(msg.percent)));
+    const text =
+      msg.stage === 'downloading'
+        ? `downloading — ${vipPct}% of ${formatVipBytes(msg.totalBytes ?? vipPlan.weightsBytes)}`
+        : msg.stage === 'downloaded'
+          ? 'verifying the download…'
+          : msg.stage === 'cache-hit'
+            ? 'already on this device'
+            : msg.stage === 'creating-session'
+              ? 'building the session…'
+              : msg.stage === 'ready'
+                ? 'on this device'
+                : `preparing ${formatVipBytes(vipPlan.weightsBytes)} download`;
+    if (vipDownloadStatus?.text !== text) {
+      updateVipDownloadStatus({ id: vipPlan.id, text });
+    }
   }
   const phase = phaseForStage(msg.stage);
   const pct = Math.max(0, Math.min(100, Math.round(msg.percent)));
@@ -8026,12 +8496,29 @@ async function startEngine(): Promise<void> {
   announceModel();
   applyProviderUi();
   renderModelPicker();
+  void refreshDownloadedVipModels();
   log(`Provider default: ${selectedProvider}`);
   log(`Model default: ${selectedModel.id}`);
 
   await initWorker();
   setStage('Select a photo to download the model and remove its background.');
   log('Select a photo to download the model and remove its background.');
+
+  // A saved VIP pack only stays selected while its bytes are on this device. If
+  // the cache was cleared, fall back to the free model instead of starting a
+  // multi-hundred-MB transfer just because the Studio opened; the user can pick
+  // the pack again (and confirm the download) in Engine controls.
+  const savedVip = forcedModel ? null : activeVipPlan();
+  if (savedVip && !(await isUrlCached(savedVip.url, savedVip.sha256).catch(() => false))) {
+    const free = freeManifestModel();
+    if (free) {
+      selectedModel = free;
+      savePref(LS_MODEL, free.id);
+      vipDownloadStatus = null;
+      renderModelPicker();
+      log(`Saved VIP pack ${savedVip.label} is not on this device; using the free model.`);
+    }
+  }
 
   // Offline with no model on this device: wait instead of hammering a dead
   // network. The online handler starts the download; partial bytes from an
@@ -8322,6 +8809,7 @@ async function needsDownloadConfirmation(): Promise<boolean> {
   // Chromium reports a metered-looking connection, which would otherwise stall
   // the harness. The metered test opts out of the WebDriver flag itself.
   const confirmed =
+    bypassDownloadPromptOnce ||
     sessionStorage.getItem('remove-bg:download-confirmed') === '1' ||
     Boolean(forcedModel || forcedProvider || navigator.webdriver);
   // The model may already be on this device (Cache API), in which case there is
@@ -8395,7 +8883,16 @@ async function ensureModelLoaded(force = false): Promise<boolean> {
   await ensureEngineStarted();
   if (!selectedModel || !worker) return false;
   if (!force && (modelLoadInFlight || modelReady)) return true;
-  if (modelLoadInFlight) return true;
+  if (modelLoadInFlight) {
+    // A force load (switching to a VIP pack) must wait for the current model to
+    // settle; returning early would leave the old session active.
+    try {
+      await waitForModel();
+    } catch {
+      // The previous load failed; the forced load below replaces it.
+    }
+    if (!selectedModel || !worker) return false;
+  }
   flushDeferredNotice();
   // A photo action while offline: say so once (the user acted), keep the app
   // usable, and let the online handler start the download. A model already on

@@ -1,71 +1,135 @@
-// Planning catalogue for the VIP model packs. Nothing here is downloaded or
-// selectable yet: the engine sidebar lists the entries in a disabled picker so
-// the packs can be sized before they ship.
+// The VIP model pack catalogue. Every entry is a real, openly licensed ONNX
+// artifact published on Hugging Face, pinned by byte size and SHA-256. The
+// engine sidebar lets a Free account download a pack to this device for free;
+// once cached it becomes the active model. Nothing is uploaded: inference runs
+// in the same browser worker as the free model.
 //
-// Every model is a browser-only WebAssembly build, so a VIP batch keeps the
-// privacy guarantee of the free pack (no upload). The byte figures are planning
-// estimates for the converted weights and the peak renderer memory one 1024px
-// image needs; measure them again when each model is actually packaged.
+// The byte figures are the exact published artifact sizes and the SHA-256 values
+// are the Hugging Face LFS object ids, so the worker's existing integrity check
+// verifies the download. Peak RAM is an estimate for one 1024/2048px image.
+
+export type VipNormalization = 'imagenet' | 'unit';
+export type VipOutputNormalization = 'none' | 'sigmoid' | 'minmax';
+export type VipQualityTier = 'lowest' | 'performance' | 'ultra';
 
 export interface VipModelPlan {
   id: string;
   label: string;
-  /** Model family and job, shown after the label in the disabled picker. */
+  /** Model family and job, shown after the label in the picker. */
   task: string;
   inputSize: number;
   precision: 'fp16' | 'int8';
-  /** Estimated WebAssembly weight bytes after conversion. */
+  /** Exact published WebAssembly/ONNX weight bytes. */
   weightsBytes: number;
-  /** Estimated peak memory while one 1024px-class image runs. */
+  /** Estimated peak memory while one 1024/2048px-class image runs. */
   peakRamBytes: number;
-  /** Where inference runs. All planned packs stay client-side. */
+  /** Where inference runs. Every pack stays client-side. */
   execution: 'browser-wasm';
+  /** CORS-enabled artifact URL the browser downloads and caches. */
+  url: string;
+  /** Hugging Face LFS object id (the file SHA-256). */
+  sha256: string;
+  license: string;
+  sourceLabel: string;
+  sourceUrl: string;
+  /** Pixel preprocessing the export expects. */
+  normalization: VipNormalization;
+  /** How the graph's output becomes a [0,1] alpha map. */
+  outputNormalization: VipOutputNormalization;
+  /** Demo-credit price per image, matching the landing-page unit pricing. */
+  demoRateCents: number;
+  qualityTier: VipQualityTier;
 }
 
 const MB = 1024 * 1024;
 
 export const VIP_MODELS: readonly VipModelPlan[] = [
   {
-    id: 'birefnet-hr-2048-fp16',
+    id: 'birefnet-hr-matting-fp16',
     label: 'BiRefNet HR Matting',
-    task: '2048² alpha matte',
+    task: '2048² fine hair and glass',
     inputSize: 2048,
     precision: 'fp16',
-    weightsBytes: 450 * MB,
+    weightsBytes: 471320622,
     peakRamBytes: 3072 * MB,
     execution: 'browser-wasm',
+    url: 'https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/main/model_fp16.onnx',
+    sha256: 'c0216070c15542b7197bcf13eb3ea07af0fc5595c591037b7c9766c3cc6470f0',
+    license: 'MIT',
+    sourceLabel: 'PinkPixel/birefnet-hr-matting-onnx',
+    sourceUrl: 'https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx',
+    normalization: 'imagenet',
+    outputNormalization: 'none',
+    demoRateCents: 10,
+    qualityTier: 'ultra',
   },
   {
-    id: 'rmbg-2-1024-fp16',
-    label: 'RMBG-2.0',
+    id: 'birefnet-1024-fp16',
+    label: 'BiRefNet General',
     task: '1024² general objects',
     inputSize: 1024,
     precision: 'fp16',
-    weightsBytes: 900 * MB,
+    weightsBytes: 489666272,
     peakRamBytes: 2450 * MB,
     execution: 'browser-wasm',
+    url: 'https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/main/onnx/model_fp16.onnx',
+    sha256: '3654c741eb80bd926ada8fed1713b506ccf8d30eb1f6487e87eb9f234f33df09',
+    license: 'MIT',
+    sourceLabel: 'onnx-community/BiRefNet-ONNX',
+    sourceUrl: 'https://huggingface.co/onnx-community/BiRefNet-ONNX',
+    normalization: 'imagenet',
+    outputNormalization: 'sigmoid',
+    demoRateCents: 5,
+    qualityTier: 'performance',
   },
   {
-    id: 'birefnet-portrait-1024-int8',
-    label: 'BiRefNet Portrait',
+    id: 'ben2-base-fp16',
+    label: 'BEN2 Base',
     task: '1024² people and hair',
     inputSize: 1024,
-    precision: 'int8',
-    weightsBytes: 225 * MB,
+    precision: 'fp16',
+    weightsBytes: 222932053,
     peakRamBytes: 1220 * MB,
     execution: 'browser-wasm',
+    url: 'https://huggingface.co/moonbox-dev/BEN2-ONNX/resolve/main/fp16/model.onnx',
+    sha256: '22cea62108ff53b7ccc20f7a008bf30494228d84b1687f29ecbe76936a998101',
+    license: 'MIT',
+    sourceLabel: 'moonbox-dev/BEN2-ONNX',
+    sourceUrl: 'https://huggingface.co/moonbox-dev/BEN2-ONNX',
+    normalization: 'unit',
+    outputNormalization: 'minmax',
+    demoRateCents: 5,
+    qualityTier: 'performance',
   },
   {
-    id: 'isnet-general-1024-int8',
-    label: 'ISNet General',
+    id: 'birefnet-lite-1024-fp16',
+    label: 'BiRefNet Lite',
     task: '1024² fast fallback',
     inputSize: 1024,
-    precision: 'int8',
-    weightsBytes: 92 * MB,
-    peakRamBytes: 820 * MB,
+    precision: 'fp16',
+    weightsBytes: 114538221,
+    peakRamBytes: 980 * MB,
     execution: 'browser-wasm',
+    url: 'https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model_fp16.onnx',
+    sha256: 'd39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402',
+    license: 'MIT',
+    sourceLabel: 'onnx-community/BiRefNet_lite-ONNX',
+    sourceUrl: 'https://huggingface.co/onnx-community/BiRefNet_lite-ONNX',
+    normalization: 'imagenet',
+    outputNormalization: 'sigmoid',
+    demoRateCents: 2,
+    qualityTier: 'lowest',
   },
 ];
+
+export function vipModelById(id: string): VipModelPlan | undefined {
+  return VIP_MODELS.find((model) => model.id === id);
+}
+
+/** Demo-credit price for one image with this model, or 0 for the free model. */
+export function vipModelRateCents(id: string | null | undefined): number {
+  return (id && vipModelById(id)?.demoRateCents) || 0;
+}
 
 export interface VipModelTotals {
   models: number;
@@ -97,7 +161,19 @@ export function formatVipBytes(bytes: number): string {
 /** One-line plan summary for the engine sidebar. */
 export function vipPlanSummary(totals: VipModelTotals = vipModelTotals()): string {
   return (
-    `${totals.models} planned models · ${formatVipBytes(totals.downloadBytes)} download · ` +
+    `${totals.models} free-preview models · ${formatVipBytes(totals.downloadBytes)} total · ` +
     `${formatVipBytes(totals.peakRamBytes)} peak RAM · browser-only`
   );
+}
+
+/** The landing-page unit-pricing label for a model tier. */
+export function vipQualityLabel(tier: VipQualityTier): string {
+  switch (tier) {
+    case 'ultra':
+      return 'Ultra';
+    case 'performance':
+      return 'Performance';
+    default:
+      return 'Lowest';
+  }
 }

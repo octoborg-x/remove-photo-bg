@@ -528,8 +528,8 @@ See [`DEPLOY.md`](./DEPLOY.md) for the asset architecture and deployment details
 - A restrictive Content-Security-Policy is applied in development and preview
   by `vite.config.ts`, and in production by Vercel response headers in
   `vercel.json`: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`,
-  `connect-src 'self'` (plus the asset origin only when `VITE_ASSET_BASE` is
-  set), `worker-src 'self' blob:`, `object-src 'none'`, `frame-ancestors 'none'`.
+  `connect-src 'self'` plus the Hugging Face VIP model origins, and the
+  asset origin when `VITE_ASSET_BASE` is set, `worker-src 'self' blob:`, `object-src 'none'`, `frame-ancestors 'none'`.
   `'wasm-unsafe-eval'` is the minimal allowance onnxruntime-web needs to compile
   its WebAssembly module; no JS `eval` is permitted.
 - The smoke harness records all network requests; results are in

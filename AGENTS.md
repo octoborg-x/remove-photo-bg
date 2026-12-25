@@ -49,7 +49,7 @@ Privacy-first product analytics live in `src/features/analytics/` (consent-gated
 best-effort, no image data) and a separate Cloudflare Worker in
 `cloudflare/analytics-worker/` (Workers Analytics Engine + D1). Analytics is **off
 by default**: with `VITE_ANALYTICS_ENDPOINT` unset there is no banner, no events,
-and the CSP stays `connect-src 'self'`. See `docs/analytics-architecture.md`,
+and the CSP stays `connect-src 'self'` plus the fixed VIP model origins. See `docs/analytics-architecture.md`,
 `docs/analytics-events.md`, `docs/analytics-deployment.md`, and
 `docs/quality-reporting.md`. The `no-upload-path` test still forbids image-bearing
 uploads everywhere except the text-only analytics module, which is separately
@@ -227,12 +227,17 @@ free model through the normal single-image path (`runSmoke`), and
 `automationBatchActive` keeps the user on the Automation tab during the run. Free
 batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
 while a run is in flight and the queue is locked. The engine sidebar's
-`#vipModelSelect` is one Model picker: the served free model is selected and
-selectable, and the planned VIP packs (`src/domain/models/vip-models.ts`) are
-listed below it smallest-download-first, visible but disabled with a `♛` crown
-and their estimated download and peak RAM. The disabled `#computeModeToggle` previews the
-browser-only / server-side choice; every planned pack is a browser-only WASM
-build. Keep the VIP options disabled until a pack is actually packaged. The architecture audit and next milestones are in
+`#vipModelSelect` is one Model picker: the free model plus four genuine VIP demo
+packs (`src/domain/models/vip-models.ts`), listed below it smallest-download-first
+with a `♛` crown, their per-image demo rate and their download size. Selecting an
+uncached pack opens `#vipDownloadDialog` (size, peak RAM, license, rate); confirming
+stores the choice under `remove-bg:model` and lets the worker download the
+Hugging Face ONNX artifact through its normal resumable, SHA-256-verified path.
+The pack becomes the active model and is cached for later visits. The picker marks
+cached packs `on device`; a saved pack whose cache was cleared falls back to the
+free model instead of downloading on boot. The disabled `#computeModeToggle`
+previews the browser-only / server-side choice; every pack is a browser-only WASM
+build. The architecture audit and next milestones are in
 `docs/automation-architecture.md`.
 
 There is **no "Apply to Studio" action**: the batch owns its own preselections and
@@ -264,6 +269,31 @@ the wide layout, which keeps the two-column grid.
 The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
 the Photo kebab, so the primary action sits at the tab-strip corner and the menu
 follows it.
+
+## Demo credit, premium models and VIP packs
+
+`src/features/account/demo-credits.ts` is the local $5 demo wallet. A new Free
+account starts at 500 cents (`DEMO_CREDIT_CENTS`) and the amount is stored under
+`remove-bg:demo-credits`; it is a transparent on-device ledger, not a payment
+balance. Only two things spend it: a successful premium (VIP) cut-out charges the
+model's `demoRateCents` (`$0.02` Lowest, `$0.05` Performance, `$0.10` Ultra), and
+`Start batch` reserves `AUTOMATION_BATCH_BASE_CENTS` (20) + billable images × the
+active model's rate. Editing, free-model removal, a failed premium run and
+Library items with an existing cut-out cost nothing. The batch refunds the
+per-image part for every queued image it never reached; if it reaches none, the
+handling fee comes back too. A premium run is charged only after its cut-out
+succeeds, never at start.
+
+The Studio profile menu shows `#studioUsageBlock` above Appearance: balance,
+remaining bar, Automation / Premium-models split, a manual spending limit
+(`DEMO_LIMIT_OPTIONS`: $0 paused through $5; the default is the full grant), and
+the last three charges/refunds. `availableCreditCents` is the smaller of the
+balance and the cap, and every preflight uses it. At zero available credit
+`#studioUsageAction` opens the landing `#plans` in a new tab, so the studio and
+its batch queue survive. The Automation limits box quotes the current queue
+(`#automationQuote`) before `Start batch`; `#automationTopUpBtn` opens the same
+plans. Keep the wallet best-effort and local; do not add an account, card or
+network call without a real billing backend.
 
 ## Crop & resize (Photo result)
 

@@ -67,7 +67,7 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(photoMenu.match(/class="saveSwitchTrack"/g)?.length).toBe(2);
   });
 
-  it('lists the free model and planned VIP packs in one picker', () => {
+  it('lists the free model and downloadable VIP packs in one picker', () => {
     const field = HTML.slice(
       HTML.indexOf('id="vipModelsField"'),
       HTML.indexOf('id="computeModeField"'),
@@ -76,14 +76,20 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(field).toMatch(/id="vipModelSelect"[^>]*aria-describedby="vipModelsPlan"/);
     expect(field).not.toMatch(/id="vipModelSelect"[^>]*disabled/);
     expect(MAIN).toMatch(/function renderModelPicker\(\): void/);
-    expect(MAIN).toMatch(/Free · \$\{selectedModel\.label\} · \$\{formatVipBytes\(selectedModel\.size\)\}/);
+    expect(MAIN).toMatch(
+      /Free · \$\{freeModel\.label\} · \$\{formatVipBytes\(freeModel\.size\)\}/,
+    );
     expect(MAIN).toMatch(/♛ \$\{model\.label\}/);
-    expect(MAIN).toMatch(/option\.disabled = true/);
-    expect(MAIN).toMatch(/select\.value = selectedModel\.id/);
+    expect(MAIN).not.toMatch(/option\.disabled = true/);
+    expect(MAIN).toMatch(/select\.value = selectedModel\?\.id/);
     expect(MAIN).toMatch(
       /\[\.\.\.VIP_MODELS\]\.sort\(\(a, b\) => a\.weightsBytes - b\.weightsBytes\)/,
     );
     expect(MAIN).toMatch(/option\.dataset\.sizeBytes = String\(model\.weightsBytes\)/);
+    // Selecting an uncached pack opens the confirmation before downloading.
+    expect(MAIN).toMatch(/showVipDownloadDialog\(plan\)/);
+    expect(HTML).toMatch(/id="vipDownloadDialog"/);
+    expect(HTML).toMatch(/id="vipDownloadConfirm"/);
   });
 
   it('starts a cached model in the prepare band instead of a fake download', () => {

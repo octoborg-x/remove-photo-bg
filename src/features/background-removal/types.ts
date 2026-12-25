@@ -16,6 +16,13 @@ export interface ModelManifestEntry {
   inputSize: number;
   /** True when the graph applies its own sigmoid and the output is already [0,1]. */
   outputIsProbability: boolean;
+  /** Pixel normalization the export expects. Defaults to ImageNet mean/std. */
+  normalization?: 'imagenet' | 'unit';
+  /**
+   * How the worker turns the raw output into [0,1] alpha. Defaults to the legacy
+   * `outputIsProbability` behaviour (`none` when true, `sigmoid` when false).
+   */
+  outputNormalization?: 'none' | 'sigmoid' | 'minmax';
   /** True when this is the default selection when no other criterion applies. */
   default?: boolean;
 }
@@ -131,6 +138,7 @@ export type MainToWorkerMessage =
       sha256?: string;
       inputSize?: number;
       outputIsProbability?: boolean;
+      outputNormalization?: 'none' | 'sigmoid' | 'minmax';
       forceProvider?: string;
       /**
        * Manifest id of the model being loaded (for reporting + session reuse).

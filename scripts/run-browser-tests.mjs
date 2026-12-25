@@ -675,18 +675,24 @@ try {
       `present ${tabsState.automationPresent} badge "${tabsState.automationBadge}" locked ${tabsState.automationLocked} inert ${tabsState.automationInert} start ${tabsState.automationStartPresent}/${tabsState.automationStartDisabled} title ${tabsState.automationStartInTitle} menu ${tabsState.automationMenuInTabs}/${tabsState.automationMenuHiddenOutside} workspaceState ${tabsState.automationWorkspaceState}`,
     );
     record(
-      'the Automation tab carries a VIP crown badge and the engine lists free + planned VIP models in one picker',
+      'the Automation tab carries a VIP crown badge and the engine lists free + downloadable VIP models in one picker',
       tabsState.automationVipCrown &&
         tabsState.vipModels >= 5 &&
         !tabsState.modelSelectDisabled &&
         tabsState.freeSelected &&
         /Free/.test(tabsState.freeLabel) &&
-        tabsState.vipDisabled === tabsState.vipModels - 1 &&
-        tabsState.vipCrowns === tabsState.vipDisabled &&
+        tabsState.vipDisabled === 0 &&
+        tabsState.vipCrowns === tabsState.vipModels - 1 &&
         tabsState.modelSizesAscending &&
         /browser-only/.test(tabsState.vipPlan) &&
         tabsState.computeModeDisabled,
       `vipCrown ${tabsState.automationVipCrown} models ${tabsState.vipModels} selectDisabled ${tabsState.modelSelectDisabled} free ${tabsState.freeSelected} "${tabsState.freeLabel}" vipDisabled ${tabsState.vipDisabled} crowns ${tabsState.vipCrowns} ascending ${tabsState.modelSizesAscending}/${tabsState.computeModeDisabled} plan "${tabsState.vipPlan}"`,
+    );
+    record(
+      'selecting a VIP pack asks before its download',
+      await page.evaluate(() => !!document.getElementById('vipDownloadDialog')) &&
+        (await page.evaluate(() => document.getElementById('vipDownloadDialog')?.hidden === true)),
+      'a hidden #vipDownloadDialog is present for the first selection',
     );
 
     // The free batch runner: queue the processed Library image, run it through
@@ -1737,7 +1743,9 @@ try {
         expanded: btn?.getAttribute('aria-expanded'),
         modes,
         dividerBeforeExit:
-          menu?.querySelector('.studioMenuDivider')?.nextElementSibling?.id === 'studioExit',
+          menu?.querySelector('#studioExit')?.previousElementSibling?.classList.contains(
+            'studioMenuDivider',
+          ) ?? false,
         exitLast: menu?.lastElementChild?.id === 'studioExit',
         exitIcon: !!menu?.querySelector('#studioExit svg'),
       };
@@ -1753,6 +1761,47 @@ try {
         studioMenu.exitLast &&
         studioMenu.exitIcon,
       JSON.stringify(studioMenu),
+    );
+
+    const usageCap = await page.evaluate(() => {
+      const block = document.getElementById('studioUsageBlock');
+      const select = document.getElementById('studioUsageLimit');
+      const action = document.getElementById('studioUsageAction');
+      const note = document.getElementById('studioUsageNote');
+      const read = () => ({
+        left: document.getElementById('studioUsageLeft')?.textContent?.trim() ?? '',
+        actionHidden: action?.hidden ?? null,
+        action: action?.textContent?.trim() ?? '',
+        note: note?.textContent?.trim() ?? '',
+        limit: select?.value ?? '',
+      });
+      const before = read();
+      if (select) {
+        select.value = '0';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const capped = read();
+      const wallet = JSON.parse(localStorage.getItem('remove-bg:demo-credits') || '{}');
+      if (select) {
+        select.value = '500';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      const restored = read();
+      return { visible: !!block?.offsetParent, before, capped, restored, wallet };
+    });
+    record(
+      'the profile menu has a manual demo cap, a receipt and a top-up CTA',
+      usageCap.visible &&
+        usageCap.before.limit === '500' &&
+        usageCap.before.actionHidden === true &&
+        usageCap.before.note.includes('successful premium') &&
+        usageCap.capped.limit === '0' &&
+        usageCap.capped.left === 'Manual limit reached' &&
+        usageCap.capped.actionHidden === false &&
+        usageCap.capped.action.includes('VIP') &&
+        usageCap.wallet.limitCents === 0 &&
+        usageCap.restored.actionHidden === true,
+      JSON.stringify(usageCap),
     );
 
     // The landing header sits behind the studio overlay and the studio locks the
@@ -4417,8 +4466,11 @@ try {
     const scanAttach = async () => {
       for (const t of browser.targets()) {
         if (t.type() !== 'service_worker') continue;
-        if (attached.has(t.url())) continue;
-        attached.add(t.url());
+        // Key on the target object, not its URL: a previous scenario's worker
+        // can share the same URL, and skipping the fresh target would leave the
+        // download unintercepted.
+        if (attached.has(t)) continue;
+        attached.add(t);
         try {
           const c = await t.createCDPSession();
           await c.send('Fetch.enable', {

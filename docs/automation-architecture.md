@@ -5,15 +5,22 @@ Scene, Bulk or Social editors. This note maps the reusable entry points that the
 pipeline will call, and the gaps that need a small refactor before the first real
 run.
 
-Status (2026-12-16): **preset library and batch runner live for every plan.**
-`AUTOMATION_RELEASE_ENABLED` in `src/features/automation/automation-limits.ts` is
-`true`. `Start batch` walks the queue one image at a time, asks `main.ts` for a
-cut-out (`cutoutForItem` — a stored Library cut-out is reused as-is, a raw image
-runs the free model through `runSmoke`), composites the preselected Photo, Scene
-and Social output and downloads a ZIP. Free batches stay capped at
-`FREE_BATCH_LIMIT` (5); VIP is uncapped. The planned VIP model packs live in
-`src/domain/models/vip-models.ts` and are listed, disabled, in the engine
-sidebar.
+Status (2026-12-25): **preset library, batch runner and premium models live for
+every plan.** `AUTOMATION_RELEASE_ENABLED` in
+`src/features/automation/automation-limits.ts` is `true`. `Start batch` walks the
+queue one image at a time, asks `main.ts` for a cut-out (`cutoutForItem` — a
+stored Library cut-out is reused as-is, a raw image runs the active model through
+`runSmoke`), composites the preselected Photo, Scene and Social output and
+downloads a ZIP. Free batches stay capped at `FREE_BATCH_LIMIT` (5); VIP is
+uncapped. The four real VIP model packs live in
+`src/domain/models/vip-models.ts`; the engine sidebar downloads one to this device
+after a confirmation. The limits box quotes the queue (`quoteBatch`: handling fee
++ active model's per-image rate; already-cut-out Library items are free), and
+`chargeBatch` reserves that quote in the $5 demo wallet. The runner refunds the
+per-image part for every queued image it never reached, including the handling
+fee when it reaches none. Only a batch or a successful premium cut-out charges;
+editing and free-model removal never do. The manual limit in the Studio profile
+menu caps both.
 
 ## What already exists
 
@@ -109,7 +116,7 @@ session-only after a reload.
    `AUTOMATION_MAX_CONCURRENCY = 1`, `Stop batch` cancels after the current image.
 4. ~~Preview/summary step and ZIP download.~~ Shipped; outputs follow the
    preselected Social formats (or the Scene size / Photo size when none).
-5. Package the VIP model packs (`src/domain/models/vip-models.ts`), then enable
-   their options in `#vipModelSelect` (the free model is already selected and
-   enabled); keep `#computeModeToggle` disabled until a server-side path and its
-   consent exist.
+5. ~~Package the VIP model packs.~~ Shipped: `#vipModelSelect` lists four real
+   Hugging Face ONNX packs, a Free account downloads one after confirmation and
+   it runs in the same browser worker. Keep `#computeModeToggle` disabled until a
+   server-side path and its consent exist.

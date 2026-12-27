@@ -118,7 +118,12 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(MAIN).toMatch(/applyEnginePresetSettings\(engine\)/);
     expect(AUTOMATION_PANEL).toContain('id="automationEngineFields"');
     expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="automationEngineFields"/);
-    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = modelSync/);
+    // Mask inputs live beside the engine controls in the Model step.
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="autoMaskThreshold"/);
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="autoMaskFeather"/);
+    // Sync keeps the inputs visible instead of hiding them.
+    expect(AUTOMATION_PANEL).not.toMatch(/engineFieldsEl\.hidden = modelSync/);
+    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.dataset\.synced = String\(modelSync\)/);
     expect(AUTOMATION_PANEL).toMatch(/bundle\.photo\.engine = \{ \.\.\.DEFAULT_ENGINE_SETTINGS \}/);
     expect(AUTOMATION_PANEL).toContain('function applyStudioModelSettings');
   });
@@ -131,10 +136,17 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
       /activeProduct !== lastActiveProduct\) previewSourceChosen = false/,
     );
     expect(AUTOMATION_PANEL).not.toContain('automationSampleSelect');
-    expect(AUTOMATION_PANEL).toMatch(/data-automation-step="preview"[^>]*>Preview</);
+    expect(AUTOMATION_PANEL).toMatch(/data-automation-step="preview"[\s\S]*?automationStepLabel">Preview/);
     expect(AUTOMATION_PANEL).toMatch(/data-automation-step="batch"[\s\S]*?automationQueueBadge/);
+    // Steps carry their order number.
+    expect(AUTOMATION_PANEL).toMatch(
+      /automationStepIndex" aria-hidden="true">1[\s\S]*?automationStepIndex" aria-hidden="true">2[\s\S]*?automationStepIndex" aria-hidden="true">3[\s\S]*?automationStepIndex" aria-hidden="true">4/,
+    );
+    // The Preview tab marks changes that the live sample cannot show.
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewDirty"');
+    expect(AUTOMATION_PANEL).toContain('function markPreviewDirty');
     expect(AUTOMATION_PANEL).toContain('Waiting for the current photo cut-out');
-    expect(AUTOMATION_PANEL).toContain('id="autoSocialCustomDefault"');
+    expect(AUTOMATION_PANEL).not.toContain('id="autoSocialCustomDefault"');
     expect(AUTOMATION_PANEL).toMatch(/specs\.push\(\{ label: `custom-/);
     expect(AUTOMATION_PANEL).toMatch(/if \(editorSync\) \{\s*editorSync = false;/);
     expect(AUTOMATION_PANEL).toMatch(

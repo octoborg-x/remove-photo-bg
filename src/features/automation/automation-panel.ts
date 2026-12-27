@@ -255,6 +255,16 @@ function initialBundle(): AutomationPreselectionBundle {
   };
 }
 
+// A range reads best when its value sits at the end of the slider instead of
+// above it: relabel each label/value row into a single label + input/value line.
+function inlineRangeValues(html: string): string {
+  return html.replace(
+    /<div class="automationRangeRow">\s*<label for="([^"]+)">([\s\S]*?)<\/label>\s*<span id="([^"]+)" class="automationVal">([\s\S]*?)<\/span>\s*<\/div>\s*(<input\b[^>]*>)/g,
+    (_match, forId: string, label: string, valId: string, valText: string, inputTag: string) =>
+      `<div class="automationRange"><label for="${forId}">${label}</label><div class="automationRangeLine">${inputTag}<span id="${valId}" class="automationVal">${valText}</span></div></div>`,
+  );
+}
+
 function template(): string {
   const formatOpts = EXPORT_FORMATS.map(
     (f) => `<option value="${f.id}">${f.label}</option>`,
@@ -273,14 +283,25 @@ function template(): string {
     (p) => `<option value="${p.id}">${p.label}</option>`,
   ).join('');
 
-  return `
+  return inlineRangeValues(`
     <div id="automationWorkspace" class="automationWorkspace" data-automation-state="available" data-step="preview">
       <div class="automationSteps" role="tablist" aria-label="Preview steps">
-        <button id="automationStepPreview" type="button" class="automationStepTab" role="tab" data-automation-step="preview" aria-selected="true" aria-controls="automationStageCol">Preview</button>
-        <button id="automationStepModel" type="button" class="automationStepTab" role="tab" data-automation-step="model" aria-selected="false" aria-controls="automationStepPanelModel" tabindex="-1">Model</button>
-        <button id="automationStepEditor" type="button" class="automationStepTab" role="tab" data-automation-step="editor" aria-selected="false" aria-controls="automationStepPanelEditor" tabindex="-1">Editor</button>
+        <button id="automationStepPreview" type="button" class="automationStepTab" role="tab" data-automation-step="preview" aria-selected="true" aria-controls="automationStageCol">
+          <span class="automationStepIndex" aria-hidden="true">1</span>
+          <span class="automationStepLabel">Preview</span>
+          <span id="automationPreviewDirty" class="automationStepStar" aria-label="Changes not yet visualized" title="Changes not yet visualized in the preview" hidden>★</span>
+        </button>
+        <button id="automationStepModel" type="button" class="automationStepTab" role="tab" data-automation-step="model" aria-selected="false" aria-controls="automationStepPanelModel" tabindex="-1">
+          <span class="automationStepIndex" aria-hidden="true">2</span>
+          <span class="automationStepLabel">Model</span>
+        </button>
+        <button id="automationStepEditor" type="button" class="automationStepTab" role="tab" data-automation-step="editor" aria-selected="false" aria-controls="automationStepPanelEditor" tabindex="-1">
+          <span class="automationStepIndex" aria-hidden="true">3</span>
+          <span class="automationStepLabel">Editor</span>
+        </button>
         <button id="automationStepBatch" type="button" class="automationStepTab" role="tab" data-automation-step="batch" aria-selected="false" aria-controls="automationStepPanelBatch" tabindex="-1">
-          Batch
+          <span class="automationStepIndex" aria-hidden="true">4</span>
+          <span class="automationStepLabel">Batch</span>
           <span id="automationQueueBadge" class="automationQueueBadge">0</span>
         </button>
       </div>
@@ -356,6 +377,20 @@ function template(): string {
             </button>
           </div>
 <div id="automationEngineFields" class="automationEngineFields">
+                <p class="automationGroupLabel">Mask</p>
+
+                <div class="automationRangeRow">
+                  <label for="autoMaskThreshold">Mask threshold</label>
+                  <span id="autoMaskThresholdVal" class="automationVal">off</span>
+                </div>
+                <input id="autoMaskThreshold" type="range" min="0" max="100" step="1" value="0" />
+
+                <div class="automationRangeRow">
+                  <label for="autoMaskFeather">Mask feather</label>
+                  <span id="autoMaskFeatherVal" class="automationVal">off</span>
+                </div>
+                <input id="autoMaskFeather" type="range" min="0" max="64" step="1" value="0" />
+
                 <p class="automationGroupLabel">Engine controls</p>
 
                 <label class="automationField" for="autoTileGrid">
@@ -440,18 +475,6 @@ function template(): string {
               Synced with the current Studio engine controls.
             </p>
             <div id="automationPhotoBody" class="automationAccBody">
-              <div class="automationRangeRow">
-                <label for="autoMaskThreshold">Mask threshold</label>
-                <span id="autoMaskThresholdVal" class="automationVal">off</span>
-              </div>
-              <input id="autoMaskThreshold" type="range" min="0" max="100" step="1" value="0" />
-
-              <div class="automationRangeRow">
-                <label for="autoMaskFeather">Mask feather</label>
-                <span id="autoMaskFeatherVal" class="automationVal">off</span>
-              </div>
-              <input id="autoMaskFeather" type="range" min="0" max="64" step="1" value="0" />
-
               <label class="automationField" for="autoBgMode">
                 <span>Background</span>
                 <select id="autoBgMode">
@@ -608,17 +631,7 @@ function template(): string {
 
           <!-- Custom output dimensions, independent of the Social preset -->
           <div class="automationCustomDims">
-            <div class="automationGroupHead">
-              <p class="automationGroupLabel">Custom dimensions</p>
-              <button
-                id="autoSocialCustomDefault"
-                type="button"
-                class="automationMiniBtn"
-                title="Clear custom dimensions and use the default size"
-              >
-                Default
-              </button>
-            </div>
+            <p class="automationGroupLabel">Custom dimensions</p>
             <div class="automationSplitRow">
               <label class="automationField" for="autoSocialCustomWidth">
                 <span>Width</span>
@@ -765,7 +778,7 @@ function template(): string {
         </div>
       </section>
     </div>
-  `;
+  `);
 }
 
 export function createAutomationPanel(options: AutomationPanelOptions): AutomationPanel {
@@ -792,6 +805,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const dimsCarouselEl = must<HTMLElement>('#automationDimsCarousel');
   const sceneCarouselEl = must<HTMLElement>('#automationSceneCarousel');
   const feedbackEl = must<HTMLElement>('#automationFeedback');
+  const previewStarEl = must<HTMLElement>('#automationPreviewDirty');
   const startBtn = must<HTMLButtonElement>('#automationStartBtn');
   const startLabelEl = must<HTMLElement>('#automationStartLabel');
   const quoteValueEl = must<HTMLElement>('#automationQuoteValue');
@@ -884,7 +898,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const socialPlatformSelect = must<HTMLSelectElement>('#autoSocialPlatform');
   const socialCustomWidthInput = must<HTMLInputElement>('#autoSocialCustomWidth');
   const socialCustomHeightInput = must<HTMLInputElement>('#autoSocialCustomHeight');
-  const socialCustomDefaultBtn = must<HTMLButtonElement>('#autoSocialCustomDefault');
   const socialFormatsEl = must<HTMLElement>('#autoSocialFormats');
 
   const bundle: AutomationPreselectionBundle = initialBundle();
@@ -902,6 +915,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   let batchCancelRequested = false;
   let modelSync = false;
   let editorSync = false;
+  let previewDirty = false;
   let previewSourceChosen = false;
   let activeSpecIndex = 0;
   let lastActiveProduct: HTMLCanvasElement | null = null;
@@ -909,6 +923,20 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const setFeedback = (message: string): void => {
     feedbackEl.textContent = message;
   };
+
+  // ——— Preview freshness star ———
+  // Editing a config control updates the Automation bundle, but a few settings
+  // (mask, engine, export) never reach the live sample. A star on the Preview
+  // tab mirrors an editor's unsaved marker: it clears once the user opens it.
+  function updatePreviewStar(): void {
+    previewStarEl.hidden = !previewDirty;
+  }
+
+  function markPreviewDirty(): void {
+    if (previewDirty) return;
+    previewDirty = true;
+    updatePreviewStar();
+  }
 
   // ——— Steps ———
 
@@ -922,7 +950,14 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       tab.tabIndex = on ? 0 : -1;
     }
     for (const panel of stepPanels) panel.hidden = panel.dataset.stepPanel !== step;
-    if (step === 'preview') schedulePreviewRender();
+    if (step === 'preview') {
+      // Opening Preview acknowledges the config changes it shows.
+      if (previewDirty) {
+        previewDirty = false;
+        updatePreviewStar();
+      }
+      schedulePreviewRender();
+    }
   }
 
   for (const tab of stepTabs) {
@@ -996,13 +1031,13 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     modelSyncToggle.setAttribute('aria-checked', String(modelSync));
     modelSyncToggle.dataset.off = String(!modelSync);
     modelSyncState.textContent = modelSync ? 'On' : 'Off';
-    modelBodyEl.hidden = modelSync;
-    engineFieldsEl.hidden = modelSync;
+    modelBodyEl.dataset.synced = String(modelSync);
+    engineFieldsEl.dataset.synced = String(modelSync);
     modelSyncNoteEl.hidden = !modelSync;
     editorSyncToggle.setAttribute('aria-checked', String(editorSync));
     editorSyncToggle.dataset.off = String(!editorSync);
     editorSyncState.textContent = editorSync ? 'On' : 'Off';
-    editorBodyEl.hidden = editorSync;
+    editorBodyEl.dataset.synced = String(editorSync);
     editorSyncNoteEl.hidden = !editorSync;
   }
 
@@ -1012,6 +1047,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
+    markPreviewDirty();
     setFeedback(
       on
         ? 'Model controls follow the current Studio model.'
@@ -1039,6 +1075,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
+    markPreviewDirty();
     setFeedback(
       on
         ? 'Editor tools follow the current Studio editor.'
@@ -1052,7 +1089,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
+    markPreviewDirty();
     setFeedback('Loaded default model controls.');
+  }
+
+  // An edit is a custom value: Sync is only "on" while the step still mirrors
+  // the Studio, so detach it instead of hiding the controls.
+  function detachModelSync(): void {
+    if (!modelSync) return;
+    modelSync = false;
+    applySyncUi();
+  }
+
+  function detachEditorSync(): void {
+    if (!editorSync) return;
+    editorSync = false;
+    applySyncUi();
   }
 
   function loadEditorDefaults(): void {
@@ -1064,6 +1116,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
+    markPreviewDirty();
     setFeedback('Loaded default editor tools.');
   }
 
@@ -1114,6 +1167,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   function syncControlsToUi(allowExternal = true): void {
     // Photo
     const p = bundle.photo;
+    const sceneApplied = previewScene().enabled;
     maskThresholdInput.value = String(p.mask.threshold);
     maskThresholdValEl.textContent = p.mask.threshold > 0 ? `${p.mask.threshold}%` : 'off';
     maskFeatherInput.value = String(p.mask.feather);
@@ -1123,6 +1177,11 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     bgColorInput.value = p.background.hex;
     bgAlphaInput.value = String(p.background.alpha);
     bgAlphaValEl.textContent = `${p.background.alpha}%`;
+    // A composite scene paints its own background, so the custom background
+    // controls are inert while it is enabled.
+    bgModeSelect.disabled = sceneApplied;
+    bgColorInput.disabled = sceneApplied;
+    bgAlphaInput.disabled = sceneApplied;
     photoFormatSelect.value = p.format;
     photoMetaEl.textContent = p.format.toUpperCase();
     tileGridSelect.value = String(p.engine.tileGrid);
@@ -2190,15 +2249,42 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   socialCustomWidthInput.addEventListener('input', updateCustomSocialDims);
   socialCustomHeightInput.addEventListener('input', updateCustomSocialDims);
-  socialCustomDefaultBtn.addEventListener('click', () => {
-    bundle.social.customWidth = null;
-    bundle.social.customHeight = null;
-    syncControlsToUi();
-    dimsSignature = '';
-    renderDimsCarousel();
-    schedulePreviewRender();
-    setFeedback('Custom dimensions cleared — using the default size.');
-  });
+
+  // Editing any config control makes the step custom, so Sync switches off.
+  // Inputs stay visible (no collapsed body) and the Preview tab gains a star
+  // until the user opens it to see the result.
+  modelBodyEl.addEventListener(
+    'input',
+    () => {
+      detachModelSync();
+      markPreviewDirty();
+    },
+    true,
+  );
+  modelBodyEl.addEventListener(
+    'change',
+    () => {
+      detachModelSync();
+      markPreviewDirty();
+    },
+    true,
+  );
+  editorBodyEl.addEventListener(
+    'input',
+    () => {
+      detachEditorSync();
+      markPreviewDirty();
+    },
+    true,
+  );
+  editorBodyEl.addEventListener(
+    'change',
+    () => {
+      detachEditorSync();
+      markPreviewDirty();
+    },
+    true,
+  );
 
   addImagesBtn.addEventListener('click', () => filesInput.click());
   addFolderBtn.addEventListener('click', () => folderInput.click());

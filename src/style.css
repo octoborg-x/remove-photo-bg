@@ -6957,6 +6957,23 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
 .photoLayerRow[data-visible='false'] {
   opacity: 0.55;
 }
+.photoLayerRow[data-disabled='true'] {
+  opacity: 0.6;
+}
+.photoLayerRow[data-disabled='true'] .photoLayerEye {
+  position: relative;
+  cursor: not-allowed;
+  color: var(--color-slate-400);
+}
+.photoLayerRow[data-disabled='true'] .photoLayerEye::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0.15rem auto;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
 .photoLayerEye {
   display: inline-flex;
   align-items: center;
@@ -8666,6 +8683,33 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
     color: var(--color-slate-900);
     box-shadow: inset 0 -2px 0 var(--logo-blue, var(--color-blue-500));
   }
+  .automationStepIndex {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--studio-rail, var(--color-slate-200));
+    color: var(--color-slate-500);
+    font-size: 0.58rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .automationStepTab[aria-selected='true'] .automationStepIndex {
+    background: var(--logo-blue, var(--color-blue-500));
+    color: var(--color-white);
+  }
+  .automationStepStar {
+    flex: none;
+    font-size: 0.8rem;
+    line-height: 1;
+    color: var(--color-amber-500, #f59e0b);
+  }
+  .automationStepStar[hidden] {
+    display: none;
+  }
   .automationStepPanel {
     flex: 1;
     min-height: 0;
@@ -9251,20 +9295,42 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
     font-size: 0.62rem;
     color: var(--color-slate-500);
   }
-  .automationRangeRow {
+  .automationRange {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.4rem;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
     font-size: 0.64rem;
     font-weight: 600;
     color: var(--color-slate-700);
   }
+  .automationRange > label {
+    min-width: 0;
+  }
+  .automationRangeLine {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+  .automationRangeLine input[type='range'] {
+    flex: 1;
+    min-width: 0;
+  }
   .automationVal {
+    flex: none;
+    min-width: 2.4rem;
+    text-align: right;
     font-size: 0.6rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     color: var(--color-slate-500);
+  }
+  .automationField select:disabled,
+  .automationField input:disabled,
+  .automationRangeLine input:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
   .automationField {
     display: flex;

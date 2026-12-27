@@ -2731,6 +2731,7 @@ function syncUnifiedLayersUi(): void {
     name: string;
     visible: boolean;
     enabled: boolean;
+    disabled?: boolean;
     button: HTMLButtonElement | null;
     showLabel: string;
     hideLabel: string;
@@ -2779,6 +2780,9 @@ function syncUnifiedLayersUi(): void {
       name: 'background',
       visible: photoBgVisible,
       enabled: true,
+      // A composite scene paints its own backdrop; the custom background is
+      // then inert, shown with a crossed-out eye instead of a live toggle.
+      disabled: summary.sceneEnabled && summary.sceneVisible,
       button: photoLayerBgToggleBtn,
       showLabel: 'Show background',
       hideLabel: 'Hide background',
@@ -2791,13 +2795,19 @@ function syncUnifiedLayersUi(): void {
     if (row) {
       row.hidden = !layer.enabled;
       row.dataset.visible = String(layer.visible);
+      row.dataset.disabled = String(Boolean(layer.disabled));
     }
     if (!layer.enabled) continue;
     enabledCount += 1;
-    if (layer.visible) activeCount += 1;
+    if (layer.visible && !layer.disabled) activeCount += 1;
     if (layer.button) {
+      layer.button.disabled = Boolean(layer.disabled);
       layer.button.setAttribute('aria-pressed', String(layer.visible));
-      const label = layer.visible ? layer.hideLabel : layer.showLabel;
+      const label = layer.disabled
+        ? 'Background is set by the active scene'
+        : layer.visible
+          ? layer.hideLabel
+          : layer.showLabel;
       layer.button.setAttribute('aria-label', label);
       layer.button.title = label;
     }
@@ -2829,6 +2839,17 @@ function syncUnifiedLayersUi(): void {
         : 'Hidden'
       : 'Off';
     sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled && summary.effectsVisible);
+  }
+  // The custom background button is inert while a scene supplies the backdrop.
+  const sceneBackdrop = summary.sceneEnabled && summary.sceneVisible;
+  if (bgColorButton) {
+    const bgLabel = sceneBackdrop
+      ? 'Background is set by the active scene'
+      : `Background colour: ${describeChoice(background)}`;
+    bgColorButton.disabled = sceneBackdrop;
+    bgColorButton.setAttribute('aria-label', bgLabel);
+    bgColorButton.title = bgLabel;
+    if (sceneBackdrop) colorPicker.close();
   }
 }
 

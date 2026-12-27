@@ -265,14 +265,21 @@ user just moved edits that scene instead of jumping back to the first default.
 `Model` holds the model picker (`#automationModelSelect`, the same free + VIP
 list as the engine sidebar, smallest download first) with a summary line
 (`#automationModelSummary`), an `#automationAutoModelBtn` "best quality / cost"
-choice, and the cut-out engine fields (`#automationEngineFields`, the old Photo
-block). The best-value choice only considers packs already cached, so it never
-forces a download; with no cached pack it stays on the free model.
+choice, the mask inputs (`#autoMaskThreshold`, `#autoMaskFeather`) and the cut-out
+engine fields (`#automationEngineFields`, the old Photo block). The best-value
+choice only considers packs already cached, so it never forces a download; with
+no cached pack it stays on the free model.
 
-`Editor` holds the cut-out settings (mask/background/format), Scene & effects,
-custom output dimensions (`automationCustomDims`, with `#autoSocialCustomDefault`)
-and Social dimensions. A custom size is appended beside the selected Social sizes
-rather than replacing them, so a batch can export both.
+`Editor` holds the cut-out settings (background/format), Scene & effects, custom
+output dimensions (`automationCustomDims`, without a reset button) and Social
+dimensions. A custom size is appended beside the selected Social sizes rather
+than replacing them, so a batch can export both. While the Scene composite is
+enabled the custom background controls are disabled, because the scene supplies
+the backdrop.
+
+The step strip carries ordered numbers (1 Preview, 2 Model, 3 Editor, 4 Batch)
+and the Preview tab shows a `#automationPreviewDirty` star when a config edit
+cannot be shown in the live sample; opening Preview clears it.
 
 `Batch` holds the Library/file queue and the limits box; `Start batch` sits in
 its header. There are no collapsible sections and no drag handle: each step panel
@@ -283,8 +290,9 @@ Editor step scrolls inside the panel instead of growing the page.
 
 The Model and Editor steps each own a **Sync** switch and a **Default** button
 (`#automationModelSyncToggle`/`#automationModelDefaultBtn`,
-`#automationEditorSyncToggle`/`#automationEditorDefaultBtn`). Sync keeps that
-step's settings following the Studio (the controls hide behind a note); Default
+`#automationEditorSyncToggle`/`#automationEditorDefaultBtn`). While Sync is on
+the step mirrors the Studio and the controls stay visible; editing any control
+turns Sync off (it is only "on" for an untouched, custom-free step). Default
 detaches and restores the initial bundle. The Automation tab has no kebab menu.
 
 The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
@@ -404,7 +412,9 @@ tool. The checkerboard belongs to the `.photoLayerList` container, never to a
 row, so the rows stay flat and only the container carries the transparency
 style. Product/background visibility is applied through `data-bg-visible` /
 `data-product-visible` on `.resultCompare`; `.photoLayerRow[hidden]` removes
-disabled rows despite the row's flex display.
+disabled rows despite the row's flex display. When a Scene is applied the
+Background row goes `data-disabled="true"` with a crossed-out eye and the
+result-bar `#bgColorButton` is disabled, because the scene supplies the backdrop.
 
 `photo-rulers.ts` is pure and unit-tested (`rulerTicks`, `rulerLabel`); it chooses
 a nice pixel step so labels never collide, keeps only whole steps and drops a

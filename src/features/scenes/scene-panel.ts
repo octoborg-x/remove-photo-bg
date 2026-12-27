@@ -79,6 +79,8 @@ export interface SceneCompositeSummary {
   effectsVisible: boolean;
   sceneLabel: string;
   lookLabel: string;
+  /** Thumbnail of the scene actually shown, for the Photo layer swatch. */
+  sceneThumbnail: string;
 }
 
 export interface ScenePanelOptions {
@@ -524,6 +526,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       effectsVisible,
       sceneLabel: customBackground ? (customBackgroundName ?? 'Custom') : scene.name,
       lookLabel: effectsLookLabel(state.effects),
+      sceneThumbnail: customBackground
+        ? (customBackgroundUrl ?? scene.thumbnail)
+        : scene.thumbnail,
     };
   }
 

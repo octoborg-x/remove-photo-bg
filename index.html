@@ -1668,7 +1668,7 @@
             <div class="studioCard">
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
-                  <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep"><svg class="editorTabIcon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-photo" /></svg><span class="editorTabLabel">Photo</span></button>
+                  <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep"><svg class="editorTabIcon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-photo" /></svg><span class="editorTabLabel">Editor</span></button>
                   <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary"><svg class="editorTabIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2a2 2 0 0 1 1.5.7l1 1.2a2 2 0 0 0 1.5.6h5.8A2.5 2.5 0 0 1 21 10v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17V7.5Z" /><path d="M3 10h18" /></svg><span>Library</span></button>
                   <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation"><svg class="editorTabIcon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-automation" /></svg><span>Automation</span><span class="tabVipBadge" title="VIP model packs" aria-label="VIP"><svg class="tabVipCrown" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8.5 7.4 12 12 5l4.6 7L21 8.5l-1.7 9.2a1 1 0 0 1-1 .8H5.7a1 1 0 0 1-1-.8L3 8.5Z" /><circle cx="3" cy="8.5" r="1.7" /><circle cx="12" cy="5" r="1.7" /><circle cx="21" cy="8.5" r="1.7" /></svg></span></button>
                 </div>
@@ -1783,57 +1783,7 @@
                     </div>
                   </div>
                 </div>
-                <div id="automationMenuWrap" class="libraryMenuWrap" hidden>
-                  <button
-                    id="automationMenuBtn"
-                    type="button"
-                    class="libraryMenuBtn"
-                    aria-haspopup="menu"
-                    aria-expanded="false"
-                    aria-controls="automationMenu"
-                    aria-label="Automation options"
-                    title="Automation options"
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                      <circle cx="12" cy="5" r="1" />
-                      <circle cx="12" cy="12" r="1" />
-                      <circle cx="12" cy="19" r="1" />
-                    </svg>
-                  </button>
-                  <div id="automationMenu" class="libraryMenu automationMenu" role="menu" aria-label="Automation options" hidden>
-                    <p class="libraryMenuLabel automationMenuGroup">Engine controls</p>
-                    <button id="automationEngineSyncToggle" type="button" class="libraryMenuItem" role="menuitemcheckbox" aria-checked="false">
-                      <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" /><path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-                      </svg>
-                      <span class="libraryMenuLabel">Current config</span>
-                      <span id="automationEngineSyncState" class="libraryMenuState">Off</span>
-                      <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
-                    </button>
-                    <button id="automationEngineDefaultBtn" type="button" class="libraryMenuItem" role="menuitem">
-                      <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" />
-                      </svg>
-                      <span class="libraryMenuLabel">Load default</span>
-                    </button>
-                    <div class="libraryMenuDivider" role="separator"></div>
-                    <p class="libraryMenuLabel automationMenuGroup">Editor tools</p>
-                    <button id="automationEditorSyncToggle" type="button" class="libraryMenuItem" role="menuitemcheckbox" aria-checked="false">
-                      <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" /><path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-                      </svg>
-                      <span class="libraryMenuLabel">Current config</span>
-                      <span id="automationEditorSyncState" class="libraryMenuState">Off</span>
-                      <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
-                    </button>
-                    <button id="automationEditorDefaultBtn" type="button" class="libraryMenuItem" role="menuitem">
-                      <svg class="libraryMenuIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" />
-                      </svg>
-                      <span class="libraryMenuLabel">Load default</span>
-                    </button>
-                  </div>
-                </div>
+
                 </div>
               </div>
 
@@ -2415,23 +2365,6 @@
                                       </svg>
                                     </button>
                                   </div>
-                                  <div class="photoLayerRow" data-layer="effects" data-visible="false" hidden>
-                                    <button
-                                      id="layerEffectsToggle"
-                                      type="button"
-                                      class="photoLayerEye"
-                                      aria-pressed="false"
-                                      aria-label="Enable photography effect layer"
-                                      title="Toggle photography effect layer"
-                                    >
-                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                      </svg>
-                                    </button>
-                                    <span class="photoLayerSwatch photoLayerSwatchEffects" aria-hidden="true"></span>
-                                    <span class="photoLayerName">Photography Effect</span>
-                                  </div>
                                   <div class="photoLayerRow" data-layer="product" data-visible="true">
                                     <button
                                       id="photoLayerProductToggle"
@@ -2450,6 +2383,23 @@
                                       <img id="photoLayerThumb" alt="" />
                                     </span>
                                     <span class="photoLayerName">Product</span>
+                                  </div>
+                                  <div class="photoLayerRow" data-layer="effects" data-visible="false" hidden>
+                                    <button
+                                      id="layerEffectsToggle"
+                                      type="button"
+                                      class="photoLayerEye"
+                                      aria-pressed="false"
+                                      aria-label="Enable photography effect layer"
+                                      title="Toggle photography effect layer"
+                                    >
+                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                                        <circle cx="12" cy="12" r="3" />
+                                      </svg>
+                                    </button>
+                                    <span class="photoLayerSwatch photoLayerSwatchEffects" aria-hidden="true"></span>
+                                    <span class="photoLayerName">Photography Effect</span>
                                   </div>
                                   <div class="photoLayerRow" data-layer="shadow" data-visible="false" hidden>
                                     <button
@@ -2482,7 +2432,7 @@
                                         <circle cx="12" cy="12" r="3" />
                                       </svg>
                                     </button>
-                                    <span class="photoLayerSwatch photoLayerSwatchScene" aria-hidden="true"></span>
+                                    <span class="photoLayerSwatch photoLayerSwatchScene" aria-hidden="true"><img id="photoLayerSceneThumb" alt="" /></span>
                                     <span class="photoLayerName">Scene</span>
                                     <button
                                       id="photoLayerSceneEdit"

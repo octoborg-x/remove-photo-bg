@@ -505,27 +505,34 @@ describe('studio UI refinements', () => {
     expect(MAIN).not.toMatch(/themeToggles|toggleTheme/);
   });
 
-  it('keeps the automation kebab in the tab action frame and Start batch on the title line', () => {
+  it('moves Automation to Preview steps with Start batch and Sync/Default in their steps', () => {
     const actions = HTML.slice(
       HTML.indexOf('id="studioTabActions"'),
       HTML.indexOf('id="studioWorkspace"'),
     );
     expect(actions).toContain('id="photoMenuWrap"');
     expect(actions).toContain('id="libraryMenuWrap"');
-    expect(actions).toContain('id="automationMenuWrap"');
-    expect(actions).toContain('id="automationMenuBtn"');
+    expect(actions).not.toContain('id="automationMenuWrap"');
+    expect(actions).not.toContain('id="automationMenuBtn"');
     expect(actions).toContain('id="inputProcessBtn"');
-    expect(HTML).not.toMatch(/id="panelAutomation"[\s\S]*?id="automationMenuWrap"/);
     expect(AUTOMATION_PANEL).not.toContain('id="automationMenuBtn"');
+    expect(AUTOMATION_PANEL).not.toContain('automationSampleSelect');
     expect(AUTOMATION_PANEL).toMatch(
-      /automationStageBarTop[\s\S]*?automationTitle[\s\S]*?id="automationStartBtn"[\s\S]*?automationStageBarMeta[\s\S]*?automationDimsCarousel[\s\S]*?automationSampleSelect/,
+      /data-automation-step="preview"[\s\S]*?data-automation-step="model"[\s\S]*?data-automation-step="editor"[\s\S]*?data-automation-step="batch"/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelBatch[\s\S]*?id="automationStartBtn"/);
+    expect(AUTOMATION_PANEL).toMatch(
+      /id="automationModelSyncToggle"[\s\S]*?id="automationModelDefaultBtn"/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(
+      /id="automationEditorSyncToggle"[\s\S]*?id="automationEditorDefaultBtn"/,
     );
     expect(AUTOMATION_PANEL).not.toContain('automationSummaryPill');
     expect(HTML).not.toContain('Preset sets');
     expect(HTML).not.toContain('automationLoadSetBtn');
     expect(AUTOMATION_PANEL).not.toContain('automationLimitPlan">Free');
-    expect(AUTOMATION_PANEL).toMatch(/createTabMenu\(\{/);
-    expect(MAIN).toMatch(/automationPanel\.setMenuActive\(studioView\.tab === 'automation'\)/);
+    expect(AUTOMATION_PANEL).not.toMatch(/createTabMenu\(\{/);
+    expect(MAIN).not.toMatch(/automationPanel\.setMenuActive/);
     expect(MAIN).toMatch(/photoTabMenu\.setActive\(studioView\.tab === 'step'\)/);
     expect(MAIN).toMatch(/libraryTabMenu\.setActive\(studioView\.tab === 'library'\)/);
   });

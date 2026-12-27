@@ -29,13 +29,19 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     for (const id of [
       'automationWorkspace',
       'automationPreviewCanvas',
-      'automationSampleSelect',
       'automationDimsCarousel',
       'automationSceneCarousel',
       'automationStageBody',
-      'automationStageCollapse',
-      'automationStageResize',
-      'automationSidebarCollapse',
+      'automationStepPreview',
+      'automationStepModel',
+      'automationStepEditor',
+      'automationStepBatch',
+      'automationModelSyncToggle',
+      'automationModelDefaultBtn',
+      'automationEditorSyncToggle',
+      'automationEditorDefaultBtn',
+      'automationModelSelect',
+      'automationAutoModelBtn',
       'automationLibraryList',
       'automationAddImagesBtn',
       'automationAddFolderBtn',
@@ -111,9 +117,10 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(MAIN).toMatch(/withEnginePreset\(engine, async \(\) =>/);
     expect(MAIN).toMatch(/applyEnginePresetSettings\(engine\)/);
     expect(AUTOMATION_PANEL).toContain('id="automationEngineFields"');
-    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = engineSync/);
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="automationEngineFields"/);
+    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = modelSync/);
     expect(AUTOMATION_PANEL).toMatch(/bundle\.photo\.engine = \{ \.\.\.DEFAULT_ENGINE_SETTINGS \}/);
-    expect(AUTOMATION_PANEL).toContain('function applyStudioEngineSettings');
+    expect(AUTOMATION_PANEL).toContain('function applyStudioModelSettings');
   });
 
   it('drives the preview from dimensions and a full scene carousel, not a social frame', () => {
@@ -123,8 +130,9 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toMatch(
       /activeProduct !== lastActiveProduct\) previewSourceChosen = false/,
     );
-    expect(AUTOMATION_PANEL).toMatch(/<option value="active">Studio cut-out<\/option>/);
-    expect(AUTOMATION_PANEL).not.toMatch(/<option value="scenes">Scenes<\/option>/);
+    expect(AUTOMATION_PANEL).not.toContain('automationSampleSelect');
+    expect(AUTOMATION_PANEL).toMatch(/data-automation-step="preview"[^>]*>Preview</);
+    expect(AUTOMATION_PANEL).toMatch(/data-automation-step="batch"[\s\S]*?automationQueueBadge/);
     expect(AUTOMATION_PANEL).toContain('Waiting for the current photo cut-out');
     expect(AUTOMATION_PANEL).toContain('id="autoSocialCustomDefault"');
     expect(AUTOMATION_PANEL).toMatch(/specs\.push\(\{ label: `custom-/);
@@ -140,9 +148,8 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(CSS).toMatch(
       /\.automationDimChip\s*\{[^}]*flex:\s*0 0 calc\(\(100% - 0\.7rem\) \/ 3\)/,
     );
-    expect(CSS).toMatch(
-      /@media \(min-aspect-ratio: 1\/1\) and \(max-width: 960px\)[\s\S]*?\.automationWorkspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) min\(22rem, 44%\)/,
-    );
+    expect(CSS).toMatch(/\.automationSteps\s*\{[^}]*display:\s*flex/s);
+    expect(CSS).toMatch(/\.automationStepTab\[aria-selected='true'\]/);
   });
 
   it('persists and resolves composite Automation workflows in the preset store', () => {

@@ -22,6 +22,13 @@ fee when it reaches none. Only a batch or a successful premium cut-out charges;
 editing and free-model removal never do. The manual limit in the Studio profile
 menu caps both.
 
+The workspace is four steps behind one strip — Preview (dimensions, live canvas,
+scene carousel), Model (picker plus cut-out engine fields), Editor (cut-out,
+Scene & effects, custom and Social dimensions) and Batch (queue plus limits, with
+`Start batch` in its header). Model and Editor each own a Sync switch and a
+Default button. There is no preview-source select, no collapsible section, no
+resize handle and no Automation kebab: each step panel scrolls on its own.
+
 ## What already exists
 
 ### Photo (`src/features/background-removal/`)

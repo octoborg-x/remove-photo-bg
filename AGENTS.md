@@ -229,7 +229,8 @@ free model through the normal single-image path (`runSmoke`), and
 `automationBatchActive` keeps the user on the Automation tab during the run. Free
 batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
 while a run is in flight and the queue is locked. The engine sidebar's
-`#vipModelSelect` is one Model picker: the free model plus four genuine VIP demo
+`#vipModelSelect` and the Automation Model step's `#automationModelSelect` are the
+same picker: the free model plus four genuine VIP demo
 packs (`src/domain/models/vip-models.ts`), listed below it smallest-download-first
 with a `♛` crown, their per-image demo rate and their download size. Selecting an
 uncached pack opens `#vipDownloadDialog` (size, peak RAM, license, rate); confirming
@@ -245,34 +246,46 @@ build. The architecture audit and next milestones are in
 There is **no "Apply to Studio" action**: the batch owns its own preselections and
 never pushes them into the Photo, Scene or Export tabs.
 
-The workspace is two blocks: the preview block (`#automationStageCol`, with the
-batch bar, the dimension strip, the live preview and the scene strip) and the
-preselections/batch sidebar (`#automationSidebar`). The preview source select
-(`#automationSampleSelect`) has a single `Studio cut-out` option; until a
-cut-out exists the preview draws "Waiting for the current photo cut-out…".
-`previewScene()` mirrors the Photo tab: when that tab has a scene enabled, it
-takes its settings (`getStudioScene`) so the preview **and the batch output**
-composite with the scene the user sees in Photo; otherwise the Automation
-preselection applies. Moving a Scene control or picking a scene card calls
-`takeOverSceneSource()`, which first seeds the bundle from the scene on screen
-(`applyStudioSceneSettings`) and then detaches, so the control the user just
-moved edits that scene instead of jumping back to the first default. The scene
-strip is always visible and `renderSceneCarousel` highlights the effective
-scene, showing `Studio · <name>` in the Scene accordion while it follows Photo.
-Custom output dimensions now live in their own `automationCustomDims` block
-(outside the Social accordion), with a `Default` button (`#autoSocialCustomDefault`);
-a custom size is appended beside the selected Social sizes rather than replacing
-them, so a batch can export both.
+The workspace is four steps behind one step strip (`#automationStepPreview`,
+`#automationStepModel`, `#automationStepEditor`, `#automationStepBatch`, with
+`data-automation-step` / `data-step-panel`); only the selected step is visible.
+`Preview` holds the dimension strip (`#automationDimsCarousel`), the live canvas
+and the scene carousel; until a cut-out exists it draws "Waiting for the current
+photo cut-out…". There is no preview-source select: the preview always uses the
+Studio cut-out (or the batch item during a run), so a stale "Scenes" sample can
+never disagree with the output. `previewScene()` mirrors the Photo tab: when that
+tab has a scene enabled, it takes its settings (`getStudioScene`) so the preview
+**and the batch output** composite with the scene the user sees in Photo;
+otherwise the Automation preselection applies. Moving a Scene control or picking
+a scene card calls `takeOverSceneSource()`, which first seeds the bundle from the
+scene on screen (`applyStudioSceneSettings`) and then detaches, so the control the
+user just moved edits that scene instead of jumping back to the first default.
+`renderSceneCarousel` highlights the effective scene.
 
-On phones (≤960px) the blocks stack and both collapse from their header chevron
-(`#automationStageCollapse`, `#automationSidebarCollapse`, `data-collapsed`), and
-the preview block resizes from the handle on its **bottom border**
-(`#automationStageResize`, `--automation-stage-height`, arrow keys work too), so
-the scene strip under the preview is reachable instead of being squeezed out.
-`#automationStageBody` clips its content and `#automationFeedback` sits outside it,
-above the handle, so a short block can never push the handle out of reach.
-Collapsing the sidebar hands its space to the preview. Both handles are hidden on
-the wide layout, which keeps the two-column grid.
+`Model` holds the model picker (`#automationModelSelect`, the same free + VIP
+list as the engine sidebar, smallest download first) with a summary line
+(`#automationModelSummary`), an `#automationAutoModelBtn` "best quality / cost"
+choice, and the cut-out engine fields (`#automationEngineFields`, the old Photo
+block). The best-value choice only considers packs already cached, so it never
+forces a download; with no cached pack it stays on the free model.
+
+`Editor` holds the cut-out settings (mask/background/format), Scene & effects,
+custom output dimensions (`automationCustomDims`, with `#autoSocialCustomDefault`)
+and Social dimensions. A custom size is appended beside the selected Social sizes
+rather than replacing them, so a batch can export both.
+
+`Batch` holds the Library/file queue and the limits box; `Start batch` sits in
+its header. There are no collapsible sections and no drag handle: each step panel
+scrolls on its own (`overflow-y:auto`), and `#automationFeedback` is the status
+line above the panels. On phones the step strip stays at the top and the active
+panel fills the rest of the viewport, so opening Shadow/Effects or the long
+Editor step scrolls inside the panel instead of growing the page.
+
+The Model and Editor steps each own a **Sync** switch and a **Default** button
+(`#automationModelSyncToggle`/`#automationModelDefaultBtn`,
+`#automationEditorSyncToggle`/`#automationEditorDefaultBtn`). Sync keeps that
+step's settings following the Studio (the controls hide behind a note); Default
+detaches and restores the initial bundle. The Automation tab has no kebab menu.
 
 The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
 the Photo kebab, so the primary action sits at the tab-strip corner and the menu

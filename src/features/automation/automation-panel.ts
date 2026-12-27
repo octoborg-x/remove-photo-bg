@@ -65,7 +65,6 @@ import {
   type SceneExportFormat,
 } from '../scenes/scene-editor';
 import { createCanvasSurface, drawInputFrom, drawScene } from '../scenes/scene-render';
-import { createTabMenu } from '../tab-menu';
 import {
   SOCIAL_PLATFORMS,
   defaultSocialPlatform,
@@ -139,7 +138,6 @@ export interface AutomationPanelOptions {
 export interface AutomationPanel {
   refresh(): void;
   refreshQuote(): void;
-  setMenuActive(active: boolean): void;
   addLibraryItems(items: readonly AutomationLibrarySource[]): {
     added: number;
     skippedOverflow: number;
@@ -276,57 +274,27 @@ function template(): string {
   ).join('');
 
   return `
-    <div id="automationWorkspace" class="automationWorkspace" data-automation-state="available">
-      <div id="automationStageCol" class="automationStageCol" data-collapsed="false">
-        <div class="automationStageBar">
-          <div class="automationStageBarTop">
-            <div class="automationStageTitleRow">
-              <button
-                id="automationStageCollapse"
-                type="button"
-                class="automationCollapseBtn"
-                aria-expanded="true"
-                aria-controls="automationStageBody"
-                aria-label="Collapse automation preview"
-                title="Collapse automation preview"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              <h3 class="automationTitle">Automation</h3>
-            </div>
-            <button
-              id="automationStartBtn"
-              type="button"
-              class="automationStartBtn"
-              disabled
-              aria-describedby="automationBatchNote"
-              title="Queue at least one image to start"
-            >
-              <svg class="automationStartIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.3-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z" />
-              </svg>
-              <span id="automationStartLabel" class="automationStartLabel">Start batch</span>
-            </button>
-          </div>
-        </div>
+    <div id="automationWorkspace" class="automationWorkspace" data-automation-state="available" data-step="preview">
+      <div class="automationSteps" role="tablist" aria-label="Preview steps">
+        <button id="automationStepPreview" type="button" class="automationStepTab" role="tab" data-automation-step="preview" aria-selected="true" aria-controls="automationStageCol">Preview</button>
+        <button id="automationStepModel" type="button" class="automationStepTab" role="tab" data-automation-step="model" aria-selected="false" aria-controls="automationStepPanelModel" tabindex="-1">Model</button>
+        <button id="automationStepEditor" type="button" class="automationStepTab" role="tab" data-automation-step="editor" aria-selected="false" aria-controls="automationStepPanelEditor" tabindex="-1">Editor</button>
+        <button id="automationStepBatch" type="button" class="automationStepTab" role="tab" data-automation-step="batch" aria-selected="false" aria-controls="automationStepPanelBatch" tabindex="-1">
+          Batch
+          <span id="automationQueueBadge" class="automationQueueBadge">0</span>
+        </button>
+      </div>
 
+      <p id="automationFeedback" class="automationFeedback" role="status" aria-live="polite"></p>
+
+      <div id="automationStageCol" class="automationStageCol" data-step-panel="preview" role="tabpanel" aria-labelledby="automationStepPreview">
         <div id="automationStageBody" class="automationStageBody">
-          <div class="automationStageBarMeta">
-            <div
-              id="automationDimsCarousel"
-              class="automationDimsCarousel"
-              role="list"
-              aria-label="Output dimensions"
-            ></div>
-            <label class="automationSampleField" for="automationSampleSelect">
-              <span>Preview</span>
-              <select id="automationSampleSelect" aria-label="Preview source">
-                <option value="active">Studio cut-out</option>
-              </select>
-            </label>
-          </div>
+          <div
+            id="automationDimsCarousel"
+            class="automationDimsCarousel"
+            role="list"
+            aria-label="Output dimensions"
+          ></div>
 
           <div id="automationPreviewStage" class="automationPreviewStage">
             <canvas
@@ -344,141 +312,50 @@ function template(): string {
             aria-label="Scene previews"
           ></div>
         </div>
-
-        <p id="automationFeedback" class="automationFeedback" role="status" aria-live="polite"></p>
-
-        <div
-          id="automationStageResize"
-          class="automationStageResize"
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="Resize automation preview"
-          tabindex="0"
-          title="Drag to resize the automation preview"
-        >
-          <span class="automationStageResizeGrip" aria-hidden="true"></span>
-        </div>
       </div>
 
-      <aside id="automationSidebar" class="automationSidebar" aria-label="Automation preselections and batch queue" data-collapsed="false">
-        <div class="automationSidebarHead">
-          <span class="automationSidebarTitle">Preselections &amp; Batch</span>
-          <div class="automationSidebarHeadActions">
-            <span id="automationQueueBadge" class="automationQueueBadge">0</span>
+      <section id="automationStepPanelModel" class="automationStepPanel" data-step-panel="model" role="tabpanel" aria-labelledby="automationStepModel" hidden>
+        <div class="automationStepHead">
+          <div class="automationStepTitleRow">
+            <h3 class="automationTitle">Model controls</h3>
+            <span id="automationModelMeta" class="automationAccMeta">Free</span>
+          </div>
+          <div class="automationStepActions">
             <button
-              id="automationSidebarCollapse"
+              id="automationModelSyncToggle"
               type="button"
-              class="automationCollapseBtn"
-              aria-expanded="true"
-              aria-controls="automationSidebarBody"
-              aria-label="Collapse preselections"
-              title="Collapse preselections"
+              class="automationSyncBtn"
+              role="switch"
+              aria-checked="false"
+              title="Model controls follow the current Studio settings"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m6 9 6 6 6-6" />
+              <svg class="automationSyncIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" />
+                <path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
               </svg>
+              <span>Sync</span>
+              <span id="automationModelSyncState" class="libraryMenuState">Off</span>
+            </button>
+            <button id="automationModelDefaultBtn" type="button" class="automationMiniBtn" title="Load the default Model controls">
+              Default
             </button>
           </div>
         </div>
-
-        <div id="automationSidebarBody" class="automationSidebarBody">
-          <!-- Batch queue: Library + direct folder/files -->
-          <details id="automationQueueSection" class="automationAcc" open>
-            <summary class="automationAccHead">
-              <span>Batch images</span>
-              <span id="automationQueueCount" class="automationAccMeta">0</span>
-            </summary>
-            <div class="automationAccBody">
-              <p id="automationQueueHint" class="automationSmallHint">
-                Add images from Library, a folder, or local files. The batch runs one image at a time.
-              </p>
-
-              <div class="automationDiskRow">
-                <input
-                  id="automationFilesInput"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  hidden
-                />
-                <input
-                  id="automationFolderInput"
-                  type="file"
-                  webkitdirectory
-                  multiple
-                  hidden
-                />
-                <button id="automationAddImagesBtn" type="button" class="automationBtn automationBtn--full">
-                  + Add images
-                </button>
-                <button id="automationAddFolderBtn" type="button" class="automationBtn automationBtn--full">
-                  + Add folder
-                </button>
-              </div>
-
-              <div class="automationLibPickerBox">
-                <div class="automationLibPickerHead">
-                  <span>From Library</span>
-                  <div class="automationLibPickerBtns">
-                    <button id="automationLibSelectAllBtn" type="button" class="automationMiniBtn">All</button>
-                    <button id="automationAddLibraryBtn" type="button" class="automationMiniBtn automationMiniBtn--accent">
-                      Add selected
-                    </button>
-                  </div>
-                </div>
-                <div id="automationLibraryList" class="automationLibraryList"></div>
-              </div>
-
-              <div class="automationQueueListHead">
-                <span>Queued batch</span>
-                <button id="automationClearQueueBtn" type="button" class="automationMiniBtn" disabled>Clear</button>
-              </div>
-              <ul id="automationQueueList" class="automationQueueList"></ul>
-            </div>
-          </details>
-
-          <!-- Photo Preselections -->
-          <details id="automationPhotoSection" class="automationAcc" data-sync="off" open>
-            <summary class="automationAccHead">
-              <span>Photo settings</span>
-              <span id="automationPhotoMeta" class="automationAccMeta">PNG</span>
-            </summary>
-            <p id="automationPhotoSyncNote" class="automationSyncNote" hidden>
-              Synced with the current Studio engine controls.
-            </p>
-            <div id="automationPhotoBody" class="automationAccBody">
-              <div class="automationRangeRow">
-                <label for="autoMaskThreshold">Mask threshold</label>
-                <span id="autoMaskThresholdVal" class="automationVal">off</span>
-              </div>
-              <input id="autoMaskThreshold" type="range" min="0" max="100" step="1" value="0" />
-
-              <div class="automationRangeRow">
-                <label for="autoMaskFeather">Mask feather</label>
-                <span id="autoMaskFeatherVal" class="automationVal">off</span>
-              </div>
-              <input id="autoMaskFeather" type="range" min="0" max="64" step="1" value="0" />
-
-              <label class="automationField" for="autoBgMode">
-                <span>Background</span>
-                <select id="autoBgMode">
-                  <option value="transparent">Transparent</option>
-                  <option value="color">Solid / Tinted colour</option>
-                </select>
-              </label>
-
-              <div id="autoBgColorRow" class="automationColorRow" hidden>
-                <input id="autoBgColor" type="color" value="#ffffff" aria-label="Background color" />
-                <input id="autoBgAlpha" type="range" min="0" max="100" step="1" value="100" aria-label="Background opacity" />
-                <span id="autoBgAlphaVal" class="automationVal">100%</span>
-              </div>
-
-              <label class="automationField" for="autoPhotoFormat">
-                <span>Export format</span>
-                <select id="autoPhotoFormat">${formatOpts}</select>
-              </label>
-
-              <div id="automationEngineFields" class="automationEngineFields">
+        <p id="automationModelSyncNote" class="automationSyncNote" hidden>
+          Model controls follow the current Studio model.
+        </p>
+        <div id="automationModelBody" class="automationStepBody">
+          <div class="automationModelCard">
+            <label class="automationField" for="automationModelSelect">
+              <span>Model</span>
+              <select id="automationModelSelect" aria-describedby="automationModelSummary"></select>
+            </label>
+            <p id="automationModelSummary" class="automationSmallHint">Loading models…</p>
+            <button id="automationAutoModelBtn" type="button" class="automationBtn automationBtn--full">
+              Choose best quality / cost
+            </button>
+          </div>
+<div id="automationEngineFields" class="automationEngineFields">
                 <p class="automationGroupLabel">Engine controls</p>
 
                 <label class="automationField" for="autoTileGrid">
@@ -519,15 +396,90 @@ function template(): string {
                   </select>
                 </label>
               </div>
-            </div>
-          </details>
+        </div>
+      </section>
 
+      <section id="automationStepPanelEditor" class="automationStepPanel" data-step-panel="editor" role="tabpanel" aria-labelledby="automationStepEditor" hidden>
+        <div class="automationStepHead">
+          <div class="automationStepTitleRow">
+            <h3 class="automationTitle">Editor</h3>
+            <span id="automationEditorMeta" class="automationAccMeta">Custom</span>
+          </div>
+          <div class="automationStepActions">
+            <button
+              id="automationEditorSyncToggle"
+              type="button"
+              class="automationSyncBtn"
+              role="switch"
+              aria-checked="false"
+              title="Editor tools follow the current Studio settings"
+            >
+              <svg class="automationSyncIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" />
+                <path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
+              </svg>
+              <span>Sync</span>
+              <span id="automationEditorSyncState" class="libraryMenuState">Off</span>
+            </button>
+            <button id="automationEditorDefaultBtn" type="button" class="automationMiniBtn" title="Load the default Editor tools">
+              Default
+            </button>
+          </div>
+        </div>
+        <p id="automationEditorSyncNote" class="automationSyncNote" hidden>
+          Editor tools follow the current Studio editor.
+        </p>
+        <div id="automationEditorBody" class="automationStepBody">
+          <!-- Photo Preselections -->
+          <section id="automationPhotoSection" class="automationAcc">
+            <div class="automationAccHead">
+              <span>Cut-out</span>
+              <span id="automationPhotoMeta" class="automationAccMeta">PNG</span>
+            </div>
+            <p id="automationPhotoSyncNote" class="automationSyncNote" hidden>
+              Synced with the current Studio engine controls.
+            </p>
+            <div id="automationPhotoBody" class="automationAccBody">
+              <div class="automationRangeRow">
+                <label for="autoMaskThreshold">Mask threshold</label>
+                <span id="autoMaskThresholdVal" class="automationVal">off</span>
+              </div>
+              <input id="autoMaskThreshold" type="range" min="0" max="100" step="1" value="0" />
+
+              <div class="automationRangeRow">
+                <label for="autoMaskFeather">Mask feather</label>
+                <span id="autoMaskFeatherVal" class="automationVal">off</span>
+              </div>
+              <input id="autoMaskFeather" type="range" min="0" max="64" step="1" value="0" />
+
+              <label class="automationField" for="autoBgMode">
+                <span>Background</span>
+                <select id="autoBgMode">
+                  <option value="transparent">Transparent</option>
+                  <option value="color">Solid / Tinted colour</option>
+                </select>
+              </label>
+
+              <div id="autoBgColorRow" class="automationColorRow" hidden>
+                <input id="autoBgColor" type="color" value="#ffffff" aria-label="Background color" />
+                <input id="autoBgAlpha" type="range" min="0" max="100" step="1" value="100" aria-label="Background opacity" />
+                <span id="autoBgAlphaVal" class="automationVal">100%</span>
+              </div>
+
+              <label class="automationField" for="autoPhotoFormat">
+                <span>Export format</span>
+                <select id="autoPhotoFormat">${formatOpts}</select>
+              </label>
+
+              
+            </div>
+          </section>
           <!-- Scene Preselections -->
-          <details id="automationSceneSection" class="automationAcc" data-sync="off" open>
-            <summary class="automationAccHead">
+          <section id="automationSceneSection" class="automationAcc">
+            <div class="automationAccHead">
               <span>Scene &amp; effects</span>
               <span id="automationSceneMeta" class="automationAccMeta">On</span>
-            </summary>
+            </div>
             <p id="automationSceneSyncNote" class="automationSyncNote" hidden>
               Synced with the current Studio editor tools.
             </p>
@@ -652,7 +604,7 @@ function template(): string {
                 </div>
               </div>
             </div>
-          </details>
+          </section>
 
           <!-- Custom output dimensions, independent of the Social preset -->
           <div class="automationCustomDims">
@@ -697,11 +649,11 @@ function template(): string {
           </div>
 
           <!-- Social Preselections -->
-          <details id="automationSocialSection" class="automationAcc" data-sync="off" open>
-            <summary class="automationAccHead">
+          <section id="automationSocialSection" class="automationAcc">
+            <div class="automationAccHead">
               <span>Social dimensions</span>
               <span id="automationSocialMeta" class="automationAccMeta">1 size</span>
-            </summary>
+            </div>
             <p id="automationSocialSyncNote" class="automationSyncNote" hidden>
               Synced with the current Studio editor tools.
             </p>
@@ -712,7 +664,86 @@ function template(): string {
               </label>
               <div id="autoSocialFormats" class="automationSocialChecks" role="group" aria-label="Social export sizes"></div>
             </div>
-          </details>
+          </section>
+
+        </div>
+      </section>
+
+      <section id="automationStepPanelBatch" class="automationStepPanel" data-step-panel="batch" role="tabpanel" aria-labelledby="automationStepBatch" hidden>
+        <div class="automationStepHead">
+          <div class="automationStepTitleRow">
+            <h3 class="automationTitle">Batch</h3>
+            <span id="automationBatchMeta" class="automationAccMeta">0 queued</span>
+          </div>
+          <button
+            id="automationStartBtn"
+            type="button"
+            class="automationStartBtn"
+            disabled
+            aria-describedby="automationBatchNote"
+            title="Queue at least one image to start"
+          >
+            <svg class="automationStartIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.3-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z" />
+            </svg>
+            <span id="automationStartLabel" class="automationStartLabel">Start batch</span>
+          </button>
+        </div>
+        <div class="automationStepBody">
+          <!-- Batch queue: Library + direct folder/files -->
+          <section id="automationQueueSection" class="automationAcc">
+            <div class="automationAccHead">
+              <span>Batch images</span>
+              <span id="automationQueueCount" class="automationAccMeta">0</span>
+            </div>
+            <div class="automationAccBody">
+              <p id="automationQueueHint" class="automationSmallHint">
+                Add images from Library, a folder, or local files. The batch runs one image at a time.
+              </p>
+
+              <div class="automationDiskRow">
+                <input
+                  id="automationFilesInput"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  hidden
+                />
+                <input
+                  id="automationFolderInput"
+                  type="file"
+                  webkitdirectory
+                  multiple
+                  hidden
+                />
+                <button id="automationAddImagesBtn" type="button" class="automationBtn automationBtn--full">
+                  + Add images
+                </button>
+                <button id="automationAddFolderBtn" type="button" class="automationBtn automationBtn--full">
+                  + Add folder
+                </button>
+              </div>
+
+              <div class="automationLibPickerBox">
+                <div class="automationLibPickerHead">
+                  <span>From Library</span>
+                  <div class="automationLibPickerBtns">
+                    <button id="automationLibSelectAllBtn" type="button" class="automationMiniBtn">All</button>
+                    <button id="automationAddLibraryBtn" type="button" class="automationMiniBtn automationMiniBtn--accent">
+                      Add selected
+                    </button>
+                  </div>
+                </div>
+                <div id="automationLibraryList" class="automationLibraryList"></div>
+              </div>
+
+              <div class="automationQueueListHead">
+                <span>Queued batch</span>
+                <button id="automationClearQueueBtn" type="button" class="automationMiniBtn" disabled>Clear</button>
+              </div>
+              <ul id="automationQueueList" class="automationQueueList"></ul>
+            </div>
+          </section>
 
           <!-- Limits & Notes -->
           <div class="automationLimitsBox">
@@ -732,7 +763,7 @@ function template(): string {
             </p>
           </div>
         </div>
-      </aside>
+      </section>
     </div>
   `;
 }
@@ -745,15 +776,17 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (!el) throw new Error(`Automation panel element missing: ${selector}`);
     return el;
   };
-  // The tab action frame lives in the Studio tab strip, outside this panel.
-  const mustGlobal = <T extends HTMLElement>(selector: string): T => {
-    const el = document.querySelector<T>(selector);
-    if (!el) throw new Error(`Studio element missing: ${selector}`);
-    return el;
-  };
+  // Steps are the four interfaces of the preview workspace, in reading order:
+  // Preview, Model, Editor, Batch.
+  const workspaceEl = must<HTMLElement>('#automationWorkspace');
+  const stepTabs = Array.from(
+    options.root.querySelectorAll<HTMLButtonElement>('[data-automation-step]'),
+  );
+  const stepPanels = Array.from(
+    options.root.querySelectorAll<HTMLElement>('[data-step-panel]'),
+  );
 
   // Stage & preview controls
-  const sampleSelect = must<HTMLSelectElement>('#automationSampleSelect');
   const previewCanvas = must<HTMLCanvasElement>('#automationPreviewCanvas');
   const previewStageEl = must<HTMLElement>('#automationPreviewStage');
   const dimsCarouselEl = must<HTMLElement>('#automationDimsCarousel');
@@ -763,41 +796,20 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const startLabelEl = must<HTMLElement>('#automationStartLabel');
   const quoteValueEl = must<HTMLElement>('#automationQuoteValue');
   const topUpBtn = must<HTMLButtonElement>('#automationTopUpBtn');
+  const batchMetaEl = must<HTMLElement>('#automationBatchMeta');
 
-  // Mobile layout: the Automation block collapses from its title row and grows
-  // or shrinks from the handle on its bottom border; the preselections block
-  // collapses from its head. Both handles are hidden on the wide layout.
-  const workspaceEl = must<HTMLElement>('#automationWorkspace');
-  const stageColEl = must<HTMLElement>('#automationStageCol');
-  const stageCollapseBtn = must<HTMLButtonElement>('#automationStageCollapse');
-  const stageResizeEl = must<HTMLElement>('#automationStageResize');
-  const sidebarEl = must<HTMLElement>('#automationSidebar');
-  const sidebarCollapseBtn = must<HTMLButtonElement>('#automationSidebarCollapse');
-
-  // Automation three-dot menu: sync-with-current switches and default loaders.
-  // It shares the Studio tab action frame with the Photo and Library menus.
-  const menuBtn = mustGlobal<HTMLButtonElement>('#automationMenuBtn');
-  const menuEl = mustGlobal<HTMLElement>('#automationMenu');
-  const tabMenu = createTabMenu({
-    wrap: document.getElementById('automationMenuWrap'),
-    button: menuBtn,
-    menu: menuEl,
-  });
-  const engineSyncToggle = mustGlobal<HTMLButtonElement>('#automationEngineSyncToggle');
-  const engineSyncState = mustGlobal<HTMLElement>('#automationEngineSyncState');
-  const engineDefaultBtn = mustGlobal<HTMLButtonElement>('#automationEngineDefaultBtn');
-  const editorSyncToggle = mustGlobal<HTMLButtonElement>('#automationEditorSyncToggle');
-  const editorSyncState = mustGlobal<HTMLElement>('#automationEditorSyncState');
-  const editorDefaultBtn = mustGlobal<HTMLButtonElement>('#automationEditorDefaultBtn');
-  const photoSectionEl = must<HTMLElement>('#automationPhotoSection');
+  // The Model and Editor steps own their Sync / Default controls.
+  const modelSyncToggle = must<HTMLButtonElement>('#automationModelSyncToggle');
+  const modelSyncState = must<HTMLElement>('#automationModelSyncState');
+  const modelDefaultBtn = must<HTMLButtonElement>('#automationModelDefaultBtn');
   const engineFieldsEl = must<HTMLElement>('#automationEngineFields');
-  const photoSyncNoteEl = must<HTMLElement>('#automationPhotoSyncNote');
-  const sceneSectionEl = must<HTMLElement>('#automationSceneSection');
-  const sceneBodyEl = must<HTMLElement>('#automationSceneBody');
-  const sceneSyncNoteEl = must<HTMLElement>('#automationSceneSyncNote');
-  const socialSectionEl = must<HTMLElement>('#automationSocialSection');
-  const socialBodyEl = must<HTMLElement>('#automationSocialBody');
-  const socialSyncNoteEl = must<HTMLElement>('#automationSocialSyncNote');
+  const modelBodyEl = must<HTMLElement>('#automationModelBody');
+  const modelSyncNoteEl = must<HTMLElement>('#automationModelSyncNote');
+  const editorSyncToggle = must<HTMLButtonElement>('#automationEditorSyncToggle');
+  const editorSyncState = must<HTMLElement>('#automationEditorSyncState');
+  const editorDefaultBtn = must<HTMLButtonElement>('#automationEditorDefaultBtn');
+  const editorBodyEl = must<HTMLElement>('#automationEditorBody');
+  const editorSyncNoteEl = must<HTMLElement>('#automationEditorSyncNote');
 
   // Batch queue controls (Library + files/folder)
   const queueBadgeEl = must<HTMLElement>('#automationQueueBadge');
@@ -888,7 +900,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   let syncedOnce = false;
   let batchRunning = false;
   let batchCancelRequested = false;
-  let engineSync = false;
+  let modelSync = false;
   let editorSync = false;
   let previewSourceChosen = false;
   let activeSpecIndex = 0;
@@ -898,76 +910,37 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     feedbackEl.textContent = message;
   };
 
-  // ——— Mobile: collapsible blocks + bottom-edge resize ———
+  // ——— Steps ———
 
-  function setStageCollapsed(collapsed: boolean): void {
-    stageColEl.dataset.collapsed = String(collapsed);
-    stageCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
-    const label = collapsed ? 'Expand automation preview' : 'Collapse automation preview';
-    stageCollapseBtn.setAttribute('aria-label', label);
-    stageCollapseBtn.title = label;
+  type AutomationStep = 'preview' | 'model' | 'editor' | 'batch';
+
+  function setStep(step: AutomationStep): void {
+    workspaceEl.dataset.step = step;
+    for (const tab of stepTabs) {
+      const on = tab.dataset.automationStep === step;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+    }
+    for (const panel of stepPanels) panel.hidden = panel.dataset.stepPanel !== step;
+    if (step === 'preview') schedulePreviewRender();
   }
 
-  function setSidebarCollapsed(collapsed: boolean): void {
-    sidebarEl.dataset.collapsed = String(collapsed);
-    sidebarCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
-    const label = collapsed ? 'Expand preselections' : 'Collapse preselections';
-    sidebarCollapseBtn.setAttribute('aria-label', label);
-    sidebarCollapseBtn.title = label;
+  for (const tab of stepTabs) {
+    tab.addEventListener('click', () => {
+      const step = tab.dataset.automationStep as AutomationStep | undefined;
+      if (step) setStep(step);
+    });
+    tab.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const index = stepTabs.indexOf(tab);
+      const delta = event.key === 'ArrowRight' ? 1 : stepTabs.length - 1;
+      const next = stepTabs[(index + delta) % stepTabs.length];
+      next.focus();
+      const step = next.dataset.automationStep as AutomationStep | undefined;
+      if (step) setStep(step);
+    });
   }
-
-  stageCollapseBtn.addEventListener('click', () => {
-    setStageCollapsed(stageColEl.dataset.collapsed !== 'true');
-  });
-  sidebarCollapseBtn.addEventListener('click', () => {
-    setSidebarCollapsed(sidebarEl.dataset.collapsed !== 'true');
-  });
-
-  const STAGE_MIN_PX = 200; // 12.5rem, the CSS floor for a dragged block
-  const STAGE_MAX_FRACTION = 0.85;
-  let stageResizing = false;
-  let stageStartY = 0;
-  let stageStartH = 0;
-
-  function applyStageHeight(px: number): void {
-    const available = workspaceEl.getBoundingClientRect().height;
-    if (!available) return;
-    const max = Math.max(STAGE_MIN_PX, available * STAGE_MAX_FRACTION);
-    const height = Math.max(STAGE_MIN_PX, Math.min(px, max));
-    stageColEl.style.setProperty('--automation-stage-height', `${Math.round(height)}px`);
-    stageColEl.dataset.resized = 'true';
-  }
-
-  stageResizeEl.addEventListener('pointerdown', (event) => {
-    const pointer = event as PointerEvent;
-    if (stageColEl.dataset.collapsed === 'true') return;
-    stageResizing = true;
-    stageStartY = pointer.clientY;
-    stageStartH = stageColEl.getBoundingClientRect().height;
-    stageResizeEl.setPointerCapture(pointer.pointerId);
-    document.body.classList.add('automation-stage-resizing');
-    event.preventDefault();
-  });
-  stageResizeEl.addEventListener('pointermove', (event) => {
-    if (!stageResizing) return;
-    const pointer = event as PointerEvent;
-    // The handle sits on the BOTTOM edge: dragging down grows the block.
-    applyStageHeight(stageStartH + (pointer.clientY - stageStartY));
-  });
-  function endStageResize(): void {
-    if (!stageResizing) return;
-    stageResizing = false;
-    document.body.classList.remove('automation-stage-resizing');
-  }
-  stageResizeEl.addEventListener('pointerup', endStageResize);
-  stageResizeEl.addEventListener('pointercancel', endStageResize);
-  stageResizeEl.addEventListener('keydown', (event) => {
-    const key = (event as KeyboardEvent).key;
-    if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
-    event.preventDefault();
-    const current = stageColEl.getBoundingClientRect().height;
-    applyStageHeight(current + (key === 'ArrowDown' ? 24 : -24));
-  });
 
   function applyStudioPhotoSettings(): void {
     if (!options.getPhotoSettings) return;
@@ -980,7 +953,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     };
   }
 
-  function applyStudioEngineSettings(): void {
+  function applyStudioModelSettings(): void {
     if (!options.getPhotoSettings) return;
     bundle.photo.engine = { ...options.getPhotoSettings().engine };
   }
@@ -1020,34 +993,29 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   }
 
   function applySyncUi(): void {
-    photoSectionEl.dataset.sync = String(engineSync);
-    engineFieldsEl.hidden = engineSync;
-    photoSyncNoteEl.hidden = !engineSync;
-    sceneSectionEl.dataset.sync = String(editorSync);
-    sceneBodyEl.hidden = editorSync;
-    sceneSyncNoteEl.hidden = !editorSync;
-    socialSectionEl.dataset.sync = String(editorSync);
-    socialBodyEl.hidden = editorSync;
-    socialSyncNoteEl.hidden = !editorSync;
-
-    engineSyncToggle.setAttribute('aria-checked', String(engineSync));
-    engineSyncToggle.dataset.off = String(!engineSync);
-    engineSyncState.textContent = engineSync ? 'On' : 'Off';
+    modelSyncToggle.setAttribute('aria-checked', String(modelSync));
+    modelSyncToggle.dataset.off = String(!modelSync);
+    modelSyncState.textContent = modelSync ? 'On' : 'Off';
+    modelBodyEl.hidden = modelSync;
+    engineFieldsEl.hidden = modelSync;
+    modelSyncNoteEl.hidden = !modelSync;
     editorSyncToggle.setAttribute('aria-checked', String(editorSync));
     editorSyncToggle.dataset.off = String(!editorSync);
     editorSyncState.textContent = editorSync ? 'On' : 'Off';
+    editorBodyEl.hidden = editorSync;
+    editorSyncNoteEl.hidden = !editorSync;
   }
 
-  function setEngineSync(on: boolean): void {
-    engineSync = on;
-    if (on) applyStudioEngineSettings();
+  function setModelSync(on: boolean): void {
+    modelSync = on;
+    if (on) applyStudioModelSettings();
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
     setFeedback(
       on
-        ? 'Engine controls follow the current Studio settings.'
-        : 'Engine controls are custom — edit the Photo settings below.',
+        ? 'Model controls follow the current Studio model.'
+        : 'Model controls are custom — edit them in the Model step.',
     );
   }
 
@@ -1073,18 +1041,18 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     schedulePreviewRender();
     setFeedback(
       on
-        ? 'Editor tools follow the current Studio settings.'
-        : 'Editor tools are custom — edit the Scene and Social settings below.',
+        ? 'Editor tools follow the current Studio editor.'
+        : 'Editor tools are custom — edit them in the Editor step.',
     );
   }
 
-  function loadEngineDefaults(): void {
-    engineSync = false;
+  function loadModelDefaults(): void {
+    modelSync = false;
     bundle.photo.engine = { ...DEFAULT_ENGINE_SETTINGS };
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
-    setFeedback('Loaded default engine controls.');
+    setFeedback('Loaded default model controls.');
   }
 
   function loadEditorDefaults(): void {
@@ -1097,10 +1065,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     syncControlsToUi();
     schedulePreviewRender();
     setFeedback('Loaded default editor tools.');
-  }
-
-  function closeAutomationMenu(): void {
-    tabMenu.close();
   }
 
   function setEffectValue(id: EffectSliderId, value: number): void {
@@ -1229,7 +1193,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const activeProduct = allowExternal ? options.getProduct?.() ?? null : null;
     if (activeProduct && activeProduct !== lastActiveProduct) previewSourceChosen = false;
     lastActiveProduct = activeProduct;
-    sampleSelect.value = 'active';
     renderDimsCarousel();
     renderSceneCarousel();
   }
@@ -1789,6 +1752,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const total = queue.length;
     queueBadgeEl.textContent = String(total);
     queueCountEl.textContent = String(total);
+    batchMetaEl.textContent = `${total} queued`;
     clearQueueBtn.disabled = total === 0 || batchRunning;
     addImagesBtn.disabled = batchRunning;
     addFolderBtn.disabled = batchRunning;
@@ -1930,8 +1894,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     queue = res.nextQueue;
     renderQueueUi();
     renderLibraryPicker();
+    if (res.addedCount > 0) setStep('batch');
     const parts: string[] = [];
-    if (res.addedCount > 0) parts.push(`Added ${res.addedCount} Library image(s) to Automation.`);
+    if (res.addedCount > 0) parts.push(`Added ${res.addedCount} Library image(s) to Batch.`);
     if (parts.length > 0) setFeedback(parts.join(' '));
     return {
       added: res.addedCount,
@@ -1992,28 +1957,15 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   // ——— Event Wiring ———
 
-  sampleSelect.addEventListener('change', () => {
-    previewSourceChosen = true;
-    sceneCarouselSignature = '';
-    renderSceneCarousel();
-    schedulePreviewRender();
-  });
-
   // Capture phase: seed the bundle from the scene on screen before the control's
   // own handler writes the user's change, so the takeover edits that scene.
   sceneControlsEl.addEventListener('input', takeOverSceneSource, true);
   sceneControlsEl.addEventListener('change', takeOverSceneSource, true);
 
-  engineSyncToggle.addEventListener('click', () => setEngineSync(!engineSync));
+  modelSyncToggle.addEventListener('click', () => setModelSync(!modelSync));
   editorSyncToggle.addEventListener('click', () => setEditorSync(!editorSync));
-  engineDefaultBtn.addEventListener('click', () => {
-    closeAutomationMenu();
-    loadEngineDefaults();
-  });
-  editorDefaultBtn.addEventListener('click', () => {
-    closeAutomationMenu();
-    loadEditorDefaults();
-  });
+  modelDefaultBtn.addEventListener('click', loadModelDefaults);
+  editorDefaultBtn.addEventListener('click', loadEditorDefaults);
 
   maskThresholdInput.addEventListener('input', () => {
     bundle.photo.mask = { ...bundle.photo.mask, threshold: Number(maskThresholdInput.value) || 0 };
@@ -2296,7 +2248,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function refresh(): void {
     syncFromStudioIfNeeded();
-    if (engineSync) applyStudioEngineSettings();
+    if (modelSync) applyStudioModelSettings();
     if (editorSync) {
       applyStudioSceneSettings();
       applyStudioSocialSettings();
@@ -2318,7 +2270,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       renderBatchQuote();
       updateStartButton();
     },
-    setMenuActive: (active: boolean) => tabMenu.setActive(active),
     addLibraryItems,
     getQueue: () => queue,
   };

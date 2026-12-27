@@ -3156,12 +3156,75 @@
     background-size: 100% 100%, 16px 16px, 16px 16px, 16px 16px, 16px 16px;
     background-position: 0 0, 0 0, 0 8px, 8px -8px, -8px 0;
   }
-  .resultCompare .compareBefore {
+  .resultCompare .compareBeforeClip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
     clip-path: inset(0 calc(100% - var(--pos, 50%)) 0 0);
+  }
+  .resultCompare .compareBefore {
     /* The stored "before" is the source photo; a crop or resize can leave it
        with a different aspect ratio than the edited product. Covering the stage
        keeps the split hiding the edited product completely on the left. */
     object-fit: cover;
+    transform:
+      translate(var(--product-x, 0%), var(--product-y, 0%))
+      scale(var(--before-zoom, 1));
+    transform-origin: center center;
+  }
+  /* Before-side zoom control, pinned over the bottom-left of the photo. */
+  .resultCompare .compareZoom {
+    position: absolute;
+    left: 0.55rem;
+    bottom: 0.55rem;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.3rem;
+    border: 1px solid var(--studio-hairline, var(--color-slate-200));
+    border-radius: 9999px;
+    background: light-dark(rgb(255 255 255 / 0.86), rgb(9 9 11 / 0.74));
+    box-shadow: 0 4px 14px rgb(15 23 42 / 0.16);
+    backdrop-filter: blur(8px);
+  }
+  .resultCompare .compareZoomBtn {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--color-slate-700);
+    font-size: 0.82rem;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .resultCompare .compareZoomBtn:hover {
+    background: color-mix(in oklab, var(--color-blue-500) 16%, transparent);
+    color: var(--color-blue-700);
+  }
+  .resultCompare .compareZoomRange {
+    width: 4.4rem;
+    min-width: 0;
+    accent-color: var(--color-blue-600);
+    cursor: pointer;
+  }
+  .resultCompare .compareZoomValue {
+    flex: none;
+    min-width: 2.1rem;
+    text-align: right;
+    font-size: 0.58rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-slate-500);
+  }
+  .resultCompare[data-compare-on='false'] .compareZoom,
+  .resultCompare.retouchOn .compareZoom {
+    display: none;
   }
   .resultCompare .compareRange {
     /* The vertical divider is the only visible control in the result editor.
@@ -3194,6 +3257,7 @@
   }
   /* The slider is opt-in: the Result tab shows only the cut-out until the
      compare button is pressed. */
+  .resultCompare[data-compare-on='false'] .compareBeforeClip,
   .resultCompare[data-compare-on='false'] .compareBefore,
   .resultCompare[data-compare-on='false'] .compareDivider,
   .resultCompare[data-compare-on='false'] .compareRange {
@@ -3218,6 +3282,7 @@
   }
   /* While retouching, the stage shows the live brush canvas over its
      checkerboard instead of the background-composited preview. */
+  .resultCompare.retouchOn .compareBeforeClip,
   .resultCompare.retouchOn .compareImg,
   .resultCompare.retouchOn .compareDivider,
   .resultCompare.retouchOn .compareRange {
@@ -8703,9 +8768,20 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
   }
   .automationStepStar {
     flex: none;
-    font-size: 0.8rem;
-    line-height: 1;
+    align-self: center;
+    display: inline-grid;
+    place-items: center;
+    position: relative;
+    top: -0.5em;
+    margin-left: -0.5rem;
+    width: 0.55rem;
+    height: 0.55rem;
     color: var(--color-amber-500, #f59e0b);
+  }
+  .automationStepStar svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   .automationStepStar[hidden] {
     display: none;
@@ -9209,6 +9285,22 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
     letter-spacing: 0.04em;
     color: var(--color-slate-500);
   }
+  .automationAccHeadEnd,
+  .automationQueueHeadEnd {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: auto;
+  }
+  .automationBatchTotal {
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: var(--color-blue-600);
+    font-variant-numeric: tabular-nums;
+  }
+  .automationBatchTotal[hidden] {
+    display: none;
+  }
   .automationLibPickerBtns {
     display: inline-flex;
     gap: 0.25rem;
@@ -9236,6 +9328,43 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
   }
   .automationLibRow {
     cursor: pointer;
+  }
+  .automationQueueItem {
+    position: relative;
+    overflow: hidden;
+  }
+  .automationQueueProgress {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--batch-item-progress, 0%);
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--logo-cyan, #50d0e0) 70%, transparent),
+      color-mix(in oklab, var(--logo-blue, #5090f0) 70%, transparent),
+      color-mix(in oklab, var(--logo-purple, #a070f0) 70%, transparent)
+    );
+    background-size: 220% 100%;
+    opacity: 0.5;
+    pointer-events: none;
+    transition: width 0.18s ease;
+    animation: procTextSheen 1.6s linear infinite;
+  }
+  .automationQueueItem > :not(.automationQueueProgress) {
+    position: relative;
+    z-index: 1;
+  }
+  .automationQueueItem.is-done .automationQueueProgress {
+    animation: none;
+    opacity: 0.28;
+  }
+  .automationQueueItem.is-failed .automationQueueProgress {
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--color-red-500, #ef4444) 55%, transparent),
+      color-mix(in oklab, var(--color-amber-500, #f59e0b) 45%, transparent)
+    );
+    animation: none;
+    opacity: 0.3;
   }
   .automationLibRow input[type='checkbox'] {
     flex: none;

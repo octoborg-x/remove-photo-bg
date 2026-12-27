@@ -251,9 +251,12 @@ The workspace is four steps behind one step strip (`#automationStepPreview`,
 `data-automation-step` / `data-step-panel`); only the selected step is visible.
 `Preview` holds the dimension strip (`#automationDimsCarousel`), the live canvas
 and the scene carousel; until a cut-out exists it draws "Waiting for the current
-photo cut-out…". There is no preview-source select: the preview always uses the
-Studio cut-out (or the batch item during a run), so a stale "Scenes" sample can
-never disagree with the output. `previewScene()` mirrors the Photo tab: when that
+photo cut-out…". The preview canvas always renders at a 900 px max side while
+keeping the selected target's aspect ratio, so a small custom size is downscaled
+for display instead of being browser-upscaled from a 320 px floor. There is no
+preview-source select: the preview always uses the Studio cut-out (or the batch
+item during a run), so a stale "Scenes" sample can never disagree with the output.
+`previewScene()` mirrors the Photo tab: when that
 tab has a scene enabled, it takes its settings (`getStudioScene`) so the preview
 **and the batch output** composite with the scene the user sees in Photo;
 otherwise the Automation preselection applies. Moving a Scene control or picking
@@ -278,15 +281,22 @@ enabled the custom background controls are disabled, because the scene supplies
 the backdrop.
 
 The step strip carries ordered numbers (1 Preview, 2 Model, 3 Editor, 4 Batch)
-and the Preview tab shows a `#automationPreviewDirty` star when a config edit
-cannot be shown in the live sample; opening Preview clears it.
+and the Preview tab shows a `#automationPreviewDirty` 8-ray asterisk
+(`.automationStepStar` SVG) as a superscript over the last letter of "Preview"
+when a config edit cannot be shown in the live sample; opening Preview clears it.
 
 `Batch` holds the Library/file queue and the limits box; `Start batch` sits in
-its header. There are no collapsible sections and no drag handle: each step panel
-scrolls on its own (`overflow-y:auto`), and `#automationFeedback` is the status
-line above the panels. On phones the step strip stays at the top and the active
-panel fills the rest of the viewport, so opening Shadow/Effects or the long
-Editor step scrolls inside the panel instead of growing the page.
+its header. Starting a run collapses the Library/file picker into its
+`#automationPicker` wrapper and turns `#automationPickerToggle` into "Show"; the
+queued block stays visible and can be expanded manually at any time. Each queued
+row carries a translucent, animated `--batch-item-progress` fill that grows to
+100% while the item runs, and the block header shows the total percentage on the
+right (`#automationBatchTotal`). There are no collapsible sections and no drag
+handle: each step panel scrolls on its own (`overflow-y:auto`), and
+`#automationFeedback` is the status line above the panels. On phones the step
+strip stays at the top and the active panel fills the rest of the viewport, so
+opening Shadow/Effects or the long Editor step scrolls inside the panel instead
+of growing the page.
 
 The Model and Editor steps each own a **Sync** switch and a **Default** button
 (`#automationModelSyncToggle`/`#automationModelDefaultBtn`,
@@ -537,7 +547,11 @@ The compare split's "before" layer is the original source. It must stay
 ratio, and `contain` would letterbox the original so the edited product shows
 through on the left of the divider. The generic `#outputBox img` rule therefore
 excludes `.compareImg`; its `contain` out-specifies the `.compareBefore` rule
-otherwise.
+otherwise. The reveal clip lives on `.compareBeforeClip`, so the before image can
+carry its own `scale(var(--before-zoom))` without moving the divider. The
+`.compareZoom` control (bottom-left of `.compareStage`, `.compareZoomRange`
+0–200% in 1% steps, `−`/`+` buttons) zooms only that original layer; it hides
+when compare is off or retouch is open.
 
 ## Retouch toolbar placement
 

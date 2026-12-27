@@ -510,6 +510,7 @@ const automationPanel = createAutomationPanel({
       ? { enabled: true, settings: scenePanel.getPresetSettings() }
       : null,
   cutoutForItem: (item, engine) => automationCutout(item, engine),
+  getRunPercent: () => (studioView.running ? studioView.percent : null),
   quoteBatch: (billableImages) => automationBatchQuote(billableImages),
   chargeBatch: (billableImages) => chargeAutomationBatch(billableImages),
   refundBatch: (unusedImages, charge) => refundAutomationBatch(unusedImages, charge),
@@ -2068,8 +2069,17 @@ function renderResultPreview(): void {
     figure.innerHTML = `
       <div class="compareStage">
         <img class="compareImg compareAfter" alt="Background removed" />
-        <img class="compareImg compareBefore" alt="Original photo" />
+        <div class="compareBeforeClip">
+          <img class="compareImg compareBefore" alt="Original photo" />
+        </div>
         <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+        <div class="compareZoom" role="group" aria-label="Original photo zoom">
+          <button class="compareZoomBtn" type="button" data-compare-zoom="out" aria-label="Zoom original out">−</button>
+          <input class="compareZoomRange" type="range" min="0" max="200" step="1" value="100"
+            aria-label="Original photo zoom" />
+          <span class="compareZoomValue" aria-live="polite">100%</span>
+          <button class="compareZoomBtn" type="button" data-compare-zoom="in" aria-label="Zoom original in">+</button>
+        </div>
         <span class="productDragHint" aria-hidden="true">Drag to move</span>
       </div>
       <input class="compareRange" type="range" min="0" max="100" step="1" value="50"

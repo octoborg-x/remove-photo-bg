@@ -12,6 +12,12 @@ export function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
+/** Clamps a before-side zoom percentage to 0–200, rounded to the 1% step. */
+export function clampZoom(value: number): number {
+  if (!Number.isFinite(value)) return 100;
+  return Math.max(0, Math.min(200, Math.round(value)));
+}
+
 export type GestureAxis = 'none' | 'horizontal' | 'vertical';
 
 /**
@@ -51,6 +57,32 @@ export function initCompareSliders(root: ParentNode = document): void {
     stage.querySelectorAll('img').forEach((img) => {
       img.draggable = false;
     });
+
+    // The before-side zoom lives over the stage. Stop its gestures from
+    // reaching the divider drag underneath.
+    const zoom = figure.querySelector<HTMLElement>('.compareZoom');
+    if (zoom) {
+      const zoomRange = zoom.querySelector<HTMLInputElement>('.compareZoomRange');
+      const zoomValue = zoom.querySelector<HTMLElement>('.compareZoomValue');
+      const applyZoom = (value: number): void => {
+        const next = clampZoom(value);
+        if (zoomRange) zoomRange.value = String(next);
+        if (zoomValue) zoomValue.textContent = `${next}%`;
+        figure.style.setProperty('--before-zoom', String(next / 100));
+      };
+      if (zoomRange) {
+        applyZoom(Number(zoomRange.value));
+        zoomRange.addEventListener('input', () => applyZoom(Number(zoomRange.value)));
+      }
+      zoom.querySelectorAll<HTMLButtonElement>('[data-compare-zoom]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const delta = button.dataset.compareZoom === 'in' ? 1 : -1;
+          applyZoom(Number(zoomRange?.value ?? 100) + delta);
+        });
+      });
+      zoom.addEventListener('pointerdown', (event) => event.stopPropagation());
+      zoom.addEventListener('click', (event) => event.stopPropagation());
+    }
     let dragging = false;
     // Landing comparisons decide the gesture axis before capturing: a sideways
     // drag moves the divider, a vertical drag scrolls the page.

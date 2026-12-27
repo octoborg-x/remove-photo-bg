@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clampPercent, gestureAxis } from './compare-slider';
+import { clampPercent, clampZoom, gestureAxis } from './compare-slider';
 
 describe('clampPercent', () => {
   it('keeps values inside 0–100', () => {
@@ -16,6 +16,21 @@ describe('clampPercent', () => {
   it('falls back to the midpoint for non-finite input', () => {
     expect(clampPercent(Number.NaN)).toBe(50);
     expect(clampPercent(Number.POSITIVE_INFINITY)).toBe(100);
+  });
+});
+
+describe('clampZoom', () => {
+  it('keeps zoom inside 0–200 at whole-percent steps', () => {
+    expect(clampZoom(0)).toBe(0);
+    expect(clampZoom(100)).toBe(100);
+    expect(clampZoom(200)).toBe(200);
+    expect(clampZoom(42.6)).toBe(43);
+  });
+
+  it('clamps out-of-range and non-finite values', () => {
+    expect(clampZoom(-12)).toBe(0);
+    expect(clampZoom(240)).toBe(200);
+    expect(clampZoom(Number.NaN)).toBe(100);
   });
 });
 

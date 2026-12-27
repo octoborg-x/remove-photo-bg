@@ -402,13 +402,19 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(/figure\.className = 'compare resultCompare'/);
     expect(MAIN).toMatch(/compareImg compareAfter/);
     expect(MAIN).toMatch(/compareImg compareBefore/);
-    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*clip-path/s);
+    expect(MAIN).toMatch(/class="compareBeforeClip"/);
+    expect(CSS).toMatch(/\.resultCompare \.compareBeforeClip\s*\{[^}]*clip-path/s);
     // The stored "before" is the source photo, which can have a different
     // aspect ratio than a cropped/resized product after a reload. Covering the
     // stage keeps the split hiding the edited product on the left.
     expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*object-fit:\s*cover/s);
     // `#outputBox img` must not out-specify that rule with object-fit: contain.
     expect(CSS).toMatch(/#outputBox img:not\(\.compareImg\)/);
+    // The before side zooms independently inside a fixed reveal clip.
+    expect(MAIN).toContain('class="compareZoom"');
+    expect(MAIN).toMatch(/class="compareZoomRange" type="range" min="0" max="200" step="1"/);
+    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*scale\(var\(--before-zoom/s);
+    expect(CSS).toMatch(/\.resultCompare \.compareZoom\s*\{[^}]*bottom:\s*0\.55rem/s);
     // Reuses the shared compare wiring rather than duplicating drag logic.
     expect(MAIN).toMatch(/initCompareSliders\(outputBox\)/);
   });

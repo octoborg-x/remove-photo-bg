@@ -120,6 +120,8 @@ export interface AutomationPanelOptions {
     item: AutomationQueueItem,
     engine: AutomationEngineSettings,
   ) => Promise<HTMLCanvasElement | null>;
+  /** Current run's overall percentage (0–100), or null while indeterminate. */
+  getRunPercent?: () => number | null;
   /** Current plan: a free batch is capped, a VIP batch is not. */
   getPlan?: () => Plan;
   /** Quote a batch without spending anything. */
@@ -289,7 +291,11 @@ function template(): string {
         <button id="automationStepPreview" type="button" class="automationStepTab" role="tab" data-automation-step="preview" aria-selected="true" aria-controls="automationStageCol">
           <span class="automationStepIndex" aria-hidden="true">1</span>
           <span class="automationStepLabel">Preview</span>
-          <span id="automationPreviewDirty" class="automationStepStar" aria-label="Changes not yet visualized" title="Changes not yet visualized in the preview" hidden>★</span>
+          <span id="automationPreviewDirty" class="automationStepStar" role="img" aria-label="Changes not yet visualized" title="Changes not yet visualized in the preview" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <path d="M8 1.4v13.2M1.4 8h13.2M3.33 3.33l9.34 9.34M12.67 3.33 3.33 12.67" />
+            </svg>
+          </span>
         </button>
         <button id="automationStepModel" type="button" class="automationStepTab" role="tab" data-automation-step="model" aria-selected="false" aria-controls="automationStepPanelModel" tabindex="-1">
           <span class="automationStepIndex" aria-hidden="true">2</span>
@@ -707,52 +713,68 @@ function template(): string {
           <section id="automationQueueSection" class="automationAcc">
             <div class="automationAccHead">
               <span>Batch images</span>
-              <span id="automationQueueCount" class="automationAccMeta">0</span>
-            </div>
-            <div class="automationAccBody">
-              <p id="automationQueueHint" class="automationSmallHint">
-                Add images from Library, a folder, or local files. The batch runs one image at a time.
-              </p>
-
-              <div class="automationDiskRow">
-                <input
-                  id="automationFilesInput"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  hidden
-                />
-                <input
-                  id="automationFolderInput"
-                  type="file"
-                  webkitdirectory
-                  multiple
-                  hidden
-                />
-                <button id="automationAddImagesBtn" type="button" class="automationBtn automationBtn--full">
-                  + Add images
-                </button>
-                <button id="automationAddFolderBtn" type="button" class="automationBtn automationBtn--full">
-                  + Add folder
+              <div class="automationAccHeadEnd">
+                <span id="automationQueueCount" class="automationAccMeta">0</span>
+                <button
+                  id="automationPickerToggle"
+                  type="button"
+                  class="automationMiniBtn"
+                  aria-expanded="true"
+                  title="Hide image selection"
+                >
+                  Hide
                 </button>
               </div>
+            </div>
+            <div class="automationAccBody">
+              <div id="automationPicker" class="automationPicker">
+                <p id="automationQueueHint" class="automationSmallHint">
+                  Add images from Library, a folder, or local files. The batch runs one image at a time.
+                </p>
 
-              <div class="automationLibPickerBox">
-                <div class="automationLibPickerHead">
-                  <span>From Library</span>
-                  <div class="automationLibPickerBtns">
-                    <button id="automationLibSelectAllBtn" type="button" class="automationMiniBtn">All</button>
-                    <button id="automationAddLibraryBtn" type="button" class="automationMiniBtn automationMiniBtn--accent">
-                      Add selected
-                    </button>
-                  </div>
+                <div class="automationDiskRow">
+                  <input
+                    id="automationFilesInput"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    hidden
+                  />
+                  <input
+                    id="automationFolderInput"
+                    type="file"
+                    webkitdirectory
+                    multiple
+                    hidden
+                  />
+                  <button id="automationAddImagesBtn" type="button" class="automationBtn automationBtn--full">
+                    + Add images
+                  </button>
+                  <button id="automationAddFolderBtn" type="button" class="automationBtn automationBtn--full">
+                    + Add folder
+                  </button>
                 </div>
-                <div id="automationLibraryList" class="automationLibraryList"></div>
+
+                <div class="automationLibPickerBox">
+                  <div class="automationLibPickerHead">
+                    <span>From Library</span>
+                    <div class="automationLibPickerBtns">
+                      <button id="automationLibSelectAllBtn" type="button" class="automationMiniBtn">All</button>
+                      <button id="automationAddLibraryBtn" type="button" class="automationMiniBtn automationMiniBtn--accent">
+                        Add selected
+                      </button>
+                    </div>
+                  </div>
+                  <div id="automationLibraryList" class="automationLibraryList"></div>
+                </div>
               </div>
 
               <div class="automationQueueListHead">
                 <span>Queued batch</span>
-                <button id="automationClearQueueBtn" type="button" class="automationMiniBtn" disabled>Clear</button>
+                <div class="automationQueueHeadEnd">
+                  <span id="automationBatchTotal" class="automationBatchTotal" aria-live="polite" hidden>0%</span>
+                  <button id="automationClearQueueBtn" type="button" class="automationMiniBtn" disabled>Clear</button>
+                </div>
               </div>
               <ul id="automationQueueList" class="automationQueueList"></ul>
             </div>
@@ -838,6 +860,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const addLibraryBtn = must<HTMLButtonElement>('#automationAddLibraryBtn');
   const queueListEl = must<HTMLElement>('#automationQueueList');
   const clearQueueBtn = must<HTMLButtonElement>('#automationClearQueueBtn');
+  const pickerEl = must<HTMLElement>('#automationPicker');
+  const pickerToggleBtn = must<HTMLButtonElement>('#automationPickerToggle');
+  const batchTotalEl = must<HTMLElement>('#automationBatchTotal');
 
   // Photo preselection controls
   const photoMetaEl = must<HTMLElement>('#automationPhotoMeta');
@@ -913,6 +938,15 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   let syncedOnce = false;
   let batchRunning = false;
   let batchCancelRequested = false;
+  let pickerCollapsed = false;
+  let batchTotalCount = 0;
+  let batchDoneCount = 0;
+  let batchActiveId: string | null = null;
+  let batchActivePercent = 0;
+  let batchActiveStartedAt = 0;
+  let batchActiveFillEl: HTMLElement | null = null;
+  const batchDoneIds = new Set<string>();
+  const batchFailedIds = new Set<string>();
   let modelSync = false;
   let editorSync = false;
   let previewDirty = false;
@@ -1400,16 +1434,20 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const specs = dimensionSpecs();
     const activeSpec = specs[Math.min(activeSpecIndex, Math.max(0, specs.length - 1))];
     const targetSize = sizePresetById(sceneState.settings.sizePresetId);
-    const maxPreview = 900;
     const baseW =
       activeSpec?.width ||
       (sceneState.enabled ? targetSize.width || 1200 : Math.max(800, product?.width ?? 800));
     const baseH =
       activeSpec?.height ||
       (sceneState.enabled ? targetSize.height || 900 : Math.max(600, product?.height ?? 600));
-    const downscale = Math.min(1, maxPreview / Math.max(baseW, baseH));
-    const width = Math.max(320, Math.round(baseW * downscale));
-    const height = Math.max(240, Math.round(baseH * downscale));
+    // Render the preview at a stable display resolution while keeping the
+    // target's aspect ratio. Scaling *up* a small custom size (instead of
+    // flooring the canvas at 320×240) keeps it crisp and undistorted; the real
+    // export dimensions are applied later by `composeOutputs`.
+    const maxPreview = 900;
+    const previewScale = maxPreview / Math.max(baseW, baseH);
+    const width = Math.max(1, Math.round(baseW * previewScale));
+    const height = Math.max(1, Math.round(baseH * previewScale));
 
     previewCanvas.width = width;
     previewCanvas.height = height;
@@ -1694,6 +1732,35 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     return entries;
   }
 
+  function resetBatchProgress(): void {
+    batchTotalCount = 0;
+    batchDoneCount = 0;
+    batchActiveId = null;
+    batchActivePercent = 0;
+    batchActiveFillEl = null;
+    batchDoneIds.clear();
+    batchFailedIds.clear();
+  }
+
+  function batchTotalPercent(): number {
+    if (batchTotalCount === 0) return 0;
+    const active = batchActiveId ? batchActivePercent / 100 : 0;
+    return Math.min(100, Math.round(((batchDoneCount + active) / batchTotalCount) * 100));
+  }
+
+  function paintBatchProgress(): void {
+    if (batchActiveFillEl) {
+      batchActiveFillEl.style.setProperty('--batch-item-progress', `${batchActivePercent}%`);
+    }
+    if (batchTotalCount > 0) {
+      batchTotalEl.hidden = false;
+      batchTotalEl.textContent = `${batchTotalPercent()}%`;
+    } else {
+      batchTotalEl.hidden = true;
+      batchTotalEl.textContent = '0%';
+    }
+  }
+
   async function startBatch(): Promise<void> {
     if (batchRunning) {
       batchCancelRequested = true;
@@ -1738,14 +1805,36 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     let archiveFull = false;
     batchRunning = true;
     batchCancelRequested = false;
+    pickerCollapsed = true;
+    resetBatchProgress();
+    batchTotalCount = items.length;
     updateStartButton();
+    queueListSignature = '';
     renderQueueUi();
     options.log?.(`Automation batch started: ${items.length} image(s).`);
+
+    // Per-item fills follow the run's real percentage when it is available and
+    // otherwise advance on a time floor, so a cached/composited item still moves.
+    const progressTimer = window.setInterval(() => {
+      if (!batchRunning || !batchActiveId) return;
+      const real = options.getRunPercent?.();
+      const floor = Math.min(90, (performance.now() - batchActiveStartedAt) / 40);
+      const next = Math.min(100, Math.max(batchActivePercent, real ?? 0, floor));
+      if (next > batchActivePercent) {
+        batchActivePercent = next;
+        paintBatchProgress();
+      }
+    }, 120);
     try {
       for (let i = 0; i < items.length; i += 1) {
         if (batchCancelRequested) break;
         const item = items[i];
         const wasBillable = !item.hasCutout;
+        batchActiveId = item.id;
+        batchActivePercent = 0;
+        batchActiveStartedAt = performance.now();
+        queueListSignature = '';
+        renderQueueUi();
         setFeedback(`Processing ${i + 1} of ${items.length}: ${item.name}…`);
         let product: HTMLCanvasElement | null = null;
         try {
@@ -1755,6 +1844,11 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         }
         if (!product) {
           options.log?.(`Automation batch: skipped ${item.name} (no cut-out).`);
+          batchFailedIds.add(item.id);
+          batchDoneCount += 1;
+          batchActiveId = null;
+          queueListSignature = '';
+          renderQueueUi();
           continue;
         }
         if (wasBillable) billableDone += 1;
@@ -1765,8 +1859,19 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
           done += 1;
         } catch {
           options.log?.(`Automation batch: could not encode ${item.name}.`);
+          batchFailedIds.add(item.id);
+          batchDoneCount += 1;
+          batchActiveId = null;
+          queueListSignature = '';
+          renderQueueUi();
           continue;
         }
+        batchDoneIds.add(item.id);
+        batchDoneCount += 1;
+        batchActiveId = null;
+        batchActivePercent = 0;
+        queueListSignature = '';
+        renderQueueUi();
         setFeedback(`Processed ${i + 1} of ${items.length}: ${item.name}.`);
         if (archiveBytes > BATCH_ARCHIVE_LIMIT) {
           archiveFull = true;
@@ -1775,11 +1880,15 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         }
       }
     } finally {
+      window.clearInterval(progressTimer);
       batchRunning = false;
       batchCancelRequested = false;
+      batchActiveId = null;
+      batchActivePercent = 0;
       const unused = Math.max(0, billableTotal - billableDone);
       if (batchCharge && unused > 0) options.refundBatch?.(unused, batchCharge);
       updateStartButton();
+      queueListSignature = '';
       renderQueueUi();
       renderLibraryPicker();
     }
@@ -1809,12 +1918,17 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   function renderQueueUi(): void {
     const total = queue.length;
+    if (!batchRunning && batchTotalCount > 0 && total !== batchTotalCount) resetBatchProgress();
     queueBadgeEl.textContent = String(total);
     queueCountEl.textContent = String(total);
     batchMetaEl.textContent = `${total} queued`;
     clearQueueBtn.disabled = total === 0 || batchRunning;
     addImagesBtn.disabled = batchRunning;
     addFolderBtn.disabled = batchRunning;
+    pickerEl.hidden = pickerCollapsed;
+    pickerToggleBtn.setAttribute('aria-expanded', String(!pickerCollapsed));
+    pickerToggleBtn.textContent = pickerCollapsed ? 'Show' : 'Hide';
+    pickerToggleBtn.title = pickerCollapsed ? 'Show image selection' : 'Hide image selection';
     queueHintEl.textContent = batchRunning
       ? 'Batch running — the queue is locked until it finishes.'
       : total > 0
@@ -1823,18 +1937,45 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     renderBatchQuote();
     updateStartButton();
 
-    const signature = `${batchRunning ? '1' : '0'}|${queue
-      .map((item) => `${item.id}:${item.previewUrl}`)
+    const stateFor = (id: string): string =>
+      batchActiveId === id
+        ? 'a'
+        : batchDoneIds.has(id)
+          ? 'd'
+          : batchFailedIds.has(id)
+            ? 'f'
+            : 'p';
+    const signature = `${batchRunning ? '1' : '0'}|${pickerCollapsed ? '1' : '0'}|${queue
+      .map((item) => `${item.id}:${item.previewUrl}:${stateFor(item.id)}`)
       .join('|')}`;
-    if (signature === queueListSignature) return;
+    if (signature === queueListSignature) {
+      paintBatchProgress();
+      return;
+    }
     queueListSignature = signature;
 
     queueListEl.innerHTML = '';
     if (queue.length === 0) {
       queueListEl.appendChild(createEl('li', 'automationQueueEmpty', 'No images queued yet.'));
+      batchActiveFillEl = null;
     } else {
       queue.forEach((item, index) => {
+        const active = batchActiveId === item.id;
+        const finished = batchDoneIds.has(item.id);
+        const failed = batchFailedIds.has(item.id);
         const li = createEl('li', 'automationQueueItem');
+        li.dataset.queueId = item.id;
+        li.classList.toggle('is-active', active);
+        li.classList.toggle('is-done', finished);
+        li.classList.toggle('is-failed', failed);
+
+        const progress = createEl('span', 'automationQueueProgress');
+        progress.setAttribute('aria-hidden', 'true');
+        progress.style.setProperty(
+          '--batch-item-progress',
+          `${active ? batchActivePercent : finished ? 100 : 0}%`,
+        );
+
         const thumb = document.createElement('img');
         thumb.className = 'automationQueueThumb';
         thumb.alt = '';
@@ -1846,7 +1987,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
           createEl(
             'span',
             'automationQueueMeta',
-            `${item.source === 'library' ? 'Library' : 'Disk'} · ${item.width}×${item.height}`,
+            `${item.source === 'library' ? 'Library' : 'Disk'} · ${item.width}×${item.height}${
+              active ? ' · Processing…' : finished ? ' · Done' : failed ? ' · Skipped' : ''
+            }`,
           ),
         );
 
@@ -1864,10 +2007,14 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
           renderLibraryPicker();
         });
 
-        li.append(thumb, info, removeBtn);
+        li.append(progress, thumb, info, removeBtn);
         queueListEl.appendChild(li);
       });
+      batchActiveFillEl = queueListEl.querySelector<HTMLElement>(
+        '.automationQueueItem.is-active .automationQueueProgress',
+      );
     }
+    paintBatchProgress();
   }
 
   function renderLibraryPicker(allowExternal = true): void {
@@ -2325,6 +2472,10 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     renderQueueUi();
     renderLibraryPicker();
     setFeedback('Cleared Automation batch queue.');
+  });
+  pickerToggleBtn.addEventListener('click', () => {
+    pickerCollapsed = !pickerCollapsed;
+    renderQueueUi();
   });
 
   startBtn.addEventListener('click', () => {

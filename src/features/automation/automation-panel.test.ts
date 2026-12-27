@@ -23,6 +23,18 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[\s\S]*?disabled/);
     expect(AUTOMATION_PANEL).toContain('async function startBatch');
     expect(AUTOMATION_PANEL).toContain('cutoutForItem');
+    // Starting collapses the picker; the header toggle can reopen it.
+    expect(AUTOMATION_PANEL).toMatch(/pickerCollapsed = true/);
+    expect(AUTOMATION_PANEL).toMatch(/pickerToggleBtn\.addEventListener\('click'/);
+    // Each queued item carries a width-filling progress layer and the block
+    // header shows the total percentage.
+    expect(AUTOMATION_PANEL).toMatch(/createEl\('span', 'automationQueueProgress'\)/);
+    expect(AUTOMATION_PANEL).toMatch(/--batch-item-progress/);
+    expect(AUTOMATION_PANEL).toContain('function paintBatchProgress');
+    expect(AUTOMATION_PANEL).toContain('id="automationBatchTotal"');
+    expect(CSS).toMatch(/\.automationQueueProgress\s*\{[^}]*width:\s*var\(--batch-item-progress/s);
+    expect(CSS).toMatch(/\.automationQueueProgress\s*\{[^}]*animation:\s*procTextSheen/s);
+    expect(MAIN).toContain('getRunPercent: () => (studioView.running ? studioView.percent : null)');
   });
 
   it('provides center sample preview, cross-tab preselections, and no saved preset sets', () => {
@@ -46,6 +58,8 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
       'automationAddImagesBtn',
       'automationAddFolderBtn',
       'automationQueueList',
+      'automationPickerToggle',
+      'automationBatchTotal',
       'autoSocialCustomWidth',
       'autoSocialCustomHeight',
     ]) {
@@ -144,7 +158,15 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     );
     // The Preview tab marks changes that the live sample cannot show.
     expect(AUTOMATION_PANEL).toContain('id="automationPreviewDirty"');
+    expect(AUTOMATION_PANEL).toMatch(/automationStepStar[\s\S]*?<svg viewBox="0 0 16 16"/);
+    expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*width:\s*0\.55rem/s);
     expect(AUTOMATION_PANEL).toContain('function markPreviewDirty');
+    // Small custom sizes render at the same max-side resolution as social
+    // sizes, so the smallest chip is not browser-upscaled into a blur.
+    expect(AUTOMATION_PANEL).toMatch(
+      /const previewScale = maxPreview \/ Math\.max\(baseW, baseH\)/,
+    );
+    expect(AUTOMATION_PANEL).not.toMatch(/Math\.max\(320, Math\.round/);
     expect(AUTOMATION_PANEL).toContain('Waiting for the current photo cut-out');
     expect(AUTOMATION_PANEL).not.toContain('id="autoSocialCustomDefault"');
     expect(AUTOMATION_PANEL).toMatch(/specs\.push\(\{ label: `custom-/);

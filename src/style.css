@@ -589,7 +589,19 @@
     background: var(--color-blue-500);
     box-shadow: 0 0 10px color-mix(in oklab, var(--color-blue-500) 60%, transparent);
     transform: translateX(-1px);
-    pointer-events: none;
+    pointer-events: auto;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  /* A thin line is hard to grab; this transparent strip makes the bar itself
+     the only drag target without widening its visual weight. */
+  .compareDivider::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -0.65rem;
+    right: -0.65rem;
   }
   .compareGrip {
     position: absolute;
@@ -627,11 +639,11 @@
       linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
     background-size: 16px 16px;
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-    cursor: grab;
-    /* Vertical drags scroll the page; horizontal drags move the divider. */
+    cursor: default;
+    /* Vertical drags scroll the page; the divider opts into its own gesture. */
     touch-action: pan-y;
   }
-  .compare:not(.resultCompare)[data-dragging='true'] .compareStage {
+  .compare:not(.resultCompare)[data-dragging='true'] .compareDivider {
     cursor: grabbing;
   }
   .compare:not(.resultCompare) .compareAfter {
@@ -3108,6 +3120,9 @@
     cursor: grab;
     touch-action: none;
   }
+  .resultCompare[data-compare-on='true'] .compareStage {
+    cursor: default;
+  }
   .resultCompare[data-dragging='true'] .compareStage {
     cursor: grabbing;
   }
@@ -3169,8 +3184,18 @@
     object-fit: cover;
     transform:
       translate(var(--product-x, 0%), var(--product-y, 0%))
+      translate(var(--before-pan-x, 0px), var(--before-pan-y, 0px))
       scale(var(--before-zoom, 1));
     transform-origin: center center;
+  }
+  .resultCompare .compareBeforeClip {
+    touch-action: none;
+  }
+  .resultCompare[data-pannable='true'] .compareBeforeClip {
+    cursor: grab;
+  }
+  .resultCompare[data-panning='true'] .compareBeforeClip {
+    cursor: grabbing;
   }
   /* Before-side zoom control, pinned over the bottom-left of the photo. */
   .resultCompare .compareZoom {
@@ -3187,6 +3212,20 @@
     background: light-dark(rgb(255 255 255 / 0.86), rgb(9 9 11 / 0.74));
     box-shadow: 0 4px 14px rgb(15 23 42 / 0.16);
     backdrop-filter: blur(8px);
+  }
+  .resultCompare .comparePanHint {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    color: var(--color-slate-600);
+    cursor: default;
+  }
+  .resultCompare .comparePanHint svg {
+    display: block;
+    width: 100%;
+    height: 100%;
   }
   .resultCompare .compareZoomBtn {
     flex: none;
@@ -8774,9 +8813,10 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
     position: relative;
     top: -0.5em;
     margin-left: -0.5rem;
-    width: 0.55rem;
-    height: 0.55rem;
+    width: 0.42rem;
+    height: 0.42rem;
     color: var(--color-amber-500, #f59e0b);
+    opacity: 0.72;
   }
   .automationStepStar svg {
     display: block;
@@ -8808,6 +8848,21 @@ details.studioToolAcc:not([open]) > .studioToolAccBody {
     justify-content: space-between;
     gap: 0.6rem;
     flex-wrap: wrap;
+  }
+  .automationPreviewHead {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding: 0.1rem 0.15rem 0.45rem;
+  }
+  .automationPreviewSyncNote {
+    margin: 0;
+    font-size: 0.62rem;
+    line-height: 1.4;
+    color: var(--color-slate-500);
   }
   .automationStepTitleRow {
     display: flex;

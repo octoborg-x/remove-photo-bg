@@ -115,6 +115,8 @@ export interface AutomationPanelOptions {
   getStudioScene?: () => { enabled: boolean; settings: ScenePresetSettings } | null;
   /** Log status message to Studio console. */
   log?: (message: string) => void;
+  /** Surface a blocked or failed batch action outside the status line. */
+  notify?: (message: string, kind?: 'info' | 'warn' | 'error') => void;
   /** Produce the transparent cut-out for one queued image (runs the model). */
   cutoutForItem?: (
     item: AutomationQueueItem,
@@ -315,6 +317,31 @@ function template(): string {
       <p id="automationFeedback" class="automationFeedback" role="status" aria-live="polite"></p>
 
       <div id="automationStageCol" class="automationStageCol" data-step-panel="preview" role="tabpanel" aria-labelledby="automationStepPreview">
+        <div class="automationPreviewHead">
+          <p id="automationPreviewSyncNote" class="automationPreviewSyncNote" aria-live="polite">
+            Preview uses custom Automation settings.
+          </p>
+          <div class="automationStepActions">
+            <button
+              id="automationPreviewSyncAll"
+              type="button"
+              class="automationSyncBtn"
+              role="switch"
+              aria-checked="false"
+              title="Engine and editor tools follow the current Studio settings"
+            >
+              <svg class="automationSyncIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" />
+                <path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
+              </svg>
+              <span>Sync all</span>
+              <span id="automationPreviewSyncAllState" class="libraryMenuState">Off</span>
+            </button>
+            <button id="automationPreviewDefaultBtn" type="button" class="automationMiniBtn" title="Load the default engine and editor tools">
+              Default
+            </button>
+          </div>
+        </div>
         <div id="automationStageBody" class="automationStageBody">
           <div
             id="automationDimsCarousel"
@@ -846,6 +873,10 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const editorDefaultBtn = must<HTMLButtonElement>('#automationEditorDefaultBtn');
   const editorBodyEl = must<HTMLElement>('#automationEditorBody');
   const editorSyncNoteEl = must<HTMLElement>('#automationEditorSyncNote');
+  const previewSyncAllToggle = must<HTMLButtonElement>('#automationPreviewSyncAll');
+  const previewSyncAllState = must<HTMLElement>('#automationPreviewSyncAllState');
+  const previewSyncNoteEl = must<HTMLElement>('#automationPreviewSyncNote');
+  const previewDefaultBtn = must<HTMLButtonElement>('#automationPreviewDefaultBtn');
 
   // Batch queue controls (Library + files/folder)
   const queueBadgeEl = must<HTMLElement>('#automationQueueBadge');
@@ -1073,6 +1104,17 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     editorSyncState.textContent = editorSync ? 'On' : 'Off';
     editorBodyEl.dataset.synced = String(editorSync);
     editorSyncNoteEl.hidden = !editorSync;
+    const allSynced = modelSync && editorSync;
+    previewSyncAllToggle.setAttribute('aria-checked', String(allSynced));
+    previewSyncAllToggle.dataset.off = String(!allSynced);
+    previewSyncAllState.textContent = allSynced ? 'On' : 'Off';
+    previewSyncNoteEl.textContent = allSynced
+      ? 'Engine and editor tools follow the current Studio.'
+      : modelSync
+        ? 'Engine controls follow the current Studio model.'
+        : editorSync
+          ? 'Editor tools follow the current Studio editor.'
+          : 'Preview uses custom Automation settings.';
   }
 
   function setModelSync(on: boolean): void {
@@ -1152,6 +1194,49 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     schedulePreviewRender();
     markPreviewDirty();
     setFeedback('Loaded default editor tools.');
+  }
+
+  // Preview's single switch mirrors both steps at once, so a user who wants the
+  // whole output to follow Studio does not have to visit Model and Editor.
+  function setAllSync(on: boolean): void {
+    modelSync = on;
+    editorSync = on;
+    if (on) {
+      previewSourceChosen = false;
+      applyStudioModelSettings();
+      applyStudioSceneSettings();
+      applyStudioSocialSettings();
+    } else if (!previewSourceChosen) {
+      const studio = options.getStudioScene?.() ?? null;
+      if (studio?.enabled) {
+        applyStudioSceneSettings();
+        bundle.sceneEnabled = true;
+      }
+      applyStudioSocialSettings();
+      previewSourceChosen = true;
+    }
+    applySyncUi();
+    syncControlsToUi();
+    schedulePreviewRender();
+    setFeedback(
+      on
+        ? 'Engine and editor tools follow the current Studio.'
+        : 'Engine and editor tools are custom — edit them in Model and Editor.',
+    );
+  }
+
+  function loadAllDefaults(): void {
+    modelSync = false;
+    editorSync = false;
+    bundle.photo.engine = { ...DEFAULT_ENGINE_SETTINGS };
+    const init = initialBundle();
+    bundle.sceneEnabled = init.sceneEnabled;
+    bundle.scene = init.scene;
+    bundle.social = init.social;
+    applySyncUi();
+    syncControlsToUi();
+    schedulePreviewRender();
+    setFeedback('Loaded default engine and editor tools.');
   }
 
   function setEffectValue(id: EffectSliderId, value: number): void {
@@ -1551,6 +1636,16 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   function renderBatchQuote(): void {
     const billable = billableImageCount();
     batchQuote = options.quoteBatch?.(billable) ?? null;
+    const cap = checkBatchSize(options.getPlan?.() ?? 'free', queue.length);
+    const overCap = queue.length > 0 && !cap.allowed;
+    if (overCap) {
+      const limit = Number.isFinite(cap.limit) ? cap.limit : queue.length;
+      quoteValueEl.textContent = `${limit} image limit · remove ${queue.length - limit} to start`;
+      quoteValueEl.title = cap.reason ?? 'That batch is too large.';
+      quoteValueEl.classList.add('is-blocked');
+      topUpBtn.hidden = true;
+      return;
+    }
     if (!batchQuote) {
       quoteValueEl.textContent = queue.length === 0 ? 'Queue an image' : 'Quote unavailable';
       topUpBtn.hidden = true;
@@ -1578,15 +1673,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       return;
     }
     const blocked = batchQuote !== null && !batchQuote.affordable && batchQuote.billableImages > 0;
+    const cap = checkBatchSize(options.getPlan?.() ?? 'free', queue.length);
+    const overCap = queue.length > 0 && !cap.allowed;
+    const overBy = overCap && Number.isFinite(cap.limit) ? queue.length - cap.limit : 0;
     startLabelEl.textContent = 'Start batch';
     startBtn.dataset.running = 'false';
-    startBtn.disabled = queue.length === 0 || blocked;
+    startBtn.disabled = queue.length === 0 || blocked || overCap;
     startBtn.title =
       queue.length === 0
         ? 'Queue at least one image to start'
-        : blocked
-          ? (batchQuote?.reason ?? 'Not enough demo credit for this batch')
-          : `Run ${queue.length} queued image${queue.length === 1 ? '' : 's'}`;
+        : overCap
+          ? `${cap.reason ?? 'That batch is too large.'}${
+              overBy > 0 ? ` Remove ${overBy} to start.` : ''
+            }`
+          : blocked
+            ? (batchQuote?.reason ?? 'Not enough demo credit for this batch')
+            : `Run ${queue.length} queued image${queue.length === 1 ? '' : 's'}`;
   }
 
   function outputSpecs(): BatchOutputSpec[] {
@@ -1767,19 +1869,23 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       setFeedback('Stopping after the current image…');
       return;
     }
+    const block = (message: string, kind: 'warn' | 'error' = 'warn'): void => {
+      setFeedback(message);
+      options.notify?.(message, kind);
+    };
     if (!options.cutoutForItem) {
-      setFeedback('The batch runner is not connected to the model.');
+      block('The batch runner is not connected to the model.', 'error');
       return;
     }
     if (queue.length === 0) {
-      setFeedback('Queue at least one image to start.');
+      block('Queue at least one image to start.');
       return;
     }
     const plan = options.getPlan?.() ?? 'free';
     const cap = checkBatchSize(plan, queue.length);
     if (!cap.allowed) {
       const over = Number.isFinite(cap.limit) ? queue.length - cap.limit : 0;
-      setFeedback(
+      block(
         `${cap.reason ?? 'That batch is too large.'}${over > 0 ? ` Remove ${over} to start.` : ''}`,
       );
       return;
@@ -1788,9 +1894,18 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const billableTotal = billableImageCount();
     let batchCharge: AutomationBatchCharge | null = null;
     if (options.chargeBatch) {
-      const charge = options.chargeBatch(billableTotal);
+      let charge: AutomationBatchCharge;
+      try {
+        charge = options.chargeBatch(billableTotal);
+      } catch (err) {
+        block(
+          `The batch could not be charged: ${err instanceof Error ? err.message : String(err)}`,
+          'error',
+        );
+        return;
+      }
       if (!charge.ok) {
-        setFeedback(charge.reason ?? 'Not enough demo credit for this batch.');
+        block(charge.reason ?? 'Not enough demo credit for this batch.', 'warn');
         options.log?.(`Automation batch blocked: ${charge.reason ?? 'not enough demo credit'}`);
         return;
       }
@@ -1929,11 +2044,18 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     pickerToggleBtn.setAttribute('aria-expanded', String(!pickerCollapsed));
     pickerToggleBtn.textContent = pickerCollapsed ? 'Show' : 'Hide';
     pickerToggleBtn.title = pickerCollapsed ? 'Show image selection' : 'Hide image selection';
+    const cap = checkBatchSize(options.getPlan?.() ?? 'free', total);
+    const overCap = total > 0 && !cap.allowed;
+    const overBy = overCap && Number.isFinite(cap.limit) ? total - cap.limit : 0;
     queueHintEl.textContent = batchRunning
       ? 'Batch running — the queue is locked until it finishes.'
-      : total > 0
-        ? `${total} queued — add more from Library, a folder, or local files.`
-        : 'Select images from Library, or add a folder or local files.';
+      : overCap
+        ? `${cap.reason ?? 'That batch is too large.'}${
+            overBy > 0 ? ` Remove ${overBy} to start.` : ''
+          }`
+        : total > 0
+          ? `${total} queued — add more from Library, a folder, or local files.`
+          : 'Select images from Library, or add a folder or local files.';
     renderBatchQuote();
     updateStartButton();
 
@@ -2170,8 +2292,10 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
 
   modelSyncToggle.addEventListener('click', () => setModelSync(!modelSync));
   editorSyncToggle.addEventListener('click', () => setEditorSync(!editorSync));
+  previewSyncAllToggle.addEventListener('click', () => setAllSync(!(modelSync && editorSync)));
   modelDefaultBtn.addEventListener('click', loadModelDefaults);
   editorDefaultBtn.addEventListener('click', loadEditorDefaults);
+  previewDefaultBtn.addEventListener('click', loadAllDefaults);
 
   maskThresholdInput.addEventListener('input', () => {
     bundle.photo.mask = { ...bundle.photo.mask, threshold: Number(maskThresholdInput.value) || 0 };
@@ -2479,7 +2603,20 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   });
 
   startBtn.addEventListener('click', () => {
-    void startBatch();
+    void startBatch().catch((err) => {
+      const message = `Batch failed: ${err instanceof Error ? err.message : String(err)}`;
+      batchRunning = false;
+      batchCancelRequested = false;
+      batchActiveId = null;
+      resetBatchProgress();
+      updateStartButton();
+      queueListSignature = '';
+      renderQueueUi();
+      renderLibraryPicker();
+      setFeedback(message);
+      options.notify?.(message, 'error');
+      options.log?.(message);
+    });
   });
   topUpBtn.addEventListener('click', () => options.onTopUp?.());
 

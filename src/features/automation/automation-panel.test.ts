@@ -159,8 +159,18 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     // The Preview tab marks changes that the live sample cannot show.
     expect(AUTOMATION_PANEL).toContain('id="automationPreviewDirty"');
     expect(AUTOMATION_PANEL).toMatch(/automationStepStar[\s\S]*?<svg viewBox="0 0 16 16"/);
-    expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*width:\s*0\.55rem/s);
+    expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*width:\s*0\.42rem/s);
+    expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*opacity:\s*0\.72/s);
     expect(AUTOMATION_PANEL).toContain('function markPreviewDirty');
+    // Preview owns one Sync all switch for both the engine and editor bundles.
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewSyncAll"');
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewDefaultBtn"');
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewSyncNote"');
+    expect(AUTOMATION_PANEL).toContain('function setAllSync');
+    expect(AUTOMATION_PANEL).toContain('function loadAllDefaults');
+    expect(AUTOMATION_PANEL).toMatch(
+      /previewSyncAllToggle\.addEventListener\('click', \(\) => setAllSync\(!\(modelSync && editorSync\)\)\)/,
+    );
     // Small custom sizes render at the same max-side resolution as social
     // sizes, so the smallest chip is not browser-upscaled into a blur.
     expect(AUTOMATION_PANEL).toMatch(

@@ -517,6 +517,8 @@ const automationPanel = createAutomationPanel({
   onTopUp: () => openPlansPage(),
   getPlan: () => 'free',
   log: (message) => log(message),
+  notify: (message, kind = 'info') =>
+    showToast(message, { kind, title: kind === 'error' ? 'Batch failed' : 'Automation batch' }),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
@@ -2074,6 +2076,11 @@ function renderResultPreview(): void {
         </div>
         <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
         <div class="compareZoom" role="group" aria-label="Original photo zoom">
+          <span class="comparePanHint" title="Drag the original photo to move it" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 11V6.5a1.5 1.5 0 0 1 3 0V11m0-.5V5.5a1.5 1.5 0 0 1 3 0V11m0-.5V6.5a1.5 1.5 0 0 1 3 0V12m0-2.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a5 5 0 0 1-4-2l-3.2-4.3a1.6 1.6 0 0 1 2.5-2L8 14.5V11Z" />
+            </svg>
+          </span>
           <button class="compareZoomBtn" type="button" data-compare-zoom="out" aria-label="Zoom original out">−</button>
           <input class="compareZoomRange" type="range" min="0" max="200" step="1" value="100"
             aria-label="Original photo zoom" />

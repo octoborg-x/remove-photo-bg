@@ -48,18 +48,51 @@ export function initCompareSliders(root: ParentNode = document): void {
 
     range.addEventListener('input', () => apply(Number(range.value)));
 
-    // Pointer drag on the stage moves the same divider. `dragging` carries the
-    // gesture as well as pointer capture: dragging an `<img>` starts a native
-    // drag-and-drop, which fires `pointercancel` and drops the capture, so
-    // capture alone silently stops the drag after the first move.
+    // Pointer drags start on the divider only. Touching the photo is reserved
+    // for the original-side pan gesture below, so the split never jumps when
+    // the user means to inspect or move the image.
     const stage = figure.querySelector<HTMLElement>('.compareStage');
     if (!stage) return;
     stage.querySelectorAll('img').forEach((img) => {
       img.draggable = false;
     });
 
+    // The retouch brush overlays this stage and owns the pointer while it is
+    // open. Capturing here would steal the stroke's moves and its pointerup.
+    const brushActive = (): boolean => figure.classList.contains('retouchOn');
+    const readZoom = (): number => {
+      const raw = Number(figure.style.getPropertyValue('--before-zoom'));
+      return Number.isFinite(raw) && raw > 0 ? raw : 1;
+    };
+    const readPan = (name: '--before-pan-x' | '--before-pan-y'): number => {
+      const raw = Number.parseFloat(figure.style.getPropertyValue(name));
+      return Number.isFinite(raw) ? raw : 0;
+    };
+    const applyPan = (x: number, y: number): void => {
+      figure.style.setProperty('--before-pan-x', `${x}px`);
+      figure.style.setProperty('--before-pan-y', `${y}px`);
+    };
+    const panBounds = (): { x: number; y: number } => {
+      const scale = readZoom();
+      const rect = stage.getBoundingClientRect();
+      return {
+        x: Math.max(0, (rect.width * (scale - 1)) / 2),
+        y: Math.max(0, (rect.height * (scale - 1)) / 2),
+      };
+    };
+    // The scaled image covers the stage only while its pan stays inside this
+    // box. At 100% or less there is no spare image, so the pan resets to zero.
+    const clampPan = (): void => {
+      const bounds = panBounds();
+      applyPan(
+        Math.max(-bounds.x, Math.min(bounds.x, readPan('--before-pan-x'))),
+        Math.max(-bounds.y, Math.min(bounds.y, readPan('--before-pan-y'))),
+      );
+      figure.dataset.pannable = String(bounds.x > 0.5 || bounds.y > 0.5);
+    };
+
     // The before-side zoom lives over the stage. Stop its gestures from
-    // reaching the divider drag underneath.
+    // reaching the divider drag underneath; the hand glyph is only a sign.
     const zoom = figure.querySelector<HTMLElement>('.compareZoom');
     if (zoom) {
       const zoomRange = zoom.querySelector<HTMLInputElement>('.compareZoomRange');
@@ -69,6 +102,7 @@ export function initCompareSliders(root: ParentNode = document): void {
         if (zoomRange) zoomRange.value = String(next);
         if (zoomValue) zoomValue.textContent = `${next}%`;
         figure.style.setProperty('--before-zoom', String(next / 100));
+        clampPan();
       };
       if (zoomRange) {
         applyZoom(Number(zoomRange.value));
@@ -83,14 +117,62 @@ export function initCompareSliders(root: ParentNode = document): void {
       zoom.addEventListener('pointerdown', (event) => event.stopPropagation());
       zoom.addEventListener('click', (event) => event.stopPropagation());
     }
+
+    // Drag the original photo itself to pan it while it is zoomed in. The
+    // gesture is limited to the visible left side of the split.
+    const beforeClip = figure.querySelector<HTMLElement>('.compareBeforeClip');
+    if (beforeClip) {
+      let panning = false;
+      let startX = 0;
+      let startY = 0;
+      let startPanX = 0;
+      let startPanY = 0;
+      beforeClip.addEventListener('pointerdown', (e) => {
+        if (brushActive()) return;
+        if (figure.dataset.compareOn === 'false') return;
+        if (e.button !== 0) return;
+        const bounds = panBounds();
+        if (bounds.x <= 0.5 && bounds.y <= 0.5) return;
+        e.preventDefault();
+        e.stopPropagation();
+        panning = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        startPanX = readPan('--before-pan-x');
+        startPanY = readPan('--before-pan-y');
+        figure.dataset.panning = 'true';
+        try {
+          beforeClip.setPointerCapture(e.pointerId);
+        } catch {
+          // Capture is an optimisation; `panning` alone keeps the gesture alive.
+        }
+      });
+      beforeClip.addEventListener('pointermove', (e) => {
+        if (!panning) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const bounds = panBounds();
+        applyPan(
+          Math.max(-bounds.x, Math.min(bounds.x, startPanX + (e.clientX - startX))),
+          Math.max(-bounds.y, Math.min(bounds.y, startPanY + (e.clientY - startY))),
+        );
+      });
+      const stopPan = (): void => {
+        if (!panning) return;
+        panning = false;
+        figure.dataset.panning = 'false';
+      };
+      beforeClip.addEventListener('pointerup', stopPan);
+      beforeClip.addEventListener('pointercancel', stopPan);
+    }
+
+    // A sidebar or window resize changes the spare image a zoomed original has,
+    // so re-clamp the pan before it can expose an edge.
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => clampPan()).observe(stage);
+    }
+
     let dragging = false;
-    // Landing comparisons decide the gesture axis before capturing: a sideways
-    // drag moves the divider, a vertical drag scrolls the page.
-    const landing = !figure.classList.contains('resultCompare');
-    let axis: GestureAxis = 'none';
-    let startX = 0;
-    let startY = 0;
-    let lastY = 0;
     // Hover state drives the result editor's divider styling: away from the
     // photo the bar is fully opaque and the centre grip is faded out.
     stage.addEventListener('pointerenter', () => {
@@ -101,12 +183,8 @@ export function initCompareSliders(root: ParentNode = document): void {
     });
     const stop = (): void => {
       dragging = false;
-      axis = 'none';
       figure.dataset.dragging = 'false';
     };
-    // The retouch brush overlays this stage and owns the pointer while it is
-    // open. Capturing here would steal the stroke's moves and its pointerup.
-    const brushActive = (): boolean => figure.classList.contains('retouchOn');
     const setFromPointer = (clientX: number): void => {
       if (figure.dataset.compareOn === 'false') return;
       const rect = stage.getBoundingClientRect();
@@ -115,18 +193,13 @@ export function initCompareSliders(root: ParentNode = document): void {
       range.value = String(Math.round(pct));
       apply(pct);
     };
-    stage.addEventListener('pointerdown', (e) => {
+    const divider = stage.querySelector<HTMLElement>('.compareDivider');
+    divider?.addEventListener('pointerdown', (e) => {
       if (brushActive()) return;
-      if (landing) {
-        // Do not capture or preventDefault yet: a vertical gesture must be
-        // left to the browser so it scrolls the page.
-        axis = 'none';
-        startX = e.clientX;
-        startY = e.clientY;
-        lastY = e.clientY;
-        return;
-      }
+      if (figure.dataset.compareOn === 'false') return;
+      if (e.button !== 0) return;
       e.preventDefault();
+      e.stopPropagation();
       dragging = true;
       figure.dataset.dragging = 'true';
       try {
@@ -138,46 +211,10 @@ export function initCompareSliders(root: ParentNode = document): void {
     });
     stage.addEventListener('pointermove', (e) => {
       if (brushActive()) return;
-      if (!landing) {
-        if (dragging || stage.hasPointerCapture?.(e.pointerId)) setFromPointer(e.clientX);
-        return;
-      }
-      if (axis === 'none') {
-        const next = gestureAxis(e.clientX - startX, e.clientY - startY);
-        if (next === 'none') return;
-        axis = next;
-        if (axis === 'vertical') {
-          // Touch scrolling is native via `touch-action: pan-y`; a mouse drag
-          // has no native scroll, so move the page ourselves.
-          if (e.pointerType !== 'touch') {
-            try {
-              stage.setPointerCapture(e.pointerId);
-            } catch {
-              // A non-captured vertical drag still scrolls.
-            }
-            e.preventDefault();
-          }
-          return;
-        }
-        dragging = true;
-        figure.dataset.dragging = 'true';
-        try {
-          stage.setPointerCapture(e.pointerId);
-        } catch {
-          // Capture is an optimisation; `dragging` alone keeps the drag working.
-        }
+      if (dragging || stage.hasPointerCapture?.(e.pointerId)) {
+        e.preventDefault();
         setFromPointer(e.clientX);
-        return;
       }
-      if (axis === 'vertical') {
-        if (e.pointerType !== 'touch') {
-          window.scrollBy(0, lastY - e.clientY);
-          lastY = e.clientY;
-          e.preventDefault();
-        }
-        return;
-      }
-      if (dragging) setFromPointer(e.clientX);
     });
     window.addEventListener('pointerup', stop);
     window.addEventListener('pointercancel', stop);

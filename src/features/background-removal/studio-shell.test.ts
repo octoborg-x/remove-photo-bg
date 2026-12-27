@@ -413,8 +413,14 @@ describe('studio UI refinements', () => {
     // The before side zooms independently inside a fixed reveal clip.
     expect(MAIN).toContain('class="compareZoom"');
     expect(MAIN).toMatch(/class="compareZoomRange" type="range" min="0" max="200" step="1"/);
+    expect(MAIN).toContain('class="comparePanHint"');
     expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*scale\(var\(--before-zoom/s);
+    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*translate\(var\(--before-pan-x/s);
     expect(CSS).toMatch(/\.resultCompare \.compareZoom\s*\{[^}]*bottom:\s*0\.55rem/s);
+    // Only the divider starts a split drag; the image itself is the pan target.
+    expect(CSS).toMatch(/\.compareDivider\s*\{[^}]*pointer-events:\s*auto/s);
+    expect(CSS).toMatch(/\.compareDivider::before\s*\{/);
+    expect(CSS).toMatch(/\.resultCompare\[data-pannable='true'\] \.compareBeforeClip/);
     // Reuses the shared compare wiring rather than duplicating drag logic.
     expect(MAIN).toMatch(/initCompareSliders\(outputBox\)/);
   });

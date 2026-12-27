@@ -220,15 +220,18 @@ store settings only — never source photos, masks, blobs or object URLs; a cust
 scene background is session-only.
 
 The tab is `#tabAutomation`/`#panelAutomation`, it is live for **every plan**, and
-its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled as soon
-as the queue holds an image: the runner asks `main.ts` for one cut-out per item
-(`cutoutForItem`), composites the preselected Photo/Scene/Social output and
-downloads the batch as a ZIP. A Library item that already has a cut-out is
-composited as-is so its crop/retouch/text edits survive; a raw image runs the
-free model through the normal single-image path (`runSmoke`), and
-`automationBatchActive` keeps the user on the Automation tab during the run. Free
-batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
-while a run is in flight and the queue is locked. The engine sidebar's
+its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled once the
+queue holds an image and the quote is affordable; an over-cap queue disables it
+and states how many images to remove. The runner asks `main.ts` for one cut-out
+per item (`cutoutForItem`), composites the preselected Photo/Scene/Social output
+and downloads the batch as a ZIP. A blocked start also raises a toast, so a
+charge or cap failure cannot look like an unresponsive button. A Library item
+that already has a cut-out is composited as-is so its crop/retouch/text edits
+survive; a raw image runs the free model through the normal single-image path
+(`runSmoke`), and `automationBatchActive` keeps the user on the Automation tab
+during the run. Free batches stay capped at 5 images; VIP is uncapped. The button
+becomes `Stop batch` while a run is in flight and the queue is locked. The engine
+sidebar's
 `#vipModelSelect` and the Automation Model step's `#automationModelSelect` are the
 same picker: the free model plus four genuine VIP demo
 packs (`src/domain/models/vip-models.ts`), listed below it smallest-download-first
@@ -251,7 +254,11 @@ The workspace is four steps behind one step strip (`#automationStepPreview`,
 `data-automation-step` / `data-step-panel`); only the selected step is visible.
 `Preview` holds the dimension strip (`#automationDimsCarousel`), the live canvas
 and the scene carousel; until a cut-out exists it draws "Waiting for the current
-photo cut-out…". The preview canvas always renders at a 900 px max side while
+photo cut-out…". Its header carries the `#automationPreviewSyncAll` switch and
+`#automationPreviewDefaultBtn`, which mirror both the Model and Editor steps at
+once. The note beside them names the active mode, including "Editor tools follow
+the current Studio editor." when only the editor bundle is synced. The preview
+canvas always renders at a 900 px max side while
 keeping the selected target's aspect ratio, so a small custom size is downscaled
 for display instead of being browser-upscaled from a 320 px floor. There is no
 preview-source select: the preview always uses the Studio cut-out (or the batch
@@ -281,9 +288,10 @@ enabled the custom background controls are disabled, because the scene supplies
 the backdrop.
 
 The step strip carries ordered numbers (1 Preview, 2 Model, 3 Editor, 4 Batch)
-and the Preview tab shows a `#automationPreviewDirty` 8-ray asterisk
-(`.automationStepStar` SVG) as a superscript over the last letter of "Preview"
-when a config edit cannot be shown in the live sample; opening Preview clears it.
+and the Preview tab shows a small, slightly faded `#automationPreviewDirty` 8-ray
+asterisk (`.automationStepStar` SVG) as a superscript over the last letter of
+"Preview" when a config edit cannot be shown in the live sample; opening Preview
+clears it.
 
 `Batch` holds the Library/file queue and the limits box; `Start batch` sits in
 its header. Starting a run collapses the Library/file picker into its
@@ -303,7 +311,10 @@ The Model and Editor steps each own a **Sync** switch and a **Default** button
 `#automationEditorSyncToggle`/`#automationEditorDefaultBtn`). While Sync is on
 the step mirrors the Studio and the controls stay visible; editing any control
 turns Sync off (it is only "on" for an untouched, custom-free step). Default
-detaches and restores the initial bundle. The Automation tab has no kebab menu.
+detaches and restores the initial bundle. The Preview header adds one
+`#automationPreviewSyncAll` switch for both bundles and a
+`#automationPreviewDefaultBtn`; it is "on" only when both steps are synced. The
+Automation tab has no kebab menu.
 
 The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
 the Photo kebab, so the primary action sits at the tab-strip corner and the menu
@@ -551,7 +562,11 @@ otherwise. The reveal clip lives on `.compareBeforeClip`, so the before image ca
 carry its own `scale(var(--before-zoom))` without moving the divider. The
 `.compareZoom` control (bottom-left of `.compareStage`, `.compareZoomRange`
 0–200% in 1% steps, `−`/`+` buttons) zooms only that original layer; it hides
-when compare is off or retouch is open.
+when compare is off or retouch is open. A hand glyph before the zoom controls
+signals that the original can be dragged: at >100% the visible left side pans via
+`--before-pan-x`/`--before-pan-y`, clamped so the scaled image keeps covering the
+stage. Only a pointerdown on `.compareDivider` starts a split drag; touching the
+photo or the hand glyph never moves the divider.
 
 ## Retouch toolbar placement
 

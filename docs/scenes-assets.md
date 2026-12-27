@@ -18,13 +18,13 @@ background: `/scenes/free/${id}.webp`
 thumbnail:  `/scenes/thumbnails/${id}.webp`
 ```
 
-Twenty scenes ship in the Free Pack: three each for cosmetics, electronics,
-fashion and food, plus four `events` and four `interiors` scenes. The whole set
-is under ~1.2 MB.
+Fifteen scenes ship in the Free Pack: two `cosmetics`, three `electronics`,
+three `fashion`, two `food`, one `events` and four `interiors` scene. The whole
+set is under ~1.2 MB.
 
 ## Provenance
 
-The twelve backgrounds were derived from the owner-supplied
+The studio backgrounds were derived from the owner-supplied
 `SmartCutAI_ScenePack.zip` (a 4 × 4 contact sheet of 1024 × 1024 panels:
 "12 Professional Backgrounds (WebP)"). Each panel was cropped, cleaned of the
 contact-sheet label, extended to 1600 × 1200 with mirror/reflect fill so the
@@ -38,10 +38,12 @@ imagery was substituted.
 
 ## Event and interior scenes
 
-The eight `events` and `interiors` backgrounds were rendered from the
+The `events` and `interiors` backgrounds were rendered from the
 owner-supplied `smartcut-premium-scene-concepts.zip` eight-panel visual direction
 sheet (Ramadan nights, Eid celebration, national celebration, seasonal botanical,
-Moroccan riad, professional studio, lifestyle home, luxury editorial). Each
+Moroccan riad, professional studio, lifestyle home, luxury editorial). The Free
+Pack keeps the seasonal botanical concept and the four interiors; the Ramadan,
+Eid and national-celebration concepts were removed. Each
 concept was extended from 512 × 683 to the 1600 × 1200 Free Pack frame with
 mirror/feather fill and encoded to WebP, with matching 480 × 360 thumbnails.
 
@@ -55,7 +57,7 @@ gated scene tier.
 1. Drop `<scene-id>.webp` into `free/` and a 4:3 thumbnail into `thumbnails/`.
 2. Append an entry to `FREE_SCENES` in `src/features/scenes/catalog.ts` with a
    placement and a shadow default.
-3. Run `npm test` — `catalog.test.ts` pins the Free Pack to twenty scenes and
+3. Run `npm test` — `catalog.test.ts` pins the Free Pack to fifteen scenes and
    checks that every id has both files under the expected paths.
 
 A missing file is handled at runtime: the card is marked "Unavailable" and the

@@ -20,7 +20,13 @@ import {
 import { SceneAssetCache } from './assets';
 import { composeScene, type SceneImage } from './compositor';
 import { createCanvasSurface, drawScene, type SceneDrawInput } from './scene-render';
-import { clampAdjustments, productRect, resolveOutputSize, sizePresetById } from './placement';
+import {
+  DEFAULT_SHADOW_COLOR,
+  clampAdjustments,
+  productRect,
+  resolveOutputSize,
+  sizePresetById,
+} from './placement';
 import type { ScenePresetSettings } from '../automation/preset-types';
 import {
   applyEffectsLook,
@@ -255,7 +261,14 @@ function shadowMenuTemplate(): string {
       <div class="sceneControlLabel"><label for="sceneShadowBase">Base</label><span id="sceneShadowBaseValue" class="sceneControlValue">50%</span></div>
       <input id="sceneShadowBase" type="range" min="0" max="100" step="5" value="50" />
     </div>
-    <p class="sceneMenuHint">Base flattens the shadow onto the product silhouette.</p>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowColor">Colour</label><span id="sceneShadowColorValue" class="sceneControlValue">#000000</span></div>
+      <div class="sceneColorRow">
+        <input id="sceneShadowColor" type="color" value="#000000" />
+        <button id="sceneShadowColorDefault" type="button" class="sceneResetBtn" title="Reset to the default black shadow">Default</button>
+      </div>
+    </div>
+    <p class="sceneMenuHint">Base flattens the shadow onto the product silhouette. Colour tints it; black is the default.</p>
   `;
 }
 
@@ -408,6 +421,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const shadowAngleInput = must<HTMLInputElement>('sceneShadowAngle');
   const shadowDistanceInput = must<HTMLInputElement>('sceneShadowDistance');
   const shadowBaseInput = must<HTMLInputElement>('sceneShadowBase');
+  const shadowColorInput = must<HTMLInputElement>('sceneShadowColor');
+  const shadowColorDefaultBtn = must<HTMLButtonElement>('sceneShadowColorDefault');
   const fitSelect = must<HTMLSelectElement>('sceneFit');
   const backdropInput = must<HTMLInputElement>('sceneBackdrop');
   const posXValue = must<HTMLElement>('scenePosXValue');
@@ -418,6 +433,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const shadowAngleValue = must<HTMLElement>('sceneShadowAngleValue');
   const shadowDistanceValue = must<HTMLElement>('sceneShadowDistanceValue');
   const shadowBaseValue = must<HTMLElement>('sceneShadowBaseValue');
+  const shadowColorValue = must<HTMLElement>('sceneShadowColorValue');
   const effectsToggle = must<HTMLInputElement>('sceneEffectsToggle');
   const effectsSwitchText = must<HTMLElement>('sceneEffectsSwitchText');
   const effectsResetBtn = must<HTMLButtonElement>('sceneEffectsReset');
@@ -625,6 +641,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     shadowAngleInput.value = String(Math.round(a.shadow.angle));
     shadowDistanceInput.value = String(Math.round(a.shadow.offset * 100));
     shadowBaseInput.value = String(Math.round(a.shadow.base * 100));
+    shadowColorInput.value = a.shadow.color;
     fitSelect.value = a.fit;
     backdropInput.value = state.backdrop;
     sizeSelect.value = state.sizePresetId;
@@ -636,11 +653,14 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     shadowAngleValue.textContent = `${a.shadow.angle > 0 ? '+' : ''}${Math.round(a.shadow.angle)}°`;
     shadowDistanceValue.textContent = `${Math.round(a.shadow.offset * 100)}%`;
     shadowBaseValue.textContent = `${Math.round(a.shadow.base * 100)}%`;
+    shadowColorValue.textContent = a.shadow.color.toUpperCase();
     shadowOpacityInput.disabled = !a.shadow.enabled;
     shadowBlurInput.disabled = !a.shadow.enabled;
     shadowAngleInput.disabled = !a.shadow.enabled;
     shadowDistanceInput.disabled = !a.shadow.enabled;
     shadowBaseInput.disabled = !a.shadow.enabled;
+    shadowColorInput.disabled = !a.shadow.enabled;
+    shadowColorDefaultBtn.disabled = !a.shadow.enabled;
     stageEl.dataset.shadows = a.shadow.enabled ? 'on' : 'off';
     syncEffectsControls();
     updateStageMeta();
@@ -1305,6 +1325,17 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       sync: true,
       interactive: true,
     });
+  });
+  shadowColorInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { color: shadowColorInput.value }), {
+      sync: true,
+      interactive: true,
+      force: true,
+    });
+  });
+  shadowColorDefaultBtn.addEventListener('click', () => {
+    applyState(updateShadow(state, { color: DEFAULT_SHADOW_COLOR }), { sync: true, force: true });
+    setStatus('Shadow colour reset to default.');
   });
   fitSelect.addEventListener('change', () => {
     applyState(updateAdjustments(state, { fit: fitSelect.value === 'contain' ? 'contain' : 'cover' }), { sync: true });

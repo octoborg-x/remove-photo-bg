@@ -3,7 +3,7 @@
 // Thumbnails are plain <img> elements (the browser fetches them only when the
 // card scrolls into view). Full backgrounds are decoded on demand and kept in a
 // small LRU so flicking between scenes does not re-download them, while the
-// Free Pack's twelve 1600 px WebPs never all sit in memory at once.
+// Free Pack's fifteen 1600 px WebPs never all sit in memory at once.
 
 export type SceneBackgroundImage = ImageBitmap | HTMLImageElement;
 

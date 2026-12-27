@@ -2,11 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
   ADJUSTMENT_LIMITS,
   DEFAULT_ADJUSTMENTS,
+  DEFAULT_SHADOW_COLOR,
   SCENE_SIZE_PRESETS,
   anchorShadow,
   backgroundRect,
   clampAdjustments,
   fitWithin,
+  normalizeShadowColor,
   productRect,
   resolveOutputSize,
   shadowPlan,
@@ -82,6 +84,17 @@ describe('productRect', () => {
   });
 });
 
+describe('normalizeShadowColor', () => {
+  it('keeps a valid six-digit colour and lowercases it', () => {
+    expect(normalizeShadowColor('#3A7BD5')).toBe('#3a7bd5');
+  });
+
+  it('falls back to the default black for malformed values', () => {
+    expect(normalizeShadowColor('red')).toBe(DEFAULT_SHADOW_COLOR);
+    expect(normalizeShadowColor(undefined)).toBe(DEFAULT_SHADOW_COLOR);
+  });
+});
+
 describe('clampAdjustments', () => {
   it('clamps offsets, scale and shadow multipliers to their limits', () => {
     const clamped = clampAdjustments(
@@ -89,7 +102,15 @@ describe('clampAdjustments', () => {
         offsetX: 5,
         offsetY: -5,
         scale: 9,
-        shadow: { enabled: true, opacity: 9, blur: -2, offset: 9, angle: 400, base: 5 },
+        shadow: {
+          enabled: true,
+          opacity: 9,
+          blur: -2,
+          offset: 9,
+          angle: 400,
+          base: 5,
+          color: '#000000',
+        },
       }),
     );
     expect(clamped.offsetX).toBe(ADJUSTMENT_LIMITS.offset);
@@ -179,7 +200,17 @@ describe('shadowPlan', () => {
     const base = shadowPlan(shadow, adjust(), { height: 600 })!;
     const doubled = shadowPlan(
       shadow,
-      adjust({ shadow: { enabled: true, opacity: 2, blur: 2, offset: 2, angle: 0, base: 0.5 } }),
+      adjust({
+        shadow: {
+          enabled: true,
+          opacity: 2,
+          blur: 2,
+          offset: 2,
+          angle: 0,
+          base: 0.5,
+          color: '#000000',
+        },
+      }),
       { height: 600 },
     )!;
     expect(doubled.ambient.opacity).toBeCloseTo(base.ambient.opacity * 2, 4);

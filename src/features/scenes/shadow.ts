@@ -72,23 +72,37 @@ export function boxBlurAlpha(
   return out;
 }
 
+/** Parses a `#rrggbb` shadow tint; black is used for anything malformed. */
+export function shadowColorRgb(color: string): { r: number; g: number; b: number } {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!match) return { r: 0, g: 0, b: 0 };
+  return {
+    r: parseInt(match[1], 16),
+    g: parseInt(match[2], 16),
+    b: parseInt(match[3], 16),
+  };
+}
+
 /**
- * RGBA pixels for a black shadow: the blurred silhouette in the alpha channel.
- * The mask is at the product's aspect ratio, so the shadow follows the subject
- * instead of a rectangle around it.
+ * RGBA pixels for a tinted shadow: the blurred silhouette in the alpha channel,
+ * the chosen colour in the RGB channels (black by default). The mask is at the
+ * product's aspect ratio, so the shadow follows the subject instead of a
+ * rectangle around it.
  */
 export function shadowMaskRgba(
   alpha: Uint8ClampedArray | Float32Array,
   width: number,
   height: number,
   radius: number,
+  color: string = '#000000',
 ): Uint8ClampedArray {
+  const { r, g, b } = shadowColorRgb(color);
   const blurred = boxBlurAlpha(alpha, width, height, radius);
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < blurred.length; i++) {
-    rgba[i * 4] = 0;
-    rgba[i * 4 + 1] = 0;
-    rgba[i * 4 + 2] = 0;
+    rgba[i * 4] = r;
+    rgba[i * 4 + 1] = g;
+    rgba[i * 4 + 2] = b;
     rgba[i * 4 + 3] = blurred[i];
   }
   return rgba;

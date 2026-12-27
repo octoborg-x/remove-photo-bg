@@ -123,8 +123,17 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toMatch(
       /activeProduct !== lastActiveProduct\) previewSourceChosen = false/,
     );
+    expect(AUTOMATION_PANEL).toMatch(/<option value="active">Studio cut-out<\/option>/);
+    expect(AUTOMATION_PANEL).not.toMatch(/<option value="scenes">Scenes<\/option>/);
+    expect(AUTOMATION_PANEL).toContain('Waiting for the current photo cut-out');
+    expect(AUTOMATION_PANEL).toContain('id="autoSocialCustomDefault"');
+    expect(AUTOMATION_PANEL).toMatch(/specs\.push\(\{ label: `custom-/);
+    expect(AUTOMATION_PANEL).toMatch(/if \(editorSync\) \{\s*editorSync = false;/);
     expect(AUTOMATION_PANEL).toMatch(
-      /<option value="active">Studio cut-out<\/option>\s*<option value="scenes">Scenes<\/option>/,
+      /applyStudioSceneSettings\(\);\s*bundle\.sceneEnabled = true;/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(
+      /sceneControlsEl\.addEventListener\('input', takeOverSceneSource, true\)/,
     );
     expect(AUTOMATION_PANEL).toMatch(/function updateCustomSocialDims\(\)/);
     expect(AUTOMATION_PANEL).toMatch(/customWidth: soc\.customWidth/);

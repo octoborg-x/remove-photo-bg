@@ -324,7 +324,6 @@ function template(): string {
               <span>Preview</span>
               <select id="automationSampleSelect" aria-label="Preview source">
                 <option value="active">Studio cut-out</option>
-                <option value="scenes">Scenes</option>
               </select>
             </label>
           </div>
@@ -655,6 +654,48 @@ function template(): string {
             </div>
           </details>
 
+          <!-- Custom output dimensions, independent of the Social preset -->
+          <div class="automationCustomDims">
+            <div class="automationGroupHead">
+              <p class="automationGroupLabel">Custom dimensions</p>
+              <button
+                id="autoSocialCustomDefault"
+                type="button"
+                class="automationMiniBtn"
+                title="Clear custom dimensions and use the default size"
+              >
+                Default
+              </button>
+            </div>
+            <div class="automationSplitRow">
+              <label class="automationField" for="autoSocialCustomWidth">
+                <span>Width</span>
+                <input
+                  id="autoSocialCustomWidth"
+                  type="number"
+                  min="1"
+                  max="8192"
+                  step="1"
+                  placeholder="Auto"
+                />
+              </label>
+              <label class="automationField" for="autoSocialCustomHeight">
+                <span>Height</span>
+                <input
+                  id="autoSocialCustomHeight"
+                  type="number"
+                  min="1"
+                  max="8192"
+                  step="1"
+                  placeholder="Auto"
+                />
+              </label>
+            </div>
+            <p class="automationSmallHint">
+              Adds a custom size beside the Social sizes; leave both empty to use the scene or photo size.
+            </p>
+          </div>
+
           <!-- Social Preselections -->
           <details id="automationSocialSection" class="automationAcc" data-sync="off" open>
             <summary class="automationAccHead">
@@ -665,35 +706,6 @@ function template(): string {
               Synced with the current Studio editor tools.
             </p>
             <div id="automationSocialBody" class="automationAccBody">
-              <p class="automationGroupLabel">Custom dimensions</p>
-              <div class="automationSplitRow">
-                <label class="automationField" for="autoSocialCustomWidth">
-                  <span>Width</span>
-                  <input
-                    id="autoSocialCustomWidth"
-                    type="number"
-                    min="1"
-                    max="8192"
-                    step="1"
-                    placeholder="Auto"
-                  />
-                </label>
-                <label class="automationField" for="autoSocialCustomHeight">
-                  <span>Height</span>
-                  <input
-                    id="autoSocialCustomHeight"
-                    type="number"
-                    min="1"
-                    max="8192"
-                    step="1"
-                    placeholder="Auto"
-                  />
-                </label>
-              </div>
-              <p class="automationSmallHint">
-                Leave both empty to use the scene size, or the photo size when no scene is enabled.
-              </p>
-
               <label class="automationField" for="autoSocialPlatform">
                 <span>Platform</span>
                 <select id="autoSocialPlatform">${socialOpts}</select>
@@ -860,6 +872,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const socialPlatformSelect = must<HTMLSelectElement>('#autoSocialPlatform');
   const socialCustomWidthInput = must<HTMLInputElement>('#autoSocialCustomWidth');
   const socialCustomHeightInput = must<HTMLInputElement>('#autoSocialCustomHeight');
+  const socialCustomDefaultBtn = must<HTMLButtonElement>('#autoSocialCustomDefault');
   const socialFormatsEl = must<HTMLElement>('#autoSocialFormats');
 
   const bundle: AutomationPreselectionBundle = initialBundle();
@@ -1039,11 +1052,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   }
 
   function setEditorSync(on: boolean): void {
-    editorSync = on;
     if (on) {
+      previewSourceChosen = false;
       applyStudioSceneSettings();
       applyStudioSocialSettings();
+    } else if (!previewSourceChosen) {
+      // Detaching from the live Studio mirror must keep the scene that is on
+      // screen instead of falling back to the bundle's stale default.
+      const studio = options.getStudioScene?.() ?? null;
+      if (studio?.enabled) {
+        applyStudioSceneSettings();
+        bundle.sceneEnabled = true;
+      }
+      applyStudioSocialSettings();
+      previewSourceChosen = true;
     }
+    editorSync = on;
     applySyncUi();
     syncControlsToUi();
     schedulePreviewRender();
@@ -1108,8 +1132,6 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
         const nextIds = new Set(bundle.social.formatIds);
         if (cb.checked) {
           nextIds.add(fmt.id);
-          bundle.social.customWidth = null;
-          bundle.social.customHeight = null;
         } else {
           nextIds.delete(fmt.id);
         }
@@ -1150,7 +1172,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     // Scene
     const s = bundle.scene;
     const sceneState = previewScene();
-    const fromStudio = sampleSelect.value === 'active' && Boolean(options.getStudioScene?.()?.enabled);
+    const fromStudio = !previewSourceChosen && Boolean(options.getStudioScene?.()?.enabled);
     sceneEnabledInput.checked = bundle.sceneEnabled;
     sceneControlsEl.dataset.disabled = String(!bundle.sceneEnabled);
     for (const ctrl of sceneControlsEl.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) {
@@ -1199,11 +1221,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       bundle.social.customHeight === null ? '' : String(bundle.social.customHeight);
     const sizeCount = bundle.social.formatIds.length;
     socialMetaEl.textContent =
-      bundle.social.customWidth && bundle.social.customHeight
-        ? `${bundle.social.customWidth}×${bundle.social.customHeight}`
-        : sizeCount > 0
-          ? `${platform.label} · ${sizeCount}`
-          : 'Auto';
+      sizeCount > 0 ? `${platform.label} · ${sizeCount}` : 'No social sizes';
     renderSocialFormats();
 
     // Active studio cut-out option: a fresh cut-out becomes the default preview
@@ -1211,11 +1229,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const activeProduct = allowExternal ? options.getProduct?.() ?? null : null;
     if (activeProduct && activeProduct !== lastActiveProduct) previewSourceChosen = false;
     lastActiveProduct = activeProduct;
-    const hasActive = Boolean(activeProduct);
-    const activeOpt = sampleSelect.querySelector<HTMLOptionElement>('option[value="active"]');
-    if (activeOpt) activeOpt.disabled = !hasActive;
-    if (!previewSourceChosen) sampleSelect.value = hasActive ? 'active' : 'scenes';
-    if (sampleSelect.value === 'active' && !hasActive) sampleSelect.value = 'scenes';
+    sampleSelect.value = 'active';
     renderDimsCarousel();
     renderSceneCarousel();
   }
@@ -1225,12 +1239,12 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   }
 
   /**
-   * The "Studio cut-out" source mirrors the Photo tab: when that tab has a
-   * composite scene active, the preview uses it instead of the Automation
-   * preselection. "Scenes" keeps the Automation scene carousel in charge.
+   * The preview mirrors the Photo tab until the user touches an Automation scene
+   * control; after that the Automation preselection is in charge, so the control
+   * they just moved is the one the preview and batch use.
    */
   function previewScene(): { enabled: boolean; settings: ScenePresetSettings } {
-    if (sampleSelect.value === 'active') {
+    if (!previewSourceChosen) {
       const studio = options.getStudioScene?.() ?? null;
       if (studio?.enabled) return studio;
     }
@@ -1247,9 +1261,22 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
    * control the user just moved is the one the preview and batch use.
    */
   function takeOverSceneSource(): void {
-    if (sampleSelect.value !== 'active') return;
+    if (previewSourceChosen && !editorSync) return;
+    // While the preview follows the Studio, the Automation bundle still holds its
+    // own defaults. Seed it with the scene on screen first, so the control the
+    // user just moved edits that scene instead of jumping to the first default.
+    const studio = options.getStudioScene?.() ?? null;
+    if (!previewSourceChosen && studio?.enabled) {
+      applyStudioSceneSettings();
+      bundle.sceneEnabled = true;
+    }
     previewSourceChosen = true;
-    sampleSelect.value = 'scenes';
+    // A manual scene choice means the Automation preselection is authoritative;
+    // otherwise a later refresh re-applies the Studio scene and resets it.
+    if (editorSync) {
+      editorSync = false;
+      applySyncUi();
+    }
     sceneCarouselSignature = '';
     renderSceneCarousel();
   }
@@ -1325,10 +1352,9 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       const label = createEl('span', 'automationSceneLabel', scene.name);
       card.append(img, label);
       card.addEventListener('click', () => {
+        takeOverSceneSource();
         bundle.scene.sceneId = scene.id;
         bundle.sceneEnabled = true;
-        previewSourceChosen = true;
-        sampleSelect.value = 'scenes';
         syncControlsToUi();
         schedulePreviewRender();
         setFeedback(`Scene preview: ${scene.name}.`);
@@ -1369,22 +1395,23 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const ctx = previewCanvas.getContext('2d');
     if (!ctx) return;
 
+    const drawWaiting = (): void => {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = 'rgba(51, 65, 85, 0.85)';
+      ctx.font = '600 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Waiting for the current photo cut-out…', width / 2, height / 2);
+      previewStageEl.dataset.transparent = 'true';
+    };
+
     if (sceneState.enabled) {
       const scene = sceneById(sceneState.settings.sceneId) ?? defaultScene();
       const bgImg = await sceneAssets.get(scene.background);
       if (token !== renderToken) return;
       if (!product) {
-        ctx.fillStyle = sceneState.settings.backdrop;
-        ctx.fillRect(0, 0, width, height);
-        if (bgImg) {
-          const bgW = bgImg instanceof HTMLImageElement ? bgImg.naturalWidth : bgImg.width;
-          const bgH = bgImg instanceof HTMLImageElement ? bgImg.naturalHeight : bgImg.height;
-          const scale = Math.max(width / bgW, height / bgH);
-          const drawW = bgW * scale;
-          const drawH = bgH * scale;
-          ctx.drawImage(bgImg, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
-        }
-        previewStageEl.dataset.transparent = 'false';
+        drawWaiting();
         return;
       }
       const bgW = bgImg ? (bgImg instanceof HTMLImageElement ? bgImg.naturalWidth : bgImg.width) : 0;
@@ -1422,11 +1449,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
       previewStageEl.dataset.transparent = 'true';
     }
     if (!product) {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
-      ctx.font = '600 16px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('No Studio cut-out', width / 2, height / 2);
+      drawWaiting();
       return;
     }
     const pad = 0.08;
@@ -1511,26 +1534,20 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const format: ExportFormat = sceneState.enabled
       ? (sceneState.settings.format as ExportFormat)
       : bundle.photo.format;
-    if (bundle.social.customWidth && bundle.social.customHeight) {
-      return [
-        {
-          label: `custom-${bundle.social.customWidth}x${bundle.social.customHeight}`,
-          width: bundle.social.customWidth,
-          height: bundle.social.customHeight,
-          format,
-        },
-      ];
-    }
     const platform = socialPlatformById(bundle.social.platformId) ?? defaultSocialPlatform();
     const formats = platform.formats.filter((f) => bundle.social.formatIds.includes(f.id));
-    if (formats.length > 0) {
-      return formats.map((f) => ({
-        label: `${platform.id}-${f.id}`,
-        width: f.width,
-        height: f.height,
-        format,
-      }));
+    const specs: BatchOutputSpec[] = formats.map((f) => ({
+      label: `${platform.id}-${f.id}`,
+      width: f.width,
+      height: f.height,
+      format,
+    }));
+    const customW = bundle.social.customWidth;
+    const customH = bundle.social.customHeight;
+    if (customW && customH && !specs.some((s) => s.width === customW && s.height === customH)) {
+      specs.push({ label: `custom-${customW}x${customH}`, width: customW, height: customH, format });
     }
+    if (specs.length > 0) return specs;
     if (sceneState.enabled) {
       const size = sizePresetById(sceneState.settings.sizePresetId);
       return [
@@ -1982,8 +1999,10 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     schedulePreviewRender();
   });
 
-  sceneControlsEl.addEventListener('input', takeOverSceneSource);
-  sceneControlsEl.addEventListener('change', takeOverSceneSource);
+  // Capture phase: seed the bundle from the scene on screen before the control's
+  // own handler writes the user's change, so the takeover edits that scene.
+  sceneControlsEl.addEventListener('input', takeOverSceneSource, true);
+  sceneControlsEl.addEventListener('change', takeOverSceneSource, true);
 
   engineSyncToggle.addEventListener('click', () => setEngineSync(!engineSync));
   editorSyncToggle.addEventListener('click', () => setEditorSync(!editorSync));
@@ -2208,20 +2227,26 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (rawWidth && rawHeight && Number.isFinite(width) && Number.isFinite(height)) {
       bundle.social.customWidth = Math.round(Math.min(8192, Math.max(1, width)));
       bundle.social.customHeight = Math.round(Math.min(8192, Math.max(1, height)));
-      bundle.social.formatIds = [];
-      syncControlsToUi();
     } else {
       bundle.social.customWidth = null;
       bundle.social.customHeight = null;
-      socialMetaEl.textContent = 'Auto';
-      dimsSignature = '';
-      renderDimsCarousel();
     }
+    dimsSignature = '';
+    renderDimsCarousel();
     schedulePreviewRender();
   }
 
   socialCustomWidthInput.addEventListener('input', updateCustomSocialDims);
   socialCustomHeightInput.addEventListener('input', updateCustomSocialDims);
+  socialCustomDefaultBtn.addEventListener('click', () => {
+    bundle.social.customWidth = null;
+    bundle.social.customHeight = null;
+    syncControlsToUi();
+    dimsSignature = '';
+    renderDimsCarousel();
+    schedulePreviewRender();
+    setFeedback('Custom dimensions cleared — using the default size.');
+  });
 
   addImagesBtn.addEventListener('click', () => filesInput.click());
   addFolderBtn.addEventListener('click', () => folderInput.click());

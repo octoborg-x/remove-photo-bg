@@ -736,7 +736,7 @@ try {
         !automationMenuFrame.inPanel &&
         automationMenuFrame.startInTitle &&
         automationMenuFrame.dimsInMeta &&
-        automationMenuFrame.previewSources.join('|') === 'Studio cut-out|Scenes' &&
+        automationMenuFrame.previewSources.join('|') === 'Studio cut-out' &&
         automationMenuFrame.hasSceneCarousel &&
         automationMenuFrame.visible &&
         automationMenuFrame.opened &&
@@ -2785,6 +2785,39 @@ try {
       () => document.getElementById('photoTextPanel')?.hidden === true,
       { timeout: 10000 },
     );
+
+    // Opening Shadow and Effects on a phone used to grow the page to a second
+    // blank screen. The studio must stay viewport-height and the panel must not
+    // grow; the longer tool content scrolls inside .photoSidebarBody instead.
+    const mobileOverflow = await page.evaluate(async () => {
+      const doc = document.documentElement;
+      const panel = document.getElementById('panelStep');
+      const accs = ['sidebarShadowAcc', 'sidebarEffectsAcc'].map((id) => document.getElementById(id));
+      const prev = accs.map((a) => a?.open);
+      const before = { doc: doc.scrollHeight, inner: window.innerHeight, panel: panel.scrollHeight };
+      for (const a of accs) if (a) a.open = true;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const body = document.querySelector('.photoSidebarBody');
+      const after = {
+        doc: doc.scrollHeight,
+        inner: window.innerHeight,
+        panel: panel.scrollHeight,
+        bodyScroll: body.scrollHeight,
+        bodyClient: body.clientHeight,
+      };
+      accs.forEach((a, i) => {
+        if (a) a.open = prev[i];
+      });
+      return { before, after };
+    });
+    record(
+      'on a phone opening Shadow and Effects keeps the studio inside the viewport',
+      mobileOverflow.after.doc <= mobileOverflow.after.inner + 2 &&
+        Math.abs(mobileOverflow.after.panel - mobileOverflow.before.panel) <= 1 &&
+        mobileOverflow.after.bodyScroll > mobileOverflow.after.bodyClient,
+      `doc ${mobileOverflow.before.doc}->${mobileOverflow.after.doc}/${mobileOverflow.after.inner} panel ${mobileOverflow.before.panel}->${mobileOverflow.after.panel} body ${mobileOverflow.after.bodyScroll}/${mobileOverflow.after.bodyClient}`,
+    );
+
     await page.setViewport({ width: 1280, height: 900 });
     await new Promise((r) => setTimeout(r, 300));
 
@@ -3039,7 +3072,7 @@ try {
         toggle.checked = true;
         toggle.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      for (let i = 0; i < 200 && document.querySelectorAll('#sceneGallery .sceneCard').length < 20; i += 1) {
+      for (let i = 0; i < 200 && document.querySelectorAll('#sceneGallery .sceneCard').length < 15; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       const body = document.querySelector('.photoSidebarBody');
@@ -3066,8 +3099,8 @@ try {
       scene: document.querySelector('.photoSidebar .sceneScroll')?.scrollTop ?? 0,
     }));
     record(
-      'the scene gallery scrolls the sidebar body so the device upload and all 20 scene cards are reachable',
-      sceneStart.cards === 20 &&
+      'the scene gallery scrolls the sidebar body so the device upload and all 15 scene cards are reachable',
+      sceneStart.cards === 15 &&
         !sceneStart.premiumSection &&
         sceneStart.overflow === 'visible' &&
         sceneStart.maxHeight === 'none' &&

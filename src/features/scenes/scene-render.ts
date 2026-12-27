@@ -88,9 +88,10 @@ function drawShadowLayer(
   mctx.imageSmoothingEnabled = true;
   mctx.imageSmoothingQuality = 'high';
   mctx.drawImage(input.product, 0, 0, maskWidth, maskHeight);
-  // Tint the silhouette black while keeping its shape in the alpha channel.
+  // Tint the silhouette with the shadow colour while keeping its shape in the
+  // alpha channel.
   mctx.globalCompositeOperation = 'source-in';
-  mctx.fillStyle = '#000000';
+  mctx.fillStyle = layer.color;
   mctx.fillRect(0, 0, maskWidth, maskHeight);
   mctx.globalCompositeOperation = 'source-over';
 
@@ -113,7 +114,7 @@ function drawShadowLayer(
     }
   }
   if (maxX < minX || maxY < minY) return;
-  image.data.set(shadowMaskRgba(alpha, maskWidth, maskHeight, layer.blur * scale));
+  image.data.set(shadowMaskRgba(alpha, maskWidth, maskHeight, layer.blur * scale, layer.color));
   mctx.putImageData(image, 0, 0);
 
   // Anchor on the silhouette's own base, not the canvas edge: a cut-out with

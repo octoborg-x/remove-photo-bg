@@ -135,10 +135,12 @@ horizontal export bar is the only place it flex-grows); on phones the Scene and
 Export accordions tighten their gaps and hide an empty status line. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom.
-Shadow controls are opacity, blur, angle, distance and base: `shadowPlan` rotates
+Shadow controls are opacity, blur, angle, distance, base and colour: `shadowPlan` rotates
 the scene's cast vector by the user's angle, and `anchorShadow` pins both layers
 to the opaque silhouette's own bottom edge so transparent padding cannot leave a
-gap between the product and its shadow. A crop, resize or retouch calls
+gap between the product and its shadow. The colour picker (`#sceneShadowColor`)
+tints the mask through `shadowMaskRgba`; black is the default and the
+`Default` button (`#sceneShadowColorDefault`) restores it. A crop, resize or retouch calls
 `scenePanel.refreshProduct(true)`, which invalidates the cached product even
 when the canvas identity is unchanged, so Scene always composites the edited
 cut-out.
@@ -196,14 +198,14 @@ switch, and custom dimensions and platform presets are both active at once (no
 "Enable custom" gate).
 
 There is **no premium tier**: `PREMIUM_PACKS`, `PREMIUM_SCENES`, the locked
-cards and the premium badge are gone. The eight concept scenes that used to be
-locked (Ramadan, Eid, national celebration, seasonal botanical, Moroccan riad,
-professional studio, lifestyle home, luxury editorial) were re-rendered at
-1600 × 1200 from the owner-supplied concepts and ship in the Free Pack as
-`free-events-*` and `free-interiors-*`, so the catalog is 20 free scenes across
-six categories (`cosmetics`, `electronics`, `fashion`, `food`, `events`,
-`interiors`). Every scene is selectable; do not reintroduce a locked card
-without a real entitlement and export path.
+cards and the premium badge are gone. The concept scenes that used to be locked
+were re-rendered at 1600 × 1200 from the owner-supplied concepts and ship in the
+Free Pack as `free-events-*` and `free-interiors-*`. The Ramadan, Eid,
+national-celebration, beige-stone and kitchen scenes were later removed, so the
+catalog is **15 free scenes** across six categories (two `cosmetics`, three
+`electronics`, three `fashion`, two `food`, one `events`, four `interiors`).
+Every scene is selectable; do not reintroduce a locked card without a real
+entitlement and export path.
 
 ## Automation tab (preset library)
 
@@ -246,15 +248,21 @@ never pushes them into the Photo, Scene or Export tabs.
 The workspace is two blocks: the preview block (`#automationStageCol`, with the
 batch bar, the dimension strip, the live preview and the scene strip) and the
 preselections/batch sidebar (`#automationSidebar`). The preview source select
-(`#automationSampleSelect`) reads `Studio cut-out` or `Scenes`. `Studio cut-out`
-mirrors the Photo tab: when that tab has a scene enabled, `previewScene()` takes
-its settings (`getStudioScene`) so the preview **and the batch output** composite
-with the scene the user sees in Photo; otherwise the Automation preselection
-applies. Moving a Scene control or picking a scene card switches the source to
-`Scenes`, so the control the user just moved is the one that is used. The scene
-strip is always visible (it is no longer hidden behind the source select) and
-`renderSceneCarousel` highlights the effective scene, showing `Studio · <name>`
-in the Scene accordion while it follows Photo.
+(`#automationSampleSelect`) has a single `Studio cut-out` option; until a
+cut-out exists the preview draws "Waiting for the current photo cut-out…".
+`previewScene()` mirrors the Photo tab: when that tab has a scene enabled, it
+takes its settings (`getStudioScene`) so the preview **and the batch output**
+composite with the scene the user sees in Photo; otherwise the Automation
+preselection applies. Moving a Scene control or picking a scene card calls
+`takeOverSceneSource()`, which first seeds the bundle from the scene on screen
+(`applyStudioSceneSettings`) and then detaches, so the control the user just
+moved edits that scene instead of jumping back to the first default. The scene
+strip is always visible and `renderSceneCarousel` highlights the effective
+scene, showing `Studio · <name>` in the Scene accordion while it follows Photo.
+Custom output dimensions now live in their own `automationCustomDims` block
+(outside the Social accordion), with a `Default` button (`#autoSocialCustomDefault`);
+a custom size is appended beside the selected Social sizes rather than replacing
+them, so a batch can export both.
 
 On phones (≤960px) the blocks stack and both collapse from their header chevron
 (`#automationStageCollapse`, `#automationSidebarCollapse`, `data-collapsed`), and

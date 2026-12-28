@@ -113,7 +113,7 @@ export function initCompareSliders(root: ParentNode = document): void {
       figure.style.setProperty('--before-zoom', String(next / 100));
       if (grip && zoomRange) {
         const multiplier = next / 100;
-        const label = Number.isInteger(multiplier) ? String(multiplier) : multiplier.toFixed(1);
+        const label = String(Number(multiplier.toFixed(1)));
         grip.textContent = `×${label}`;
         grip.title = `Original zoom ×${label} — click to cycle ×2, ×3, ×5, ×10; drag to move the split`;
         grip.setAttribute(

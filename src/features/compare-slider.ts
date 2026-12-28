@@ -12,10 +12,19 @@ export function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
 }
 
-/** Clamps a before-side zoom percentage to 0–200, rounded to the 1% step. */
+/** Clamps a before-side zoom percentage to 0–1000, rounded to the 1% step. */
 export function clampZoom(value: number): number {
   if (!Number.isFinite(value)) return 100;
-  return Math.max(0, Math.min(200, Math.round(value)));
+  return Math.max(0, Math.min(1000, Math.round(value)));
+}
+
+/** The centre grip cycles through these multipliers: ×1 → ×2 → ×3 → ×5 → ×10 → ×1. */
+export const COMPARE_ZOOM_STEPS: readonly number[] = [100, 200, 300, 500, 1000];
+
+/** The next zoom percentage after `current`, wrapping from ×10 back to ×1. */
+export function nextCompareZoom(current: number): number {
+  const value = clampZoom(current);
+  return COMPARE_ZOOM_STEPS.find((step) => step > value) ?? COMPARE_ZOOM_STEPS[0];
 }
 
 export type GestureAxis = 'none' | 'horizontal' | 'vertical';
@@ -93,21 +102,36 @@ export function initCompareSliders(root: ParentNode = document): void {
 
     // The before-side zoom lives over the stage. Stop its gestures from
     // reaching the divider drag underneath; the hand glyph is only a sign.
+    const grip = stage.querySelector<HTMLElement>('.compareGrip');
     const zoom = figure.querySelector<HTMLElement>('.compareZoom');
-    if (zoom) {
-      const zoomRange = zoom.querySelector<HTMLInputElement>('.compareZoomRange');
-      const zoomValue = zoom.querySelector<HTMLElement>('.compareZoomValue');
-      const applyZoom = (value: number): void => {
-        const next = clampZoom(value);
-        if (zoomRange) zoomRange.value = String(next);
-        if (zoomValue) zoomValue.textContent = `${next}%`;
-        figure.style.setProperty('--before-zoom', String(next / 100));
-        clampPan();
-      };
-      if (zoomRange) {
-        applyZoom(Number(zoomRange.value));
-        zoomRange.addEventListener('input', () => applyZoom(Number(zoomRange.value)));
+    const zoomRange = zoom?.querySelector<HTMLInputElement>('.compareZoomRange') ?? null;
+    const zoomValue = zoom?.querySelector<HTMLElement>('.compareZoomValue') ?? null;
+    const applyZoom = (value: number): void => {
+      const next = clampZoom(value);
+      if (zoomRange) zoomRange.value = String(next);
+      if (zoomValue) zoomValue.textContent = `${next}%`;
+      figure.style.setProperty('--before-zoom', String(next / 100));
+      if (grip && zoomRange) {
+        const multiplier = next / 100;
+        const label = Number.isInteger(multiplier) ? String(multiplier) : multiplier.toFixed(1);
+        grip.textContent = `×${label}`;
+        grip.title = `Original zoom ×${label} — click to cycle ×2, ×3, ×5, ×10; drag to move the split`;
+        grip.setAttribute(
+          'aria-label',
+          `Compare split. Original zoom ×${label}. Click to cycle the zoom; drag to move.`,
+        );
       }
+      clampPan();
+    };
+    const cycleZoom = (): void => {
+      if (!zoomRange) return;
+      applyZoom(nextCompareZoom(Number(zoomRange.value)));
+    };
+    if (zoomRange) {
+      applyZoom(Number(zoomRange.value));
+      zoomRange.addEventListener('input', () => applyZoom(Number(zoomRange.value)));
+    }
+    if (zoom) {
       zoom.querySelectorAll<HTMLButtonElement>('[data-compare-zoom]').forEach((button) => {
         button.addEventListener('click', () => {
           const delta = button.dataset.compareZoom === 'in' ? 1 : -1;
@@ -193,6 +217,61 @@ export function initCompareSliders(root: ParentNode = document): void {
       range.value = String(Math.round(pct));
       apply(pct);
     };
+    // The centre grip is both a split handle and a zoom button. A short press
+    // cycles ×1 → ×2 → ×3 → ×5 → ×10 → ×1; a horizontal drag moves the split.
+    if (grip && zoomRange) {
+      grip.setAttribute('role', 'button');
+      grip.tabIndex = 0;
+      let gripPointer = -1;
+      let gripStartX = 0;
+      let gripMoved = false;
+      grip.addEventListener('pointerdown', (e) => {
+        if (brushActive()) return;
+        if (figure.dataset.compareOn === 'false') return;
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        gripPointer = e.pointerId;
+        gripStartX = e.clientX;
+        gripMoved = false;
+        try {
+          grip.setPointerCapture(e.pointerId);
+        } catch {
+          // Capture is an optimisation; the button still receives the gesture.
+        }
+      });
+      grip.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== gripPointer) return;
+        if (!gripMoved && Math.abs(e.clientX - gripStartX) <= 3) return;
+        gripMoved = true;
+        e.preventDefault();
+        e.stopPropagation();
+        figure.dataset.dragging = 'true';
+        setFromPointer(e.clientX);
+      });
+      const endGrip = (e: PointerEvent, cancelled = false): void => {
+        if (e.pointerId !== gripPointer) return;
+        gripPointer = -1;
+        figure.dataset.dragging = 'false';
+        if (!cancelled && !gripMoved) cycleZoom();
+      };
+      grip.addEventListener('pointerup', (e) => endGrip(e));
+      grip.addEventListener('pointercancel', (e) => endGrip(e, true));
+      // Keyboard activation reports detail 0. Pointer clicks are handled on
+      // pointerup so a drag that starts on the grip is never also a zoom step.
+      grip.addEventListener('click', (e) => {
+        if (e.detail !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        cycleZoom();
+      });
+      grip.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        cycleZoom();
+      });
+    }
     const divider = stage.querySelector<HTMLElement>('.compareDivider');
     divider?.addEventListener('pointerdown', (e) => {
       if (brushActive()) return;

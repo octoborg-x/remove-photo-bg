@@ -7,17 +7,19 @@ spec and `PHASE*_REPORT.md` the history.
 
 The Studio keeps three tabs live: Photo, Library and Automation (`STUDIO_TABS`
 and the markup order match). `tabHasEngineControls()` is true for `step`, so the
-console and engine sidebar are available on Photo and close with their toggles
-disabled on Library and Automation. Library and Automation remain interactive
-feature surfaces; do not add `data-empty-tab` or otherwise hide them. The Photo
-tab is the default workspace and owns the result sidebar described below. The
-Automation tab and the Library's "send selected" action share one gear +
-AI-chip icon (`#icon-automation`), so the destination is recognisable in both
-places. The tab strip icons are Photo (a picture with a magic wand and sparkles),
-Library (a folder) and Automation (that gear + AI chip). Each tab colours its icon
-from the logo: Photo cyan, Library blue, Automation purple (`--logo-cyan` /
-`--logo-blue` / `--logo-purple` feed `--tab-accent` in `src/style.css`). The active
-tab underline keeps the shared `--brand-gradient` (cyan → blue → purple).
+engine sidebar belongs to Photo and closes with its toggle disabled on Library
+and Automation. The console is a shared log instead: it stays open across tabs
+and its top-bar toggle remains enabled everywhere. Library and Automation remain
+interactive feature surfaces; do not add `data-empty-tab` or otherwise hide
+them. The Photo tab is the default workspace and owns the result sidebar
+described below. The Automation tab and the Library's "send selected" action
+share one gear + AI-chip icon (`#icon-automation`), so the destination is
+recognisable in both places. The tab strip icons are Photo (a picture with a
+magic wand and sparkles), Library (a folder) and Automation (that gear + AI
+chip). Each tab colours its icon from the logo: Photo cyan, Library blue,
+Automation purple (`--logo-cyan` / `--logo-blue` / `--logo-purple` feed
+`--tab-accent` in `src/style.css`). The active tab underline keeps the shared
+`--brand-gradient` (cyan → blue → purple).
 
 ## Studio chrome
 
@@ -213,23 +215,24 @@ entitlement and export path.
 `preset-types.ts` defines versioned Photo, Scene, Social export and composite
 Automation presets; `preset-schema.ts` validates and normalises every stored
 value; `preset-store.ts` is a localStorage-backed CRUD store under
-`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 batch cap
-(`FREE_BATCH_LIMIT`), the uncapped VIP limit, `checkBatchSize`,
-`AUTOMATION_MAX_CONCURRENCY = 1` and `AUTOMATION_RELEASE_ENABLED = true`. Presets
-store settings only — never source photos, masks, blobs or object URLs; a custom
-scene background is session-only.
+`remove-bg:automation-presets`; `automation-limits.ts` owns the uncapped batch
+limits (`FREE_BATCH_LIMIT` and `VIP_BATCH_LIMIT` are both `Infinity`),
+`checkBatchSize`, `AUTOMATION_MAX_CONCURRENCY = 1` and
+`AUTOMATION_RELEASE_ENABLED = true`. Presets store settings only — never source
+photos, masks, blobs or object URLs; a custom scene background is session-only.
 
 The tab is `#tabAutomation`/`#panelAutomation`, it is live for **every plan**, and
 its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled once the
-queue holds an image and the quote is affordable; an over-cap queue disables it
-and states how many images to remove. The runner asks `main.ts` for one cut-out
+queue holds an image and the quote is affordable; the queue has no image cap on
+either plan. The runner asks `main.ts` for one cut-out
 per item (`cutoutForItem`), composites the preselected Photo/Scene/Social output
 and downloads the batch as a ZIP. A blocked start also raises a toast, so a
-charge or cap failure cannot look like an unresponsive button. A Library item
+charge failure cannot look like an unresponsive button. A Library item
 that already has a cut-out is composited as-is so its crop/retouch/text edits
 survive; a raw image runs the free model through the normal single-image path
 (`runSmoke`), and `automationBatchActive` keeps the user on the Automation tab
-during the run. Free batches stay capped at 5 images; VIP is uncapped. The button
+during the run. Batches are uncapped; the runner still processes one image at a
+time for memory safety. The button
 becomes `Stop batch` while a run is in flight and the queue is locked. The engine
 sidebar's
 `#vipModelSelect` and the Automation Model step's `#automationModelSelect` are the
@@ -528,21 +531,23 @@ position on pointer-up, so the thumb lands where the finger touched.
 
 ## Console & engine controls
 
-The terminal (`#consoleToggle`) and the engine-controls sidebar
-(`#sidebarToggle`) belong to the inference editors: `tabHasEngineControls` is
-true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
-disabled on Scene, Library and Social; on Photo and Bulk they toggle
-independently, and the console keeps streaming a bulk batch's log lines. The
-header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
-that label for the live engine-usage percentage (and back on the next click).
-The pill opens no panel. Usage is sampled every 100 ms
+The terminal (`#consoleToggle`) is a shared log: it stays open across Photo,
+Library and Automation, and its top-bar toggle remains enabled everywhere. The
+engine-controls sidebar (`#sidebarToggle`) belongs to the inference editors:
+`tabHasEngineControls` is true for `step` (and `bulk` when present). It is
+force-closed and its top-bar toggle is disabled on the other tabs. The header
+runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps that
+label for the live engine-usage percentage (and back on the next click). The pill
+opens no panel. Usage is sampled every 100 ms
 (`RUNTIME_LOAD_SAMPLE_MS` in `src/features/background-removal/runtime-load.ts`)
-and moves with momentum toward the engine's busy/idle target, so it starts at 0%
-when idle and glides with real values instead of stepping through coarse
-multiples of ten. The processing bar starts a cached model in the prepare
-band (`initialProcPhase` / `modelCachedOnDevice`), and the worker's
-`cache-check` stage keeps the current phase, so a model already on the device
-never flashes "Download 0%" before its session is built.
+and moves with momentum toward the engine's busy/idle target. Only a photo run
+(`studioView.running || studioView.refining`) counts as busy: model loading is
+excluded, so the chip starts at 0% when the Studio opens and glides with real
+values instead of stepping through coarse multiples of ten. The processing bar
+starts a cached model in the prepare band (`initialProcPhase` /
+`modelCachedOnDevice`), and the worker's `cache-check` stage keeps the current
+phase, so a model already on the device never flashes "Download 0%" before its
+session is built.
 
 ## Photo result stage
 

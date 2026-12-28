@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clampPercent, clampZoom, gestureAxis } from './compare-slider';
+import { clampPercent, clampZoom, gestureAxis, nextCompareZoom } from './compare-slider';
 
 describe('clampPercent', () => {
   it('keeps values inside 0–100', () => {
@@ -20,17 +20,34 @@ describe('clampPercent', () => {
 });
 
 describe('clampZoom', () => {
-  it('keeps zoom inside 0–200 at whole-percent steps', () => {
+  it('keeps zoom inside 0–1000 at whole-percent steps', () => {
     expect(clampZoom(0)).toBe(0);
     expect(clampZoom(100)).toBe(100);
     expect(clampZoom(200)).toBe(200);
+    expect(clampZoom(1000)).toBe(1000);
     expect(clampZoom(42.6)).toBe(43);
   });
 
   it('clamps out-of-range and non-finite values', () => {
     expect(clampZoom(-12)).toBe(0);
-    expect(clampZoom(240)).toBe(200);
+    expect(clampZoom(1200)).toBe(1000);
     expect(clampZoom(Number.NaN)).toBe(100);
+  });
+});
+
+describe('nextCompareZoom', () => {
+  it('cycles ×1 → ×2 → ×3 → ×5 → ×10 → ×1', () => {
+    expect(nextCompareZoom(100)).toBe(200);
+    expect(nextCompareZoom(200)).toBe(300);
+    expect(nextCompareZoom(300)).toBe(500);
+    expect(nextCompareZoom(500)).toBe(1000);
+    expect(nextCompareZoom(1000)).toBe(100);
+  });
+
+  it('moves an arbitrary zoom to the next level', () => {
+    expect(nextCompareZoom(0)).toBe(100);
+    expect(nextCompareZoom(150)).toBe(200);
+    expect(nextCompareZoom(999)).toBe(1000);
   });
 });
 

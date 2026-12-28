@@ -21,7 +21,7 @@ Comprehensive test coverage tracking for SmartCut AI Background Remover.
 
 | Test | File | Status | Notes |
 |------|------|--------|-------|
-| Entitlement tier logic | `src/features/automation/automation-limits.test.ts` | ✅ Pass | Free 5, VIP 50 |
+| Entitlement tier logic | `src/features/automation/automation-limits.test.ts` | ✅ Pass | Uncapped batches |
 | Quota checking | `src/features/automation/automation-limits.test.ts` | ✅ Pass | Daily reset |
 | Batch size validation | `src/features/automation/automation-limits.test.ts` | ✅ Pass | |
 | Model eligibility (free/vip) | `src/features/model-registry/acceptance-tests.ts` | ✅ Pass | |

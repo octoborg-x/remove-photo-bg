@@ -912,10 +912,11 @@ function renderStudioView(): void {
   outputFrameEl?.classList.toggle('is-refining', studioView.refining);
   const engineTab = tabHasEngineControls(studioView.tab);
   if (!engineTab) {
-    setConsoleVisible(false);
     setSidebarCollapsed(true);
   }
-  consoleToggleBtn.disabled = !engineTab;
+  // The console is a shared log, not a Photo-only panel: it stays open across
+  // tabs when the user opened it. The engine sidebar still belongs to Photo.
+  consoleToggleBtn.disabled = false;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
 
   syncUnifiedLayersUi();
@@ -1270,7 +1271,6 @@ const CONSOLE_MIN_PX = 96;
 let consoleHeightPx: number | null = null;
 
 function setConsoleVisible(visible: boolean): void {
-  if (visible && !tabHasEngineControls(studioView.tab)) return;
   studioGridEl.dataset.console = visible ? 'shown' : 'hidden';
   consoleToggleBtn.setAttribute('aria-pressed', String(visible));
   consoleToggleBtn.setAttribute('aria-label', visible ? 'Hide console' : 'Show console');
@@ -2074,7 +2074,7 @@ function renderResultPreview(): void {
         <div class="compareBeforeClip">
           <img class="compareImg compareBefore" alt="Original photo" />
         </div>
-        <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+        <div class="compareDivider"><span class="compareGrip" role="button" tabindex="0" aria-label="Cycle original photo zoom" title="Click to cycle zoom · drag to move the split">↔</span></div>
         <div class="compareZoom" role="group" aria-label="Original photo zoom">
           <span class="comparePanHint" title="Drag the original photo to move it" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -2082,7 +2082,7 @@ function renderResultPreview(): void {
             </svg>
           </span>
           <button class="compareZoomBtn" type="button" data-compare-zoom="out" aria-label="Zoom original out">−</button>
-          <input class="compareZoomRange" type="range" min="0" max="200" step="1" value="100"
+          <input class="compareZoomRange" type="range" min="0" max="1000" step="1" value="100"
             aria-label="Original photo zoom" />
           <span class="compareZoomValue" aria-live="polite">100%</span>
           <button class="compareZoomBtn" type="button" data-compare-zoom="in" aria-label="Zoom original in">+</button>
@@ -6599,9 +6599,11 @@ function updateEnginePill(): void {
 }
 
 // 100 ms samples with momentum: the readout starts at 0% when idle and glides
-// toward the engine's real utilisation instead of jumping in tens.
+// toward the engine's real utilisation instead of jumping in tens. Model
+// loading is not a photo run: counting it made the chip show 100% as soon as the
+// Studio opened, before any image work.
 window.setInterval(() => {
-  const busy = studioView.running || studioView.refining || modelLoadInFlight;
+  const busy = studioView.running || studioView.refining;
   engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
   if (enginePillShowsPercent) updateEnginePill();
 }, RUNTIME_LOAD_SAMPLE_MS);
@@ -8159,7 +8161,13 @@ async function automationCutout(
   item: AutomationQueueItem,
   engine: AutomationEngineSettings,
 ): Promise<HTMLCanvasElement | null> {
-  if (automationCutoutBusy) return null;
+  // The batch runner is serial, so a previous cut-out should have settled. If
+  // one is still finishing (a stopped run, a late refinement), wait for it
+  // instead of returning null: skipping here would drop every remaining image
+  // in the queue without running the model.
+  while (automationCutoutBusy) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   // A Library cut-out is composited from its full-resolution result, never the
   // card's thumbnail preview: the batch ZIP must carry each selected product,
   // not an upscaled grid image.

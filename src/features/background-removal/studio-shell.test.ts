@@ -102,7 +102,8 @@ describe('studio shell wiring (main.ts + index.html)', () => {
 
   it('shows the engine controls sidebar only on the Photo tab', () => {
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
-    expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
+    expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\);/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\)/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
     expect(MAIN).not.toMatch(/sidebarToggleBtn\.hidden = false/);
   });
@@ -238,9 +239,15 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).not.toMatch(/\.settingsSidebar\[data-collapsed='true'\]\s*\{[^}]*position:\s*absolute/s);
   });
 
-  it('disables the console toggle outside the step tab', () => {
-    expect(MAIN).toMatch(/consoleToggleBtn\.disabled = !engineTab/);
-    expect(MAIN).toMatch(/if \(visible && !tabHasEngineControls\(studioView\.tab\)\) return/);
+  it('keeps the console open across tabs while the engine sidebar stays on Photo', () => {
+    // The console is a shared log: navigating to Library or Automation must not
+    // force it closed, and its top-bar toggle stays usable everywhere.
+    expect(MAIN).toMatch(/consoleToggleBtn\.disabled = false/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\)/);
+    expect(MAIN).not.toMatch(/if \(visible && !tabHasEngineControls\(studioView\.tab\)\) return/);
+    // The engine-controls sidebar still belongs to the inference editors.
+    expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\)/);
+    expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
   });
 
   it('drives the download menu from the step result', () => {
@@ -412,7 +419,8 @@ describe('studio UI refinements', () => {
     expect(CSS).toMatch(/#outputBox img:not\(\.compareImg\)/);
     // The before side zooms independently inside a fixed reveal clip.
     expect(MAIN).toContain('class="compareZoom"');
-    expect(MAIN).toMatch(/class="compareZoomRange" type="range" min="0" max="200" step="1"/);
+    expect(MAIN).toMatch(/class="compareZoomRange" type="range" min="0" max="1000" step="1"/);
+    expect(MAIN).toMatch(/class="compareGrip" role="button" tabindex="0"/);
     expect(MAIN).toContain('class="comparePanHint"');
     expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*scale\(var\(--before-zoom/s);
     expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*translate\(var\(--before-pan-x/s);
@@ -826,11 +834,24 @@ describe('result toolbar, compare, and quality report', () => {
   it('keeps the runtime chip borderless and toggles CPU/GPU with live usage', () => {
     expect(AI_CSS).toMatch(/\.aiModelPill\s*\{[^}]*border:\s*0/s);
     expect(MAIN).toMatch(/sampleRuntimeLoad\(engineLoad, busy\)/);
+    // Model loading is not a photo run: the chip must start at 0% when the
+    // Studio opens, not jump to 100% before any image work.
+    expect(MAIN).toMatch(/const busy = studioView\.running \|\| studioView\.refining;/);
+    expect(MAIN).not.toMatch(
+      /const busy = studioView\.running \|\| studioView\.refining \|\| modelLoadInFlight/,
+    );
     expect(MAIN).toMatch(/enginePillShowsPercent = !enginePillShowsPercent/);
     expect(MAIN).toContain('enginePillShowsPercent ?');
     expect(MAIN).toContain('Math.round(engineLoadPercent)');
     expect(HTML).not.toMatch(/id="enginePopover"/);
     expect(MAIN).not.toMatch(/enginePopover/);
+  });
+
+  it('waits for a settling batch cut-out instead of skipping the queue', () => {
+    expect(MAIN).toMatch(
+      /while \(automationCutoutBusy\) \{\s*await new Promise\(\(resolve\) => setTimeout\(resolve, 50\)\);\s*\}/,
+    );
+    expect(MAIN).not.toMatch(/if \(automationCutoutBusy\) return null/);
   });
 
   it('tints the top-bar console glyph for unseen warnings and errors', () => {

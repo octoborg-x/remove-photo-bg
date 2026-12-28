@@ -124,7 +124,7 @@ export interface AutomationPanelOptions {
   ) => Promise<HTMLCanvasElement | null>;
   /** Current run's overall percentage (0–100), or null while indeterminate. */
   getRunPercent?: () => number | null;
-  /** Current plan: a free batch is capped, a VIP batch is not. */
+  /** Current plan: both plans are uncapped; the limit is kept for future gates. */
   getPlan?: () => Plan;
   /** Quote a batch without spending anything. */
   quoteBatch?: (billableImages: number) => AutomationBatchQuote;
@@ -810,7 +810,7 @@ function template(): string {
           <!-- Limits & Notes -->
           <div class="automationLimitsBox">
             <div class="automationLimitRow">
-              <span class="automationLimitPlan">VIP</span>
+              <span class="automationLimitPlan">All plans</span>
               <span class="automationLimitValue">Unlimited images</span>
             </div>
             <div id="automationQuote" class="automationQuote" aria-live="polite">

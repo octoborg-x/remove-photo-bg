@@ -5,7 +5,7 @@ import type { Entitlement, PricingTier } from '../models';
 /** Free tier entitlement */
 export const FREE_ENTITLEMENT: Entitlement = {
   tier: 'free',
-  batchLimit: 5,
+  batchLimit: Number.POSITIVE_INFINITY,
   concurrentJobs: 1,
   models: ['birefnet-lite-engine-512-int8-fp16'],
 };
@@ -57,9 +57,10 @@ export const PRICING_TIERS: PricingTier[] = [
       'Session library (12 images)',
       'Smart Scenes compositing',
       'Social media export presets',
+      'Unlimited batch processing',
     ],
     models: ['birefnet-lite-engine-512-int8-fp16'],
-    batchLimit: 5,
+    batchLimit: Number.POSITIVE_INFINITY,
   },
   {
     id: 'vip',

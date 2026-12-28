@@ -506,6 +506,37 @@ try {
     await openStudio(page);
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
 
+    // The runtime chip must report an idle engine as 0%, not the tail of the
+    // model load. Open the console (the chip lives in its header), flip the
+    // chip to percent, and read it before any photo has run.
+    const idlePill = await page.evaluate(async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const grid = document.querySelector('.studioGrid');
+      const toggle = document.getElementById('consoleToggle');
+      const pill = document.getElementById('enginePill');
+      const opened = grid?.dataset.console !== 'shown';
+      if (opened) {
+        toggle.click();
+        await wait(260);
+      }
+      pill?.click();
+      await wait(320);
+      const percent = document.getElementById('enginePillLabel')?.textContent?.trim() ?? '';
+      pill?.click();
+      await wait(120);
+      const runtime = document.getElementById('enginePillLabel')?.textContent?.trim() ?? '';
+      if (opened) {
+        toggle.click();
+        await wait(160);
+      }
+      return { percent, runtime };
+    });
+    record(
+      'the runtime chip starts at 0% when the engine is idle',
+      idlePill.percent === '0%' && /CPU|GPU/.test(idlePill.runtime),
+      `${idlePill.percent} / ${idlePill.runtime}`,
+    );
+
     // Upload through the real file chooser (the button creates the input).
     await chooseFile(page, resolve(ROOT, 'test-images/glass-wine.jpg'));
 
@@ -825,6 +856,36 @@ try {
     await page.setViewport({ width: 1280, height: 900 });
     await sleep(200);
 
+    // The queue is uncapped: more than the old five-image allowance must stay
+    // startable. This uploads six files without running them, then clears them
+    // so the batch test below stays short.
+    const overflowInput = await page.$('#automationFilesInput');
+    await overflowInput.uploadFile(
+      ...Array.from({ length: 6 }, () => resolve(ROOT, 'test-images/glass-wine.jpg')),
+    );
+    await page.waitForFunction(
+      () => document.querySelectorAll('#automationQueueList .automationQueueItem').length >= 6,
+      { timeout: 30000 },
+    );
+    const overFive = await page.evaluate(() => ({
+      items: document.querySelectorAll('#automationQueueList .automationQueueItem').length,
+      startDisabled: document.getElementById('automationStartBtn')?.disabled === true,
+      hint: document.getElementById('automationQueueHint')?.textContent ?? '',
+      quote: document.getElementById('automationQuote')?.textContent ?? '',
+    }));
+    record(
+      'the Automation queue accepts more than five images and keeps Start batch enabled',
+      overFive.items >= 6 &&
+        !overFive.startDisabled &&
+        !/limit|Remove \d+ to start/i.test(`${overFive.hint} ${overFive.quote}`),
+      JSON.stringify(overFive),
+    );
+    await page.evaluate(() => document.getElementById('automationClearQueueBtn')?.click());
+    await page.waitForFunction(
+      () => document.querySelectorAll('#automationQueueList .automationQueueItem').length === 0,
+      { timeout: 10000 },
+    );
+
     const queued = await page.evaluate(async () => {
       document.getElementById('automationLibSelectAllBtn')?.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -842,12 +903,19 @@ try {
       `items ${queued.items} start ${queued.startLabel}/${queued.startDisabled}`,
     );
     const rawInput = await page.$('#automationFilesInput');
-    await rawInput.uploadFile(resolve(ROOT, 'test-images/glass-wine.jpg'));
+    // Four images in the batch: the Library selection plus two raw files. A
+    // skipped item must not silently disappear; the feedback has to account for
+    // every queued image and files.
+    await rawInput.uploadFile(
+      resolve(ROOT, 'test-images/glass-wine.jpg'),
+      resolve(ROOT, 'test-images/glass-wine.jpg'),
+    );
     await page.waitForFunction(
       (n) => document.querySelectorAll('#automationQueueList .automationQueueItem').length === n,
       { timeout: 30000 },
-      queued.items + 1,
+      queued.items + 2,
     );
+    const expectedBatch = queued.items + 2;
     await page.evaluate(() => document.getElementById('automationStartBtn')?.click());
     await page.waitForFunction(
       () => /Batch finished/.test(document.getElementById('automationFeedback')?.textContent ?? ''),
@@ -860,9 +928,13 @@ try {
       onAutomation: document.getElementById('panelAutomation')?.hidden === false,
       queueHint: document.getElementById('automationQueueHint')?.textContent ?? '',
     }));
+    const batchPattern = new RegExp(
+      `Batch finished: ${expectedBatch} images?, ${expectedBatch} files?`,
+    );
     record(
-      'Start batch runs the free model on the queued image and reports the ZIP',
-      /Batch finished: [1-9]\d* images?, [1-9]\d* files?/.test(batchDone.feedback) &&
+      'Start batch processes every queued image (four) without skipping and reports the ZIP',
+      batchPattern.test(batchDone.feedback) &&
+        !/skipped/i.test(batchDone.feedback) &&
         batchDone.startLabel === 'Start batch' &&
         !batchDone.startDisabled &&
         batchDone.onAutomation,
@@ -3731,6 +3803,85 @@ try {
         compare.before !== compare.after,
       JSON.stringify(compare),
     );
+
+    // The centre grip is a zoom button: a click cycles ×1 → ×2 → ×3 → ×5 → ×10
+    // → ×1 without moving the split. A drag still moves the split and must not
+    // also count as a zoom click.
+    const gripCycle = await page.evaluate(async () => {
+      const figure = document.querySelector('.resultCompare');
+      const grip = figure?.querySelector('.compareGrip');
+      const range = figure?.querySelector('.compareZoomRange');
+      const value = figure?.querySelector('.compareZoomValue');
+      if (!figure || !grip || !range || !value) return { missing: true };
+      const posBefore = figure.style.getPropertyValue('--pos');
+      const values = [];
+      const labels = [];
+      for (let i = 0; i < 5; i += 1) {
+        grip.click();
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        values.push(range.value);
+        labels.push(grip.textContent ?? '');
+      }
+      return {
+        values,
+        labels,
+        value: value.textContent ?? '',
+        posBefore,
+        posAfter: figure.style.getPropertyValue('--pos'),
+      };
+    });
+    record(
+      'clicking the compare centre grip cycles ×2, ×3, ×5, ×10, ×1 without moving the split',
+      !gripCycle.missing &&
+        gripCycle.values.join(',') === '200,300,500,1000,100' &&
+        gripCycle.labels.join(',') === '×2,×3,×5,×10,×1' &&
+        gripCycle.value === '100%' &&
+        gripCycle.posBefore === gripCycle.posAfter,
+      JSON.stringify(gripCycle),
+    );
+
+    const gripBox = await page.evaluate(() => {
+      const r = document.querySelector('.resultCompare .compareGrip')?.getBoundingClientRect();
+      return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+    });
+    let gripPointer = null;
+    if (gripBox) {
+      const cx = gripBox.x + gripBox.w / 2;
+      const cy = gripBox.y + gripBox.h / 2;
+      await page.mouse.click(cx, cy);
+      const afterClick = await page.evaluate(() => {
+        const figure = document.querySelector('.resultCompare');
+        return {
+          zoom: figure?.querySelector('.compareZoomRange')?.value ?? '',
+          label: figure?.querySelector('.compareGrip')?.textContent ?? '',
+          pos: figure?.style.getPropertyValue('--pos') ?? '',
+        };
+      });
+      const beforeDragPos = afterClick.pos;
+      await page.mouse.move(cx, cy);
+      await page.mouse.down();
+      await page.mouse.move(cx + 80, cy, { steps: 6 });
+      await page.mouse.up();
+      const afterDrag = await page.evaluate(() => {
+        const figure = document.querySelector('.resultCompare');
+        return {
+          zoom: figure?.querySelector('.compareZoomRange')?.value ?? '',
+          label: figure?.querySelector('.compareGrip')?.textContent ?? '',
+          pos: figure?.style.getPropertyValue('--pos') ?? '',
+        };
+      });
+      gripPointer = { afterClick, beforeDragPos, afterDrag };
+    }
+    record(
+      'a pointer click on the centre grip zooms, while dragging it moves the split only',
+      !!gripPointer &&
+        gripPointer.afterClick.zoom === '200' &&
+        gripPointer.afterClick.label === '×2' &&
+        gripPointer.afterDrag.zoom === '200' &&
+        gripPointer.afterDrag.label === '×2' &&
+        gripPointer.afterDrag.pos !== gripPointer.beforeDragPos,
+      JSON.stringify(gripPointer),
+    );
     await context.close();
   }
 
@@ -4936,8 +5087,9 @@ try {
       `open ${Math.round(resize.openW)} cap ${Math.round(resize.cap)} grown ${Math.round(resize.grownW)} shrunk ${Math.round(resize.shrunkW)}`,
     );
 
-    // The console and engine controls belong only to the Photo (Step) editor.
-    // Library and Automation tabs close and disable the toggles.
+    // The console is a shared log: it stays open (and its toggle stays enabled)
+    // across tabs. The engine-controls sidebar still belongs to the Photo tab
+    // and closes with its toggle disabled elsewhere.
     const gating = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const grid = document.querySelector('.studioGrid');
@@ -4968,34 +5120,48 @@ try {
       // On the Step tab both controls can be opened.
       await openBoth();
       const step = snap();
-      // Library: toggles are disabled.
+      // Library: the console stays open; the engine sidebar closes.
       document.getElementById('tabLibrary').click();
       await wait(320);
       const library = snap();
-      // Automation: toggles are disabled.
+      // The console can still be closed and reopened from Library.
+      consoleToggle.click();
+      await wait(120);
+      const libraryClosed = snap();
+      consoleToggle.click();
+      await wait(120);
+      const libraryReopened = snap();
+      // Automation: the console stays open; the engine sidebar stays closed.
       document.getElementById('tabAutomation').click();
       await wait(320);
       const automation = snap();
-      // Back to Step: toggles should be enabled again.
+      // Back to Step: both toggles should be enabled again.
       document.getElementById('tabStep').click();
       await wait(120);
       const backToStep = snap();
-      return { step, library, automation, backToStep };
+      return { step, library, libraryClosed, libraryReopened, automation, backToStep };
     });
     record(
-      'the Photo (Step) tab enables console and engine controls; Library and Automation tabs disable them',
+      'the console stays open across tabs while the engine sidebar belongs to Photo',
       gating.step.consoleShown &&
         gating.step.consoleDisabled === false &&
         gating.step.sidebarDisplay !== 'none' &&
         gating.step.sidebarDisabled === false &&
-        gating.library.consoleDisabled === true &&
+        gating.library.consoleShown &&
+        gating.library.consoleDisabled === false &&
+        gating.library.consoleDisplay !== 'none' &&
         gating.library.sidebarDisabled === true &&
-        gating.library.consoleDisplay === 'none' &&
         gating.library.sidebarCollapsed === true &&
-        gating.automation.consoleDisabled === true &&
+        gating.library.sidebarDisplay === 'none' &&
+        gating.libraryClosed.consoleShown === false &&
+        gating.libraryReopened.consoleShown &&
+        gating.automation.consoleShown &&
+        gating.automation.consoleDisabled === false &&
+        gating.automation.consoleDisplay !== 'none' &&
         gating.automation.sidebarDisabled === true &&
-        gating.automation.consoleDisplay === 'none' &&
         gating.automation.sidebarCollapsed === true &&
+        gating.automation.sidebarDisplay === 'none' &&
+        gating.backToStep.consoleShown &&
         gating.backToStep.consoleDisabled === false &&
         gating.backToStep.sidebarDisabled === false,
       JSON.stringify(gating),

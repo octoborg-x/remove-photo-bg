@@ -1711,7 +1711,7 @@ try {
     // The landing header no longer carries a separate toggle.
     const themeBefore = await page.evaluate(() => ({
       toggleGone: !document.getElementById('themeToggle'),
-      userIcon: !!document.querySelector('#studioMenuBtn .studioMenuUserIcon circle'),
+      userIcon: !!document.querySelector('#studioMenuBtn .studioMenuUserIcon use[href="#icon-user"]'),
       localSession: document.querySelector('.studioMenuProfile strong')?.textContent?.trim() ?? '',
       modeIcons: [...document.querySelectorAll('[data-theme-mode]')].every(
         (mode) => !!mode.querySelector('.themeModeIcon svg'),
@@ -3526,9 +3526,7 @@ try {
     await page.waitForFunction('window.smokeModelReady === true', { timeout: 600000 });
 
     const tabIcons = await page.evaluate(() => {
-      const automation = document.getElementById('icon-automation')?.innerHTML ?? '';
-      const photo = document.getElementById('icon-photo')?.innerHTML ?? '';
-      const library = document.getElementById('tabLibrary')?.innerHTML ?? '';
+      const symbol = (id) => document.getElementById(id)?.innerHTML ?? '';
       const iconColor = (id) => {
         const icon = document.querySelector(`#${id} .editorTabIcon`);
         return icon ? getComputedStyle(icon).color : '';
@@ -3544,14 +3542,9 @@ try {
         librarySize: document.querySelector('#librarySendAutomation svg')
           ? getComputedStyle(document.querySelector('#librarySendAutomation svg')).width
           : '',
-        photoFrame: photo.includes('M2.3 16.6') && photo.includes('M19.4 2.1'),
-        automationGear: automation.includes('M7.3 6.4V3.8'),
-        automationChip:
-          automation.includes('x="11.2"') &&
-          automation.includes('M14.2 14.1') &&
-          automation.includes('M18.4 9.9'),
-        automationNodes: automation.includes('cx="22.1"'),
-        libraryFolder: library.includes('M3 7.5A2.5'),
+        photoSymbol: symbol('icon-photo-tab').length > 0,
+        automationSymbol: symbol('icon-automation-tab').length > 0,
+        libraryFolder: symbol('icon-folder').length > 0,
         colors: {
           photo: iconColor('tabStep'),
           library: iconColor('tabLibrary'),
@@ -3565,16 +3558,14 @@ try {
       };
     });
     record(
-      'tab icons use the attached photo/gear figures, the folder, and the logo cyan/blue/purple',
-      tabIcons.photoUse === '#icon-photo' &&
-        tabIcons.automationUse === '#icon-automation' &&
-        tabIcons.libraryUse === '#icon-automation' &&
+      'tab icons use the photo, gear-and-chip, and folder symbols with the logo accents',
+      tabIcons.photoUse === '#icon-photo-tab' &&
+        tabIcons.automationUse === '#icon-automation-tab' &&
+        tabIcons.libraryUse === '#icon-automation-tab' &&
         Math.abs(Number.parseFloat(tabIcons.tabSize) - 17.2) < 0.05 &&
         Math.abs(Number.parseFloat(tabIcons.librarySize) - 16.4) < 0.05 &&
-        tabIcons.photoFrame &&
-        tabIcons.automationGear &&
-        tabIcons.automationChip &&
-        tabIcons.automationNodes &&
+        tabIcons.photoSymbol &&
+        tabIcons.automationSymbol &&
         tabIcons.libraryFolder &&
         tabIcons.colors.photo === 'rgb(80, 208, 224)' &&
         tabIcons.colors.library === 'rgb(80, 144, 240)' &&

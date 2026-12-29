@@ -7,17 +7,34 @@ spec and `PHASE*_REPORT.md` the history.
 
 The Studio keeps three tabs live: Photo, Library and Automation (`STUDIO_TABS`
 and the markup order match). `tabHasEngineControls()` is true for `step`, so the
-console and engine sidebar are available on Photo and close with their toggles
-disabled on Library and Automation. Library and Automation remain interactive
-feature surfaces; do not add `data-empty-tab` or otherwise hide them. The Photo
-tab is the default workspace and owns the result sidebar described below. The
-Automation tab and the Library's "send selected" action share one gear +
-AI-chip icon (`#icon-automation`), so the destination is recognisable in both
-places. The tab strip icons are Photo (a picture with a magic wand and sparkles),
-Library (a folder) and Automation (that gear + AI chip). Each tab colours its icon
-from the logo: Photo cyan, Library blue, Automation purple (`--logo-cyan` /
-`--logo-blue` / `--logo-purple` feed `--tab-accent` in `src/style.css`). The active
-tab underline keeps the shared `--brand-gradient` (cyan → blue → purple).
+console and the engine sidebar belong to Photo. On Library and Automation both
+panels are hidden along with their top-bar toggles, but their open/closed state
+is left untouched: returning to Photo restores whatever the user had open.
+Library and Automation remain interactive feature surfaces; do not add
+`data-empty-tab` or otherwise hide them. The Photo tab is the default workspace
+and owns the result sidebar described below. The Automation tab and the Library's
+"send selected" action share one gear + AI-chip icon (`#icon-automation-tab`, with `#icon-automation` kept as a compatibility alias), so the
+destination is recognisable in both places. The tab strip icons are Photo (a
+picture with a magic wand and sparkles), Library (a folder) and Automation (that
+gear + AI chip). Each tab colours its icon from the logo: Photo cyan, Library blue,
+Automation purple (`--logo-cyan` / `--logo-blue` / `--logo-purple` feed
+`--tab-accent` in `src/style.css`). The active tab underline keeps the shared
+`--brand-gradient` (cyan → blue → purple).
+
+## Icon system
+
+The UI renders one inline symbol sprite in `index.html` (`#icon-*`). Inline
+SVGs use `<use href="#icon-name" />`; keep new geometry in the sprite rather
+than pasting paths into components. The Photo tab uses `#icon-photo-tab` and
+Automation uses `#icon-automation-tab`; `#icon-photo` is the plain photo glyph
+and `#icon-automation` remains a compatibility alias. The v1.0.0 masters,
+manifest and contact sheet live in `docs/icon-manifest.json`,
+`docs/icon-system-contact-sheet.png`, and the icon brief. The runtime header,
+footer and Studio mark use the retained C-and-diamond PNG lockups in
+`public/assets/brand/` (`smartcutai-lockup.png`, `smartcutai-mark.png`, etc.);
+do not add a second SVG brand mark there without an owner decision. The
+favicon, Apple touch icon and PWA icons are generated from that same C mark, and
+the shell, favicon and manifest all point at self-hosted assets.
 
 ## Studio chrome
 
@@ -135,10 +152,12 @@ horizontal export bar is the only place it flex-grows); on phones the Scene and
 Export accordions tighten their gaps and hide an empty status line. The
 adjust/shadow/background/effects icons open their panel in `#sceneInspector`, a
 tool sidebar docked right by default; its dock buttons move it left/right/bottom.
-Shadow controls are opacity, blur, angle, distance and base: `shadowPlan` rotates
+Shadow controls are opacity, blur, angle, distance, base and colour: `shadowPlan` rotates
 the scene's cast vector by the user's angle, and `anchorShadow` pins both layers
 to the opaque silhouette's own bottom edge so transparent padding cannot leave a
-gap between the product and its shadow. A crop, resize or retouch calls
+gap between the product and its shadow. The colour picker (`#sceneShadowColor`)
+tints the mask through `shadowMaskRgba`; black is the default and the
+`Default` button (`#sceneShadowColorDefault`) restores it. A crop, resize or retouch calls
 `scenePanel.refreshProduct(true)`, which invalidates the cached product even
 when the canvas identity is unchanged, so Scene always composites the edited
 cut-out.
@@ -196,14 +215,14 @@ switch, and custom dimensions and platform presets are both active at once (no
 "Enable custom" gate).
 
 There is **no premium tier**: `PREMIUM_PACKS`, `PREMIUM_SCENES`, the locked
-cards and the premium badge are gone. The eight concept scenes that used to be
-locked (Ramadan, Eid, national celebration, seasonal botanical, Moroccan riad,
-professional studio, lifestyle home, luxury editorial) were re-rendered at
-1600 × 1200 from the owner-supplied concepts and ship in the Free Pack as
-`free-events-*` and `free-interiors-*`, so the catalog is 20 free scenes across
-six categories (`cosmetics`, `electronics`, `fashion`, `food`, `events`,
-`interiors`). Every scene is selectable; do not reintroduce a locked card
-without a real entitlement and export path.
+cards and the premium badge are gone. The concept scenes that used to be locked
+were re-rendered at 1600 × 1200 from the owner-supplied concepts and ship in the
+Free Pack as `free-events-*` and `free-interiors-*`. The Ramadan, Eid,
+national-celebration, beige-stone and kitchen scenes were later removed, so the
+catalog is **15 free scenes** across six categories (two `cosmetics`, three
+`electronics`, three `fashion`, two `food`, one `events`, four `interiors`).
+Every scene is selectable; do not reintroduce a locked card without a real
+entitlement and export path.
 
 ## Automation tab (preset library)
 
@@ -211,23 +230,28 @@ without a real entitlement and export path.
 `preset-types.ts` defines versioned Photo, Scene, Social export and composite
 Automation presets; `preset-schema.ts` validates and normalises every stored
 value; `preset-store.ts` is a localStorage-backed CRUD store under
-`remove-bg:automation-presets`; `automation-limits.ts` owns the Free 5 batch cap
-(`FREE_BATCH_LIMIT`), the uncapped VIP limit, `checkBatchSize`,
-`AUTOMATION_MAX_CONCURRENCY = 1` and `AUTOMATION_RELEASE_ENABLED = true`. Presets
-store settings only — never source photos, masks, blobs or object URLs; a custom
-scene background is session-only.
+`remove-bg:automation-presets`; `automation-limits.ts` owns the uncapped batch
+limits (`FREE_BATCH_LIMIT` and `VIP_BATCH_LIMIT` are both `Infinity`),
+`checkBatchSize`, `AUTOMATION_MAX_CONCURRENCY = 1` and
+`AUTOMATION_RELEASE_ENABLED = true`. Presets store settings only — never source
+photos, masks, blobs or object URLs; a custom scene background is session-only.
 
 The tab is `#tabAutomation`/`#panelAutomation`, it is live for **every plan**, and
-its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled as soon
-as the queue holds an image: the runner asks `main.ts` for one cut-out per item
-(`cutoutForItem`), composites the preselected Photo/Scene/Social output and
-downloads the batch as a ZIP. A Library item that already has a cut-out is
-composited as-is so its crop/retouch/text edits survive; a raw image runs the
-free model through the normal single-image path (`runSmoke`), and
-`automationBatchActive` keeps the user on the Automation tab during the run. Free
-batches stay capped at 5 images; VIP is uncapped. The button becomes `Stop batch`
-while a run is in flight and the queue is locked. The engine sidebar's
-`#vipModelSelect` is one Model picker: the free model plus four genuine VIP demo
+its title carries the `.tabVipBadge` VIP marker. `Start batch` is enabled once the
+queue holds an image and the quote is affordable; the queue has no image cap on
+either plan. The runner asks `main.ts` for one cut-out
+per item (`cutoutForItem`), composites the preselected Photo/Scene/Social output
+and downloads the batch as a ZIP. A blocked start also raises a toast, so a
+charge failure cannot look like an unresponsive button. A Library item
+that already has a cut-out is composited as-is so its crop/retouch/text edits
+survive; a raw image runs the free model through the normal single-image path
+(`runSmoke`), and `automationBatchActive` keeps the user on the Automation tab
+during the run. Batches are uncapped; the runner still processes one image at a
+time for memory safety. The button
+becomes `Stop batch` while a run is in flight and the queue is locked. The engine
+sidebar's
+`#vipModelSelect` and the Automation Model step's `#automationModelSelect` are the
+same picker: the free model plus four genuine VIP demo
 packs (`src/domain/models/vip-models.ts`), listed below it smallest-download-first
 with a `♛` crown, their per-image demo rate and their download size. Selecting an
 uncached pack opens `#vipDownloadDialog` (size, peak RAM, license, rate); confirming
@@ -243,28 +267,72 @@ build. The architecture audit and next milestones are in
 There is **no "Apply to Studio" action**: the batch owns its own preselections and
 never pushes them into the Photo, Scene or Export tabs.
 
-The workspace is two blocks: the preview block (`#automationStageCol`, with the
-batch bar, the dimension strip, the live preview and the scene strip) and the
-preselections/batch sidebar (`#automationSidebar`). The preview source select
-(`#automationSampleSelect`) reads `Studio cut-out` or `Scenes`. `Studio cut-out`
-mirrors the Photo tab: when that tab has a scene enabled, `previewScene()` takes
-its settings (`getStudioScene`) so the preview **and the batch output** composite
-with the scene the user sees in Photo; otherwise the Automation preselection
-applies. Moving a Scene control or picking a scene card switches the source to
-`Scenes`, so the control the user just moved is the one that is used. The scene
-strip is always visible (it is no longer hidden behind the source select) and
-`renderSceneCarousel` highlights the effective scene, showing `Studio · <name>`
-in the Scene accordion while it follows Photo.
+The workspace is four steps behind one step strip (`#automationStepPreview`,
+`#automationStepModel`, `#automationStepEditor`, `#automationStepBatch`, with
+`data-automation-step` / `data-step-panel`); only the selected step is visible.
+`Preview` holds the dimension strip (`#automationDimsCarousel`), the live canvas
+and the scene carousel; until a cut-out exists it draws "Waiting for the current
+photo cut-out…". Its header carries the `#automationPreviewSyncAll` switch and
+`#automationPreviewDefaultBtn`, which mirror both the Model and Editor steps at
+once. The note beside them names the active mode, including "Editor tools follow
+the current Studio editor." when only the editor bundle is synced. The preview
+canvas always renders at a 900 px max side while
+keeping the selected target's aspect ratio, so a small custom size is downscaled
+for display instead of being browser-upscaled from a 320 px floor. There is no
+preview-source select: the preview always uses the Studio cut-out (or the batch
+item during a run), so a stale "Scenes" sample can never disagree with the output.
+`previewScene()` mirrors the Photo tab: when that
+tab has a scene enabled, it takes its settings (`getStudioScene`) so the preview
+**and the batch output** composite with the scene the user sees in Photo;
+otherwise the Automation preselection applies. Moving a Scene control or picking
+a scene card calls `takeOverSceneSource()`, which first seeds the bundle from the
+scene on screen (`applyStudioSceneSettings`) and then detaches, so the control the
+user just moved edits that scene instead of jumping back to the first default.
+`renderSceneCarousel` highlights the effective scene.
 
-On phones (≤960px) the blocks stack and both collapse from their header chevron
-(`#automationStageCollapse`, `#automationSidebarCollapse`, `data-collapsed`), and
-the preview block resizes from the handle on its **bottom border**
-(`#automationStageResize`, `--automation-stage-height`, arrow keys work too), so
-the scene strip under the preview is reachable instead of being squeezed out.
-`#automationStageBody` clips its content and `#automationFeedback` sits outside it,
-above the handle, so a short block can never push the handle out of reach.
-Collapsing the sidebar hands its space to the preview. Both handles are hidden on
-the wide layout, which keeps the two-column grid.
+`Model` holds the model picker (`#automationModelSelect`, the same free + VIP
+list as the engine sidebar, smallest download first) with a summary line
+(`#automationModelSummary`), an `#automationAutoModelBtn` "best quality / cost"
+choice, the mask inputs (`#autoMaskThreshold`, `#autoMaskFeather`) and the cut-out
+engine fields (`#automationEngineFields`, the old Photo block). The best-value
+choice only considers packs already cached, so it never forces a download; with
+no cached pack it stays on the free model.
+
+`Editor` holds the cut-out settings (background/format), Scene & effects, custom
+output dimensions (`automationCustomDims`, without a reset button) and Social
+dimensions. A custom size is appended beside the selected Social sizes rather
+than replacing them, so a batch can export both. While the Scene composite is
+enabled the custom background controls are disabled, because the scene supplies
+the backdrop.
+
+The step strip carries ordered numbers (1 Preview, 2 Model, 3 Editor, 4 Batch)
+and the Preview tab shows a small, slightly faded `#automationPreviewDirty` 8-ray
+asterisk (`.automationStepStar` SVG) as a superscript over the last letter of
+"Preview" when a config edit cannot be shown in the live sample; opening Preview
+clears it.
+
+`Batch` holds the Library/file queue and the limits box; `Start batch` sits in
+its header. Starting a run collapses the Library/file picker into its
+`#automationPicker` wrapper and turns `#automationPickerToggle` into "Show"; the
+queued block stays visible and can be expanded manually at any time. Each queued
+row carries a translucent, animated `--batch-item-progress` fill that grows to
+100% while the item runs, and the block header shows the total percentage on the
+right (`#automationBatchTotal`). There are no collapsible sections and no drag
+handle: each step panel scrolls on its own (`overflow-y:auto`), and
+`#automationFeedback` is the status line above the panels. On phones the step
+strip stays at the top and the active panel fills the rest of the viewport, so
+opening Shadow/Effects or the long Editor step scrolls inside the panel instead
+of growing the page.
+
+The Model and Editor steps each own a **Sync** switch and a **Default** button
+(`#automationModelSyncToggle`/`#automationModelDefaultBtn`,
+`#automationEditorSyncToggle`/`#automationEditorDefaultBtn`). While Sync is on
+the step mirrors the Studio and the controls stay visible; editing any control
+turns Sync off (it is only "on" for an untouched, custom-free step). Default
+detaches and restores the initial bundle. The Preview header adds one
+`#automationPreviewSyncAll` switch for both bundles and a
+`#automationPreviewDefaultBtn`; it is "on" only when both steps are synced. The
+Automation tab has no kebab menu.
 
 The Studio's play control is `#inputProcessBtn` in `#studioTabActions` **before**
 the Photo kebab, so the primary action sits at the tab-strip corner and the menu
@@ -383,7 +451,9 @@ tool. The checkerboard belongs to the `.photoLayerList` container, never to a
 row, so the rows stay flat and only the container carries the transparency
 style. Product/background visibility is applied through `data-bg-visible` /
 `data-product-visible` on `.resultCompare`; `.photoLayerRow[hidden]` removes
-disabled rows despite the row's flex display.
+disabled rows despite the row's flex display. When a Scene is applied the
+Background row goes `data-disabled="true"` with a crossed-out eye and the
+result-bar `#bgColorButton` is disabled, because the scene supplies the backdrop.
 
 `photo-rulers.ts` is pure and unit-tested (`rulerTicks`, `rulerLabel`); it chooses
 a nice pixel step so labels never collide, keeps only whole steps and drops a
@@ -477,20 +547,22 @@ position on pointer-up, so the thumb lands where the finger touched.
 ## Console & engine controls
 
 The terminal (`#consoleToggle`) and the engine-controls sidebar
-(`#sidebarToggle`) belong to the inference editors: `tabHasEngineControls` is
-true for `step` and `bulk`. Both are force-closed and their top-bar toggles are
-disabled on Scene, Library and Social; on Photo and Bulk they toggle
-independently, and the console keeps streaming a bulk batch's log lines. The
-header runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps
-that label for the live engine-usage percentage (and back on the next click).
-The pill opens no panel. Usage is sampled every 100 ms
+(`#sidebarToggle`) belong to the editor tab. `tabHasEngineControls` is true for
+`step` (and `bulk` when present). On Library and Automation both panels are
+hidden along with their top-bar toggles, but `data-console` and
+`data-collapsed` are not changed: returning to Photo restores the panels exactly
+as the user left them. The header runtime pill (`#enginePill`) shows CPU/GPU by
+default; clicking it swaps that label for the live engine-usage percentage (and
+back on the next click). The pill opens no panel. Usage is sampled every 100 ms
 (`RUNTIME_LOAD_SAMPLE_MS` in `src/features/background-removal/runtime-load.ts`)
-and moves with momentum toward the engine's busy/idle target, so it starts at 0%
-when idle and glides with real values instead of stepping through coarse
-multiples of ten. The processing bar starts a cached model in the prepare
-band (`initialProcPhase` / `modelCachedOnDevice`), and the worker's
-`cache-check` stage keeps the current phase, so a model already on the device
-never flashes "Download 0%" before its session is built.
+and moves with momentum toward the engine's busy/idle target. Only a photo run
+(`studioView.running || studioView.refining`) counts as busy: model loading is
+excluded, so the chip starts at 0% when the Studio opens and glides with real
+values instead of stepping through coarse multiples of ten. The processing bar
+starts a cached model in the prepare band (`initialProcPhase` /
+`modelCachedOnDevice`), and the worker's `cache-check` stage keeps the current
+phase, so a model already on the device never flashes "Download 0%" before its
+session is built.
 
 ## Photo result stage
 
@@ -506,7 +578,15 @@ The compare split's "before" layer is the original source. It must stay
 ratio, and `contain` would letterbox the original so the edited product shows
 through on the left of the divider. The generic `#outputBox img` rule therefore
 excludes `.compareImg`; its `contain` out-specifies the `.compareBefore` rule
-otherwise.
+otherwise. The reveal clip lives on `.compareBeforeClip`, so the before image can
+carry its own `scale(var(--before-zoom))` without moving the divider. The
+`.compareZoom` control (bottom-left of `.compareStage`, `.compareZoomRange`
+0–200% in 1% steps, `−`/`+` buttons) zooms only that original layer; it hides
+when compare is off or retouch is open. A hand glyph before the zoom controls
+signals that the original can be dragged: at >100% the visible left side pans via
+`--before-pan-x`/`--before-pan-y`, clamped so the scaled image keeps covering the
+stage. Only a pointerdown on `.compareDivider` starts a split drag; touching the
+photo or the hand glyph never moves the divider.
 
 ## Retouch toolbar placement
 

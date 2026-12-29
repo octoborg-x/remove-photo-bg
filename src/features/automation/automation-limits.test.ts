@@ -10,19 +10,22 @@ import {
 } from './automation-limits';
 
 describe('batch limits', () => {
-  it('caps Free and leaves VIP batches uncapped', () => {
-    expect(FREE_BATCH_LIMIT).toBe(5);
+  it('leaves every plan uncapped', () => {
+    expect(FREE_BATCH_LIMIT).toBe(Number.POSITIVE_INFINITY);
     expect(VIP_BATCH_LIMIT).toBe(Number.POSITIVE_INFINITY);
-    expect(batchLimitFor('free')).toBe(5);
+    expect(batchLimitFor('free')).toBe(Number.POSITIVE_INFINITY);
     expect(batchLimitFor('vip')).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it('accepts a batch at the free cap and rejects one over it', () => {
-    expect(checkBatchSize('free', 5)).toEqual({ allowed: true, limit: 5, reason: null });
+  it('accepts a batch of any size', () => {
+    expect(checkBatchSize('free', 5)).toEqual({
+      allowed: true,
+      limit: Number.POSITIVE_INFINITY,
+      reason: null,
+    });
     expect(checkBatchSize('vip', 500).allowed).toBe(true);
-    const overFree = checkBatchSize('free', 6);
-    expect(overFree.allowed).toBe(false);
-    expect(overFree.reason).toMatch(/Free batches are limited to 5/);
+    expect(checkBatchSize('free', 6).allowed).toBe(true);
+    expect(checkBatchSize('free', 5000).allowed).toBe(true);
   });
 
   it('rejects an empty or non-integer batch', () => {

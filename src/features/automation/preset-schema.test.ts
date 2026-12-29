@@ -293,8 +293,8 @@ describe('validatePreset', () => {
 
   it('accepts the event and interior scenes that used to be premium', () => {
     for (const sceneId of [
-      'free-events-ramadan-nights',
-      'free-events-national-celebration',
+      'free-events-seasonal-botanical',
+      'free-interiors-moroccan-riad',
       'free-interiors-luxury-editorial',
     ]) {
       expect(validatePreset(scene({ sceneId }))).toEqual({
@@ -302,6 +302,20 @@ describe('validatePreset', () => {
         issues: [],
         warnings: [],
       });
+    }
+  });
+
+  it('reports the removed scenes as no longer in the catalogue', () => {
+    for (const sceneId of [
+      'free-cosmetics-beige-stone',
+      'free-food-kitchen',
+      'free-events-ramadan-nights',
+      'free-events-eid-celebration',
+      'free-events-national-celebration',
+    ]) {
+      const result = validatePreset(scene({ sceneId }));
+      expect(result.available).toBe(false);
+      expect(result.issues[0]).toMatch(/no longer in the catalogue/);
     }
   });
 

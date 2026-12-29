@@ -11,8 +11,8 @@ every plan.** `AUTOMATION_RELEASE_ENABLED` in
 queue one image at a time, asks `main.ts` for a cut-out (`cutoutForItem` — a
 stored Library cut-out is reused as-is, a raw image runs the active model through
 `runSmoke`), composites the preselected Photo, Scene and Social output and
-downloads a ZIP. Free batches stay capped at `FREE_BATCH_LIMIT` (5); VIP is
-uncapped. The four real VIP model packs live in
+downloads a ZIP. Batches are uncapped on every plan; the runner still processes
+one image at a time for memory safety. The four real VIP model packs live in
 `src/domain/models/vip-models.ts`; the engine sidebar downloads one to this device
 after a confirmation. The limits box quotes the queue (`quoteBatch`: handling fee
 + active model's per-image rate; already-cut-out Library items are free), and
@@ -21,6 +21,13 @@ per-image part for every queued image it never reached, including the handling
 fee when it reaches none. Only a batch or a successful premium cut-out charges;
 editing and free-model removal never do. The manual limit in the Studio profile
 menu caps both.
+
+The workspace is four steps behind one strip — Preview (dimensions, live canvas,
+scene carousel), Model (picker plus cut-out engine fields), Editor (cut-out,
+Scene & effects, custom and Social dimensions) and Batch (queue plus limits, with
+`Start batch` in its header). Model and Editor each own a Sync switch and a
+Default button. There is no preview-source select, no collapsible section, no
+resize handle and no Automation kebab: each step panel scrolls on its own.
 
 ## What already exists
 
@@ -94,8 +101,9 @@ not the Bulk DOM state.
 - `preset-store.ts` — localStorage-backed CRUD (`create`, `update`, `rename`,
   `duplicate`, `remove`, `clear`) with a best-effort write and an in-memory
   fallback. Key: `remove-bg:automation-presets`.
-- `automation-limits.ts` — Free 5 / VIP 50 batch caps, `checkBatchSize`, the
-  release flag and `AUTOMATION_MAX_CONCURRENCY = 1`.
+- `automation-limits.ts` — uncapped batch limits (`FREE_BATCH_LIMIT` and
+  `VIP_BATCH_LIMIT` are both `Infinity`), `checkBatchSize`, the release flag and
+  `AUTOMATION_MAX_CONCURRENCY = 1`.
 - `automation-panel.ts` — the live preset library and batch-limit panel. It
   owns its preselections: there is no "Apply to Studio" action, and the
   `Studio cut-out` preview source mirrors the Photo tab's active scene through

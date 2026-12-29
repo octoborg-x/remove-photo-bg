@@ -265,7 +265,7 @@ from the same render configuration as the preview.
 There is no locked tier. The event and interior environments (Ramadan nights,
 Eid celebration, national celebration, seasonal botanical, Moroccan riad,
 professional studio, lifestyle home, luxury editorial) are ordinary Free Pack
-scenes, alongside the twelve studio environments. Nothing is gated, there is no
+scenes, alongside the fifteen studio environments. Nothing is gated, there is no
 checkout, and no premium artwork ships.
 
 Architecture, the scene schema and the asset pipeline are documented in

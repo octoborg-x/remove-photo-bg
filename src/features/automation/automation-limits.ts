@@ -1,15 +1,14 @@
 // Product rules for the Automation tab. These are pure so the UI, the job
 // submission path and the tests all read one source of truth.
 //
-// The runner is released for every plan: a free batch uses the free model on
-// this device (up to FREE_BATCH_LIMIT images), a VIP batch has no image cap and
-// will add the premium model packs once they are packaged. There is no
-// account/billing backend in this build, so every session is Free.
+// The runner is released for every plan and the queue is unbounded: a batch can
+// carry any number of images, and the runner still processes one at a time for
+// memory safety. A VIP pack changes the model, not the batch size.
 
 export type Plan = 'free' | 'vip';
 
-/** Free batches stay small; this is the existing product allowance. */
-export const FREE_BATCH_LIMIT = 5;
+/** Batches are uncapped on every plan; kept as the plan's limit for callers. */
+export const FREE_BATCH_LIMIT = Number.POSITIVE_INFINITY;
 /**
  * VIP batches have no fixed cap. The queue accepts the whole catalogue and the
  * runner still processes one image at a time for memory safety.
@@ -50,7 +49,7 @@ export function checkBatchSize(plan: Plan, count: number): BatchCapCheck {
     return {
       allowed: false,
       limit,
-      reason: `Free batches are limited to ${FREE_BATCH_LIMIT} images.`,
+      reason: `Batches are limited to ${limit} images.`,
     };
   }
   return { allowed: true, limit, reason: null };

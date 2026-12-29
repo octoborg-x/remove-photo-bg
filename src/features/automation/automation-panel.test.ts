@@ -23,23 +23,43 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toMatch(/id="automationStartBtn"[\s\S]*?disabled/);
     expect(AUTOMATION_PANEL).toContain('async function startBatch');
     expect(AUTOMATION_PANEL).toContain('cutoutForItem');
+    // Starting collapses the picker; the header toggle can reopen it.
+    expect(AUTOMATION_PANEL).toMatch(/pickerCollapsed = true/);
+    expect(AUTOMATION_PANEL).toMatch(/pickerToggleBtn\.addEventListener\('click'/);
+    // Each queued item carries a width-filling progress layer and the block
+    // header shows the total percentage.
+    expect(AUTOMATION_PANEL).toMatch(/createEl\('span', 'automationQueueProgress'\)/);
+    expect(AUTOMATION_PANEL).toMatch(/--batch-item-progress/);
+    expect(AUTOMATION_PANEL).toContain('function paintBatchProgress');
+    expect(AUTOMATION_PANEL).toContain('id="automationBatchTotal"');
+    expect(CSS).toMatch(/\.automationQueueProgress\s*\{[^}]*width:\s*var\(--batch-item-progress/s);
+    expect(CSS).toMatch(/\.automationQueueProgress\s*\{[^}]*animation:\s*procTextSheen/s);
+    expect(MAIN).toContain('getRunPercent: () => (studioView.running ? studioView.percent : null)');
   });
 
   it('provides center sample preview, cross-tab preselections, and no saved preset sets', () => {
     for (const id of [
       'automationWorkspace',
       'automationPreviewCanvas',
-      'automationSampleSelect',
       'automationDimsCarousel',
       'automationSceneCarousel',
       'automationStageBody',
-      'automationStageCollapse',
-      'automationStageResize',
-      'automationSidebarCollapse',
+      'automationStepPreview',
+      'automationStepModel',
+      'automationStepEditor',
+      'automationStepBatch',
+      'automationModelSyncToggle',
+      'automationModelDefaultBtn',
+      'automationEditorSyncToggle',
+      'automationEditorDefaultBtn',
+      'automationModelSelect',
+      'automationAutoModelBtn',
       'automationLibraryList',
       'automationAddImagesBtn',
       'automationAddFolderBtn',
       'automationQueueList',
+      'automationPickerToggle',
+      'automationBatchTotal',
       'autoSocialCustomWidth',
       'autoSocialCustomHeight',
     ]) {
@@ -111,9 +131,15 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(MAIN).toMatch(/withEnginePreset\(engine, async \(\) =>/);
     expect(MAIN).toMatch(/applyEnginePresetSettings\(engine\)/);
     expect(AUTOMATION_PANEL).toContain('id="automationEngineFields"');
-    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.hidden = engineSync/);
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="automationEngineFields"/);
+    // Mask inputs live beside the engine controls in the Model step.
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="autoMaskThreshold"/);
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelModel[\s\S]*?id="autoMaskFeather"/);
+    // Sync keeps the inputs visible instead of hiding them.
+    expect(AUTOMATION_PANEL).not.toMatch(/engineFieldsEl\.hidden = modelSync/);
+    expect(AUTOMATION_PANEL).toMatch(/engineFieldsEl\.dataset\.synced = String\(modelSync\)/);
     expect(AUTOMATION_PANEL).toMatch(/bundle\.photo\.engine = \{ \.\.\.DEFAULT_ENGINE_SETTINGS \}/);
-    expect(AUTOMATION_PANEL).toContain('function applyStudioEngineSettings');
+    expect(AUTOMATION_PANEL).toContain('function applyStudioModelSettings');
   });
 
   it('drives the preview from dimensions and a full scene carousel, not a social frame', () => {
@@ -123,17 +149,51 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     expect(AUTOMATION_PANEL).toMatch(
       /activeProduct !== lastActiveProduct\) previewSourceChosen = false/,
     );
+    expect(AUTOMATION_PANEL).not.toContain('automationSampleSelect');
+    expect(AUTOMATION_PANEL).toMatch(/data-automation-step="preview"[\s\S]*?automationStepLabel">Preview/);
+    expect(AUTOMATION_PANEL).toMatch(/data-automation-step="batch"[\s\S]*?automationQueueBadge/);
+    // Steps carry their order number.
     expect(AUTOMATION_PANEL).toMatch(
-      /<option value="active">Studio cut-out<\/option>\s*<option value="scenes">Scenes<\/option>/,
+      /automationStepIndex" aria-hidden="true">1[\s\S]*?automationStepIndex" aria-hidden="true">2[\s\S]*?automationStepIndex" aria-hidden="true">3[\s\S]*?automationStepIndex" aria-hidden="true">4/,
+    );
+    // The Preview tab marks changes that the live sample cannot show.
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewDirty"');
+    expect(AUTOMATION_PANEL).toMatch(/automationStepStar[\s\S]*?<use href="#icon-unsaved"/);
+    expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*width:\s*0\.42rem/s);
+    expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*opacity:\s*0\.72/s);
+    expect(AUTOMATION_PANEL).toContain('function markPreviewDirty');
+    // Preview owns one Sync all switch for both the engine and editor bundles.
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewSyncAll"');
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewDefaultBtn"');
+    expect(AUTOMATION_PANEL).toContain('id="automationPreviewSyncNote"');
+    expect(AUTOMATION_PANEL).toContain('function setAllSync');
+    expect(AUTOMATION_PANEL).toContain('function loadAllDefaults');
+    expect(AUTOMATION_PANEL).toMatch(
+      /previewSyncAllToggle\.addEventListener\('click', \(\) => setAllSync\(!\(modelSync && editorSync\)\)\)/,
+    );
+    // Small custom sizes render at the same max-side resolution as social
+    // sizes, so the smallest chip is not browser-upscaled into a blur.
+    expect(AUTOMATION_PANEL).toMatch(
+      /const previewScale = maxPreview \/ Math\.max\(baseW, baseH\)/,
+    );
+    expect(AUTOMATION_PANEL).not.toMatch(/Math\.max\(320, Math\.round/);
+    expect(AUTOMATION_PANEL).toContain('Waiting for the current photo cut-out');
+    expect(AUTOMATION_PANEL).not.toContain('id="autoSocialCustomDefault"');
+    expect(AUTOMATION_PANEL).toMatch(/specs\.push\(\{ label: `custom-/);
+    expect(AUTOMATION_PANEL).toMatch(/if \(editorSync\) \{\s*editorSync = false;/);
+    expect(AUTOMATION_PANEL).toMatch(
+      /applyStudioSceneSettings\(\);\s*bundle\.sceneEnabled = true;/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(
+      /sceneControlsEl\.addEventListener\('input', takeOverSceneSource, true\)/,
     );
     expect(AUTOMATION_PANEL).toMatch(/function updateCustomSocialDims\(\)/);
     expect(AUTOMATION_PANEL).toMatch(/customWidth: soc\.customWidth/);
     expect(CSS).toMatch(
       /\.automationDimChip\s*\{[^}]*flex:\s*0 0 calc\(\(100% - 0\.7rem\) \/ 3\)/,
     );
-    expect(CSS).toMatch(
-      /@media \(min-aspect-ratio: 1\/1\) and \(max-width: 960px\)[\s\S]*?\.automationWorkspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) min\(22rem, 44%\)/,
-    );
+    expect(CSS).toMatch(/\.automationSteps\s*\{[^}]*display:\s*flex/s);
+    expect(CSS).toMatch(/\.automationStepTab\[aria-selected='true'\]/);
   });
 
   it('persists and resolves composite Automation workflows in the preset store', () => {

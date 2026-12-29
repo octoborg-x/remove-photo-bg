@@ -102,16 +102,10 @@ function freeScene(
 }
 
 /**
- * The 12 Free Pack environments. Placement values were tuned against the
- * supplied backgrounds so the product rests on each scene's surface.
+ * The Free Pack environments. Placement values were tuned against the supplied
+ * backgrounds so the product rests on each scene's surface.
  */
 export const FREE_SCENES: readonly Scene[] = [
-  freeScene('free-cosmetics-beige-stone', 'Beige Stone Studio', 'cosmetics', {
-    x: 0.42,
-    y: 0.5,
-    maxWidth: 0.38,
-    maxHeight: 0.5,
-  }, { opacity: 0.2, blur: 16 }),
   freeScene('free-cosmetics-botanical', 'Botanical Natural Studio', 'cosmetics', {
     x: 0.4,
     y: 0.52,
@@ -160,12 +154,6 @@ export const FREE_SCENES: readonly Scene[] = [
     maxWidth: 0.48,
     maxHeight: 0.5,
   }, { opacity: 0.28, blur: 20 }),
-  freeScene('free-food-kitchen', 'Rustic Kitchen', 'food', {
-    x: 0.46,
-    y: 0.52,
-    maxWidth: 0.42,
-    maxHeight: 0.5,
-  }, { opacity: 0.26, blur: 18 }),
   freeScene('free-food-fresh', 'Fresh Minimal Studio', 'food', {
     x: 0.5,
     y: 0.55,
@@ -178,24 +166,6 @@ export const FREE_SCENES: readonly Scene[] = [
     maxWidth: 0.4,
     maxHeight: 0.5,
   }, { opacity: 0.55, blur: 26, offsetY: 14 }),
-  freeScene('free-events-ramadan-nights', 'Ramadan Nights', 'events', {
-    x: 0.5,
-    y: 0.6,
-    maxWidth: 0.34,
-    maxHeight: 0.48,
-  }, { opacity: 0.42, blur: 24, offsetY: 14 }),
-  freeScene('free-events-eid-celebration', 'Eid Celebration', 'events', {
-    x: 0.5,
-    y: 0.6,
-    maxWidth: 0.36,
-    maxHeight: 0.5,
-  }, { opacity: 0.32, blur: 22 }),
-  freeScene('free-events-national-celebration', 'National Celebration', 'events', {
-    x: 0.5,
-    y: 0.58,
-    maxWidth: 0.38,
-    maxHeight: 0.5,
-  }, { opacity: 0.3, blur: 22 }),
   freeScene('free-events-seasonal-botanical', 'Seasonal Botanical', 'events', {
     x: 0.48,
     y: 0.56,

@@ -19,7 +19,7 @@ import {
   updateShadow,
 } from './scene-editor';
 import { FREE_SCENES } from './catalog';
-import { DEFAULT_ADJUSTMENTS } from './placement';
+import { DEFAULT_ADJUSTMENTS, DEFAULT_SHADOW_COLOR } from './placement';
 
 describe('initial state', () => {
   it('starts on the first free scene with neutral adjustments', () => {
@@ -42,8 +42,8 @@ describe('scene selection', () => {
       updateAdjustments(initialSceneState(), { offsetX: 0.2, offsetY: -0.1, scale: 1.4 }),
       { enabled: true, opacity: 1.5, blur: 0.5, offset: 0.25 },
     );
-    const next = selectScene(edited, 'free-food-kitchen');
-    expect(next.sceneId).toBe('free-food-kitchen');
+    const next = selectScene(edited, 'free-food-fresh');
+    expect(next.sceneId).toBe('free-food-fresh');
     expect(next.adjustments.offsetX).toBe(0);
     expect(next.adjustments.offsetY).toBe(0);
     expect(next.adjustments.scale).toBe(1.4);
@@ -54,6 +54,7 @@ describe('scene selection', () => {
       offset: 0.25,
       angle: 0,
       base: 0.5,
+      color: DEFAULT_SHADOW_COLOR,
     });
   });
 

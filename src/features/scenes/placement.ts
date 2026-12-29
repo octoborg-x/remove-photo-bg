@@ -31,6 +31,8 @@ export interface ShadowAdjustments {
   angle: number;
   /** 0–1 flattening of the shadow onto the product's base. */
   base: number;
+  /** Shadow tint as `#rrggbb`; black is the neutral default. */
+  color: string;
 }
 
 export interface SceneAdjustments {
@@ -44,11 +46,30 @@ export interface SceneAdjustments {
   fit: BackgroundFit;
 }
 
+/** Neutral shadow tint. Always offered as the default shadow colour. */
+export const DEFAULT_SHADOW_COLOR = '#000000';
+const SHADOW_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+/** Falls back to the neutral black for an unset or malformed colour. */
+export function normalizeShadowColor(value: unknown): string {
+  return typeof value === 'string' && SHADOW_COLOR_RE.test(value)
+    ? value.toLowerCase()
+    : DEFAULT_SHADOW_COLOR;
+}
+
 export const DEFAULT_ADJUSTMENTS: SceneAdjustments = {
   offsetX: 0,
   offsetY: 0,
   scale: 1,
-  shadow: { enabled: true, opacity: 1, blur: 1, offset: 1, angle: 0, base: 0.5 },
+  shadow: {
+    enabled: true,
+    opacity: 1,
+    blur: 1,
+    offset: 1,
+    angle: 0,
+    base: 0.5,
+    color: DEFAULT_SHADOW_COLOR,
+  },
   fit: 'cover',
 };
 
@@ -83,6 +104,7 @@ export function clampAdjustments(adjustments: SceneAdjustments): SceneAdjustment
       offset: clamp(shadow.offset, 0, 2),
       angle: clamp(Number.isFinite(shadow.angle) ? shadow.angle : 0, -180, 180),
       base: clamp(Number.isFinite(shadow.base) ? shadow.base : DEFAULT_ADJUSTMENTS.shadow.base, 0, 1),
+      color: normalizeShadowColor(shadow.color),
     },
   };
 }
@@ -154,6 +176,8 @@ export interface ShadowLayer {
   offsetY: number;
   /** Fraction of the product height the layer is squashed to (1 = full shape). */
   scaleY: number;
+  /** Shadow tint as `#rrggbb`. */
+  color: string;
 }
 
 export interface ShadowPlan {
@@ -231,6 +255,7 @@ export function shadowPlan(
     offsetX: dx,
     offsetY: dy,
     scaleY: clamp(1 - a.shadow.base * 0.6, 0.35, 1),
+    color: a.shadow.color,
   };
   const contact: ShadowLayer = {
     opacity: clamp(sceneShadow.opacity * 1.8 * opacityScale, 0, 0.9),
@@ -238,6 +263,7 @@ export function shadowPlan(
     offsetX: dx * 0.35,
     offsetY: Math.max(0, dy * 0.35),
     scaleY: CONTACT_SHADOW_HEIGHT_RATIO,
+    color: a.shadow.color,
   };
   if (ambient.opacity <= 0 && contact.opacity <= 0) return null;
   return { ambient, contact };

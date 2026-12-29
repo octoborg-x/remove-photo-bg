@@ -20,7 +20,13 @@ import {
 import { SceneAssetCache } from './assets';
 import { composeScene, type SceneImage } from './compositor';
 import { createCanvasSurface, drawScene, type SceneDrawInput } from './scene-render';
-import { clampAdjustments, productRect, resolveOutputSize, sizePresetById } from './placement';
+import {
+  DEFAULT_SHADOW_COLOR,
+  clampAdjustments,
+  productRect,
+  resolveOutputSize,
+  sizePresetById,
+} from './placement';
 import type { ScenePresetSettings } from '../automation/preset-types';
 import {
   applyEffectsLook,
@@ -73,6 +79,8 @@ export interface SceneCompositeSummary {
   effectsVisible: boolean;
   sceneLabel: string;
   lookLabel: string;
+  /** Thumbnail of the scene actually shown, for the Photo layer swatch. */
+  sceneThumbnail: string;
 }
 
 export interface ScenePanelOptions {
@@ -188,11 +196,7 @@ function template(): string {
         <div class="sceneCustomUpload">
           <input id="sceneCustomFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
           <button id="sceneCustomBtn" type="button" class="sceneCustomBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 16V4" />
-              <path d="m7 9 5-5 5 5" />
-              <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-upload" /></svg>
             <span>Use a background from my device</span>
           </button>
           <button id="sceneCustomClear" type="button" class="sceneCustomClear" hidden>Remove custom background</button>
@@ -255,7 +259,14 @@ function shadowMenuTemplate(): string {
       <div class="sceneControlLabel"><label for="sceneShadowBase">Base</label><span id="sceneShadowBaseValue" class="sceneControlValue">50%</span></div>
       <input id="sceneShadowBase" type="range" min="0" max="100" step="5" value="50" />
     </div>
-    <p class="sceneMenuHint">Base flattens the shadow onto the product silhouette.</p>
+    <div class="sceneControl">
+      <div class="sceneControlLabel"><label for="sceneShadowColor">Colour</label><span id="sceneShadowColorValue" class="sceneControlValue">#000000</span></div>
+      <div class="sceneColorRow">
+        <input id="sceneShadowColor" type="color" value="#000000" />
+        <button id="sceneShadowColorDefault" type="button" class="sceneResetBtn" title="Reset to the default black shadow">Default</button>
+      </div>
+    </div>
+    <p class="sceneMenuHint">Base flattens the shadow onto the product silhouette. Colour tints it; black is the default.</p>
   `;
 }
 
@@ -331,7 +342,7 @@ function effectSliderTemplate(spec: EffectSliderSpec): string {
         <span class="sceneControlValueWrap">
           <span id="${id}Value" class="sceneControlValue">0</span>
           <button type="button" class="sceneEffectReset" data-effect-reset="${spec.id}" aria-label="Reset ${spec.label}" title="Reset ${spec.label}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" /></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-reset" /></svg>
           </button>
         </span>
       </div>
@@ -408,6 +419,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const shadowAngleInput = must<HTMLInputElement>('sceneShadowAngle');
   const shadowDistanceInput = must<HTMLInputElement>('sceneShadowDistance');
   const shadowBaseInput = must<HTMLInputElement>('sceneShadowBase');
+  const shadowColorInput = must<HTMLInputElement>('sceneShadowColor');
+  const shadowColorDefaultBtn = must<HTMLButtonElement>('sceneShadowColorDefault');
   const fitSelect = must<HTMLSelectElement>('sceneFit');
   const backdropInput = must<HTMLInputElement>('sceneBackdrop');
   const posXValue = must<HTMLElement>('scenePosXValue');
@@ -418,6 +431,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
   const shadowAngleValue = must<HTMLElement>('sceneShadowAngleValue');
   const shadowDistanceValue = must<HTMLElement>('sceneShadowDistanceValue');
   const shadowBaseValue = must<HTMLElement>('sceneShadowBaseValue');
+  const shadowColorValue = must<HTMLElement>('sceneShadowColorValue');
   const effectsToggle = must<HTMLInputElement>('sceneEffectsToggle');
   const effectsSwitchText = must<HTMLElement>('sceneEffectsSwitchText');
   const effectsResetBtn = must<HTMLButtonElement>('sceneEffectsReset');
@@ -508,6 +522,9 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       effectsVisible,
       sceneLabel: customBackground ? (customBackgroundName ?? 'Custom') : scene.name,
       lookLabel: effectsLookLabel(state.effects),
+      sceneThumbnail: customBackground
+        ? (customBackgroundUrl ?? scene.thumbnail)
+        : scene.thumbnail,
     };
   }
 
@@ -625,6 +642,7 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     shadowAngleInput.value = String(Math.round(a.shadow.angle));
     shadowDistanceInput.value = String(Math.round(a.shadow.offset * 100));
     shadowBaseInput.value = String(Math.round(a.shadow.base * 100));
+    shadowColorInput.value = a.shadow.color;
     fitSelect.value = a.fit;
     backdropInput.value = state.backdrop;
     sizeSelect.value = state.sizePresetId;
@@ -636,11 +654,14 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
     shadowAngleValue.textContent = `${a.shadow.angle > 0 ? '+' : ''}${Math.round(a.shadow.angle)}°`;
     shadowDistanceValue.textContent = `${Math.round(a.shadow.offset * 100)}%`;
     shadowBaseValue.textContent = `${Math.round(a.shadow.base * 100)}%`;
+    shadowColorValue.textContent = a.shadow.color.toUpperCase();
     shadowOpacityInput.disabled = !a.shadow.enabled;
     shadowBlurInput.disabled = !a.shadow.enabled;
     shadowAngleInput.disabled = !a.shadow.enabled;
     shadowDistanceInput.disabled = !a.shadow.enabled;
     shadowBaseInput.disabled = !a.shadow.enabled;
+    shadowColorInput.disabled = !a.shadow.enabled;
+    shadowColorDefaultBtn.disabled = !a.shadow.enabled;
     stageEl.dataset.shadows = a.shadow.enabled ? 'on' : 'off';
     syncEffectsControls();
     updateStageMeta();
@@ -852,7 +873,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       body.appendChild(createEl('span', 'sceneCardCategory', SCENE_CATEGORY_LABELS[scene.category]));
       const check = createEl('span', 'sceneCardCheck');
       check.setAttribute('aria-hidden', 'true');
-      check.textContent = '✓';
+      check.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#icon-check" /></svg>';
 
       card.append(thumb, body, check);
       if (cardState === 'free') {
@@ -1305,6 +1327,17 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       sync: true,
       interactive: true,
     });
+  });
+  shadowColorInput.addEventListener('input', () => {
+    applyState(updateShadow(state, { color: shadowColorInput.value }), {
+      sync: true,
+      interactive: true,
+      force: true,
+    });
+  });
+  shadowColorDefaultBtn.addEventListener('click', () => {
+    applyState(updateShadow(state, { color: DEFAULT_SHADOW_COLOR }), { sync: true, force: true });
+    setStatus('Shadow colour reset to default.');
   });
   fitSelect.addEventListener('change', () => {
     applyState(updateAdjustments(state, { fit: fitSelect.value === 'contain' ? 'contain' : 'cover' }), { sync: true });

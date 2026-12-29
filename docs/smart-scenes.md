@@ -195,7 +195,7 @@ redraw.
 - Thumbnails are `loading="lazy"` `<img>` tags; only the visible cards fetch.
 - Full backgrounds are decoded on demand and held in a 4-entry LRU
   (`SceneAssetCache`), so revisiting a scene does not re-download it while the
-  twelve 1600 px images never all sit in memory.
+  fifteen 1600 px images never all sit in memory.
 - The preview renders at most 960 px on the long side and reuses one
   downscaled `ImageBitmap` of the cut-out per result.
 - Rendering is coalesced into one `requestAnimationFrame`, and identical
@@ -210,13 +210,13 @@ redraw.
 
 ## Event and interior scenes
 
-The catalog has 20 free scenes in six categories: cosmetics, electronics,
-fashion and food (three each), plus `events` and `interiors` (four each). The
-event set covers Ramadan nights, Eid celebration, national celebration and a
-seasonal botanical backdrop; the interiors set covers a Moroccan riad, a
-professional studio, a lifestyle home and a luxury editorial room. All of them
-are ordinary `FREE_SCENES` entries with the same placement/shadow defaults and
-are fully selectable.
+The catalog has 15 free scenes in six categories: two cosmetics, three
+electronics, three fashion, two food, one event and four interiors. The event set
+is the seasonal botanical backdrop; the interiors set covers a Moroccan riad, a
+professional studio, a lifestyle home and a luxury editorial room. The Ramadan,
+Eid and national-celebration concepts were removed. All remaining scenes are
+ordinary `FREE_SCENES` entries with the same placement/shadow defaults and are
+fully selectable.
 
 There is no premium pack, no locked card and no `PREMIUM_*` export. The former
 concept artwork was re-rendered at 1600 × 1200 into `public/scenes/free/` and

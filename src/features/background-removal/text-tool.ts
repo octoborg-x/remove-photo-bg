@@ -72,8 +72,8 @@ function cloneOverlays(list: readonly TextOverlay[]): TextOverlay[] {
   return list.map((overlay) => ({ ...overlay }));
 }
 
-function icon(paths: string): string {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+function icon(name: string): string {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#${name}" /></svg>`;
 }
 
 function panelTemplate(): string {
@@ -87,17 +87,17 @@ function panelTemplate(): string {
     <div class="photoToolHead">
       <span class="photoToolTitle">Add text</span>
       <button id="textToolClose" type="button" class="photoToolClose" aria-label="Close text tool">
-        ${icon('<path d="M18 6 6 18" /><path d="m6 6 12 12" />')}
+        ${icon('icon-close')}
       </button>
     </div>
     <div class="photoToolBody">
       <div class="textToolLayerRow">
         <select id="textToolLayerSelect" class="textToolSelect" aria-label="Text layer"></select>
         <button id="textToolAdd" type="button" class="textToolIconBtn" aria-label="Add text layer" title="Add text">
-          ${icon('<path d="M12 5v14M5 12h14" />')}
+          ${icon('icon-plus')}
         </button>
         <button id="textToolDelete" type="button" class="textToolIconBtn" aria-label="Delete text layer" title="Delete text">
-          ${icon('<path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6v14H5V6" />')}
+          ${icon('icon-trash')}
         </button>
       </div>
 
@@ -136,13 +136,13 @@ function panelTemplate(): string {
       <div class="textToolRow">
         <div class="textToolSegmented" role="group" aria-label="Text alignment">
           <button type="button" data-align="left" aria-pressed="false" aria-label="Align left" title="Align left">
-            ${icon('<path d="M4 6h16M4 12h10M4 18h14" />')}
+            ${icon('icon-align-left')}
           </button>
           <button type="button" data-align="center" aria-pressed="true" aria-label="Align centre" title="Align centre">
-            ${icon('<path d="M4 6h16M7 12h10M5 18h14" />')}
+            ${icon('icon-align-center')}
           </button>
           <button type="button" data-align="right" aria-pressed="false" aria-label="Align right" title="Align right">
-            ${icon('<path d="M4 6h16M10 12h10M6 18h14" />')}
+            ${icon('icon-align-right')}
           </button>
         </div>
         <label class="textToolCheck" for="textToolItalic">

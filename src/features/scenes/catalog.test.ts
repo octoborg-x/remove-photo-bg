@@ -17,7 +17,6 @@ import {
 const ROOT = resolve(__dirname, '..', '..', '..');
 
 const REQUIRED_FREE_IDS = [
-  'free-cosmetics-beige-stone',
   'free-cosmetics-botanical',
   'free-cosmetics-marble',
   'free-electronics-desk',
@@ -26,12 +25,8 @@ const REQUIRED_FREE_IDS = [
   'free-fashion-urban',
   'free-fashion-pedestal',
   'free-fashion-wood',
-  'free-food-kitchen',
   'free-food-fresh',
   'free-food-premium',
-  'free-events-ramadan-nights',
-  'free-events-eid-celebration',
-  'free-events-national-celebration',
   'free-events-seasonal-botanical',
   'free-interiors-moroccan-riad',
   'free-interiors-professional-studio',
@@ -40,9 +35,9 @@ const REQUIRED_FREE_IDS = [
 ];
 
 describe('free scene catalog', () => {
-  it('registers the 12 studio scenes plus the eight event/interior scenes', () => {
-    expect(FREE_PACK_SCENE_COUNT).toBe(20);
-    expect(FREE_SCENES).toHaveLength(20);
+  it('registers the remaining studio and scene collections', () => {
+    expect(FREE_PACK_SCENE_COUNT).toBe(15);
+    expect(FREE_SCENES).toHaveLength(15);
     expect(FREE_SCENES.map((s) => s.id)).toEqual(REQUIRED_FREE_IDS);
   });
 
@@ -51,13 +46,13 @@ describe('free scene catalog', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('counts three studio scenes per product category and four per scene collection', () => {
+  it('counts the scenes left in each category', () => {
     expect(sceneCountByCategory()).toEqual({
-      cosmetics: 3,
+      cosmetics: 2,
       electronics: 3,
       fashion: 3,
-      food: 3,
-      events: 4,
+      food: 2,
+      events: 1,
       interiors: 4,
     });
     for (const scene of FREE_SCENES) {
@@ -71,8 +66,8 @@ describe('free scene catalog', () => {
       expect(scene.thumbnail).toBe(`/scenes/thumbnails/${scene.id}.webp`);
     }
     const paths = freeSceneAssetPaths();
-    expect(paths).toHaveLength(40);
-    expect(new Set(paths).size).toBe(40);
+    expect(paths).toHaveLength(30);
+    expect(new Set(paths).size).toBe(30);
   });
 
   it('ships every background and thumbnail on disk', () => {
@@ -108,16 +103,10 @@ describe('free scene catalog', () => {
 });
 
 describe('event and interior scenes', () => {
-  it('offers Ramadan, Eid, national and seasonal backgrounds as events', () => {
+  it('offers the seasonal botanical background as the remaining event', () => {
     const events = filterScenes('events');
-    expect(events.map((s) => s.id)).toEqual([
-      'free-events-ramadan-nights',
-      'free-events-eid-celebration',
-      'free-events-national-celebration',
-      'free-events-seasonal-botanical',
-    ]);
-    expect(events.map((s) => s.name)).toContain('Ramadan Nights');
-    expect(events.map((s) => s.name)).toContain('National Celebration');
+    expect(events.map((s) => s.id)).toEqual(['free-events-seasonal-botanical']);
+    expect(events.map((s) => s.name)).toEqual(['Seasonal Botanical']);
   });
 
   it('offers the studio and lifestyle interiors', () => {
@@ -144,18 +133,21 @@ describe('category filtering', () => {
   });
 
   it('returns every scene for All', () => {
-    expect(filterScenes('all')).toHaveLength(20);
+    expect(filterScenes('all')).toHaveLength(15);
   });
 
   it('returns only the selected category', () => {
-    for (const category of ['cosmetics', 'electronics', 'fashion', 'food'] as const) {
-      const scenes = filterScenes(category);
-      expect(scenes).toHaveLength(3);
-      expect(scenes.every((s) => s.category === category)).toBe(true);
-    }
-    for (const category of ['events', 'interiors'] as const) {
-      const scenes = filterScenes(category);
-      expect(scenes).toHaveLength(4);
+    const expected: Record<string, number> = {
+      cosmetics: 2,
+      electronics: 3,
+      fashion: 3,
+      food: 2,
+      events: 1,
+      interiors: 4,
+    };
+    for (const [category, count] of Object.entries(expected)) {
+      const scenes = filterScenes(category as never);
+      expect(scenes).toHaveLength(count);
       expect(scenes.every((s) => s.category === category)).toBe(true);
     }
   });
@@ -164,7 +156,8 @@ describe('category filtering', () => {
 describe('scene lookup and asset state', () => {
   it('resolves a scene by id and tolerates unknown ids', () => {
     expect(sceneById('free-food-fresh')?.name).toBe('Fresh Minimal Studio');
-    expect(sceneById('free-events-ramadan-nights')?.name).toBe('Ramadan Nights');
+    expect(sceneById('free-events-seasonal-botanical')?.name).toBe('Seasonal Botanical');
+    expect(sceneById('free-events-ramadan-nights')).toBeUndefined();
     expect(sceneById('does-not-exist')).toBeUndefined();
     expect(sceneById(null)).toBeUndefined();
     expect(sceneById(undefined)).toBeUndefined();

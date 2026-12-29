@@ -78,9 +78,7 @@ function panelTemplate(): string {
     <div class="photoToolHead">
       <span id="imageEditTitle" class="photoToolTitle">Crop photo</span>
       <button id="imageEditClose" type="button" class="photoToolClose" aria-label="Close">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-        </svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-close" /></svg>
       </button>
     </div>
     <div class="photoToolBody">

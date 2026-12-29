@@ -100,10 +100,12 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/if \(msg\.stage === 'downloading'\) \{\s*modelCachedOnDevice = false;/);
   });
 
-  it('shows the engine controls sidebar only on the Photo tab', () => {
+  it('shows the console and engine sidebar only on the Photo tab', () => {
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
-    expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\);\s*setSidebarCollapsed\(true\);/);
+    expect(MAIN).toMatch(/studioEl\.dataset\.engineTab = String\(engineTab\)/);
+    expect(MAIN).toMatch(/consoleToggleBtn\.disabled = !engineTab/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).not.toMatch(/sidebarToggleBtn\.hidden = false/);
   });
 
@@ -238,9 +240,23 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).not.toMatch(/\.settingsSidebar\[data-collapsed='true'\]\s*\{[^}]*position:\s*absolute/s);
   });
 
-  it('disables the console toggle outside the step tab', () => {
-    expect(MAIN).toMatch(/consoleToggleBtn\.disabled = !engineTab/);
-    expect(MAIN).toMatch(/if \(visible && !tabHasEngineControls\(studioView\.tab\)\) return/);
+  it('hides the console and engine sidebar off Photo without losing their open state', () => {
+    // CSS hides both panels and their top-bar toggles; `data-console` and
+    // `data-collapsed` are untouched, so returning to Photo restores what the
+    // user left open.
+    expect(MAIN).toMatch(/studioEl\.dataset\.engineTab = String\(engineTab\)/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\)/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\)/);
+    expect(MAIN).not.toMatch(/consoleToggleBtn\.disabled = false/);
+    expect(CSS).toMatch(
+      /#studio\[data-engine-tab='false'\] #consoleToggle,\s*#studio\[data-engine-tab='false'\] #sidebarToggle\s*\{\s*display:\s*none/s,
+    );
+    expect(CSS).toMatch(
+      /#studio\[data-engine-tab='false'\] \.studioGrid\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/s,
+    );
+    expect(CSS).toMatch(
+      /#studio\[data-engine-tab='false'\] \.studioConsoleCol,\s*#studio\[data-engine-tab='false'\] #settingsSidebar\s*\{\s*display:\s*none/s,
+    );
   });
 
   it('drives the download menu from the step result', () => {
@@ -402,13 +418,26 @@ describe('studio UI refinements', () => {
     expect(MAIN).toMatch(/figure\.className = 'compare resultCompare'/);
     expect(MAIN).toMatch(/compareImg compareAfter/);
     expect(MAIN).toMatch(/compareImg compareBefore/);
-    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*clip-path/s);
+    expect(MAIN).toMatch(/class="compareBeforeClip"/);
+    expect(CSS).toMatch(/\.resultCompare \.compareBeforeClip\s*\{[^}]*clip-path/s);
     // The stored "before" is the source photo, which can have a different
     // aspect ratio than a cropped/resized product after a reload. Covering the
     // stage keeps the split hiding the edited product on the left.
     expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*object-fit:\s*cover/s);
     // `#outputBox img` must not out-specify that rule with object-fit: contain.
     expect(CSS).toMatch(/#outputBox img:not\(\.compareImg\)/);
+    // The before side zooms independently inside a fixed reveal clip.
+    expect(MAIN).toContain('class="compareZoom"');
+    expect(MAIN).toMatch(/class="compareZoomRange" type="range" min="0" max="1000" step="1"/);
+    expect(MAIN).toMatch(/class="compareGrip" role="button" tabindex="0"/);
+    expect(MAIN).toContain('class="comparePanHint"');
+    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*scale\(var\(--before-zoom/s);
+    expect(CSS).toMatch(/\.resultCompare \.compareBefore\s*\{[^}]*translate\(var\(--before-pan-x/s);
+    expect(CSS).toMatch(/\.resultCompare \.compareZoom\s*\{[^}]*bottom:\s*0\.55rem/s);
+    // Only the divider starts a split drag; the image itself is the pan target.
+    expect(CSS).toMatch(/\.compareDivider\s*\{[^}]*pointer-events:\s*auto/s);
+    expect(CSS).toMatch(/\.compareDivider::before\s*\{/);
+    expect(CSS).toMatch(/\.resultCompare\[data-pannable='true'\] \.compareBeforeClip/);
     // Reuses the shared compare wiring rather than duplicating drag logic.
     expect(MAIN).toMatch(/initCompareSliders\(outputBox\)/);
   });
@@ -445,23 +474,24 @@ describe('studio UI refinements', () => {
 
   it('uses the attached photo figure and the gear + AI chip for the tabs', () => {
     expect(HTML).toContain('id="icon-photo"');
-    expect(HTML).toMatch(/id="tabStep"[\s\S]{0,300}?<use href="#icon-photo"/);
+    expect(HTML).toContain('id="icon-photo-tab"');
+    expect(HTML).toMatch(/id="tabStep"[\s\S]{0,300}?<use href="#icon-photo-tab"/);
     expect(HTML).toContain('id="icon-automation"');
-    expect(HTML).toMatch(/id="tabAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
-    expect(HTML).toMatch(/id="librarySendAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
+    expect(HTML).toContain('id="icon-automation-tab"');
+    expect(HTML).toMatch(/id="tabAutomation"[\s\S]{0,600}?<use href="#icon-automation-tab"/);
+    expect(HTML).toMatch(/id="librarySendAutomation"[\s\S]{0,600}?<use href="#icon-automation-tab"/);
     const photoSymbol = HTML.slice(
-      HTML.indexOf('id="icon-photo"'),
-      HTML.indexOf('id="icon-automation"'),
+      HTML.indexOf('id="icon-photo-tab"'),
+      HTML.indexOf('id="icon-folder"'),
     );
     const automationSymbol = HTML.slice(
-      HTML.indexOf('id="icon-automation"'),
-      HTML.indexOf('</symbol>', HTML.indexOf('id="icon-automation"')),
+      HTML.indexOf('id="icon-automation-tab"'),
+      HTML.indexOf('id="icon-crown"'),
     );
-    expect(photoSymbol).toContain('M19.4 2.1');
-    expect(photoSymbol).toContain('M2.3 16.6');
-    expect(automationSymbol).toContain('M7.3 6.4V3.8');
-    expect(automationSymbol).toContain('M14.2 14.1');
-    expect(automationSymbol).toContain('cx="22.1"');
+    expect(photoSymbol).toContain('M19.7 2v3');
+    expect(photoSymbol).toContain('m4 17 4-4');
+    expect(automationSymbol).toContain('M7 5.5V4');
+    expect(automationSymbol).toContain('M14.2 13.9');
   });
 
   it('gives each tab its own logo colour and matches the active underline to it', () => {
@@ -495,7 +525,7 @@ describe('studio UI refinements', () => {
   it('uses a user icon and local session profile in the studio menu', () => {
     expect(HTML).not.toContain('id="themeToggle"');
     expect(HTML).toMatch(
-      /id="studioMenuBtn"[\s\S]*?studioMenuUserIcon[\s\S]*?<circle/,
+      /id="studioMenuBtn"[\s\S]*?studioMenuUserIcon[\s\S]*?<use href="#icon-user"/,
     );
     expect(HTML).toMatch(
       /class="studioMenuProfile"[\s\S]*?Local Session[\s\S]*?Zero-upload browser runtime/,
@@ -505,27 +535,34 @@ describe('studio UI refinements', () => {
     expect(MAIN).not.toMatch(/themeToggles|toggleTheme/);
   });
 
-  it('keeps the automation kebab in the tab action frame and Start batch on the title line', () => {
+  it('moves Automation to Preview steps with Start batch and Sync/Default in their steps', () => {
     const actions = HTML.slice(
       HTML.indexOf('id="studioTabActions"'),
       HTML.indexOf('id="studioWorkspace"'),
     );
     expect(actions).toContain('id="photoMenuWrap"');
     expect(actions).toContain('id="libraryMenuWrap"');
-    expect(actions).toContain('id="automationMenuWrap"');
-    expect(actions).toContain('id="automationMenuBtn"');
+    expect(actions).not.toContain('id="automationMenuWrap"');
+    expect(actions).not.toContain('id="automationMenuBtn"');
     expect(actions).toContain('id="inputProcessBtn"');
-    expect(HTML).not.toMatch(/id="panelAutomation"[\s\S]*?id="automationMenuWrap"/);
     expect(AUTOMATION_PANEL).not.toContain('id="automationMenuBtn"');
+    expect(AUTOMATION_PANEL).not.toContain('automationSampleSelect');
     expect(AUTOMATION_PANEL).toMatch(
-      /automationStageBarTop[\s\S]*?automationTitle[\s\S]*?id="automationStartBtn"[\s\S]*?automationStageBarMeta[\s\S]*?automationDimsCarousel[\s\S]*?automationSampleSelect/,
+      /data-automation-step="preview"[\s\S]*?data-automation-step="model"[\s\S]*?data-automation-step="editor"[\s\S]*?data-automation-step="batch"/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(/automationStepPanelBatch[\s\S]*?id="automationStartBtn"/);
+    expect(AUTOMATION_PANEL).toMatch(
+      /id="automationModelSyncToggle"[\s\S]*?id="automationModelDefaultBtn"/,
+    );
+    expect(AUTOMATION_PANEL).toMatch(
+      /id="automationEditorSyncToggle"[\s\S]*?id="automationEditorDefaultBtn"/,
     );
     expect(AUTOMATION_PANEL).not.toContain('automationSummaryPill');
     expect(HTML).not.toContain('Preset sets');
     expect(HTML).not.toContain('automationLoadSetBtn');
     expect(AUTOMATION_PANEL).not.toContain('automationLimitPlan">Free');
-    expect(AUTOMATION_PANEL).toMatch(/createTabMenu\(\{/);
-    expect(MAIN).toMatch(/automationPanel\.setMenuActive\(studioView\.tab === 'automation'\)/);
+    expect(AUTOMATION_PANEL).not.toMatch(/createTabMenu\(\{/);
+    expect(MAIN).not.toMatch(/automationPanel\.setMenuActive/);
     expect(MAIN).toMatch(/photoTabMenu\.setActive\(studioView\.tab === 'step'\)/);
     expect(MAIN).toMatch(/libraryTabMenu\.setActive\(studioView\.tab === 'library'\)/);
   });
@@ -628,7 +665,7 @@ describe('studio UI refinements', () => {
     expect(libPanel).toContain('id="libraryAddImages"');
     expect(libPanel).toContain('id="libraryEmptyPick"');
     expect(libPanel).not.toContain('id="libraryCountBadge"');
-    expect(libPanel).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
+    expect(libPanel).toMatch(/id="libraryEmptyPick"[\s\S]{0,500}?<use href="#icon-grid-plus"/);
     expect((libPanel.match(/class="bulkSlot[ "]/g) ?? []).length).toBe(1);
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);
     expect(MAIN).not.toMatch(/SESSION_LIMIT/);
@@ -807,11 +844,24 @@ describe('result toolbar, compare, and quality report', () => {
   it('keeps the runtime chip borderless and toggles CPU/GPU with live usage', () => {
     expect(AI_CSS).toMatch(/\.aiModelPill\s*\{[^}]*border:\s*0/s);
     expect(MAIN).toMatch(/sampleRuntimeLoad\(engineLoad, busy\)/);
+    // Model loading is not a photo run: the chip must start at 0% when the
+    // Studio opens, not jump to 100% before any image work.
+    expect(MAIN).toMatch(/const busy = studioView\.running \|\| studioView\.refining;/);
+    expect(MAIN).not.toMatch(
+      /const busy = studioView\.running \|\| studioView\.refining \|\| modelLoadInFlight/,
+    );
     expect(MAIN).toMatch(/enginePillShowsPercent = !enginePillShowsPercent/);
     expect(MAIN).toContain('enginePillShowsPercent ?');
     expect(MAIN).toContain('Math.round(engineLoadPercent)');
     expect(HTML).not.toMatch(/id="enginePopover"/);
     expect(MAIN).not.toMatch(/enginePopover/);
+  });
+
+  it('waits for a settling batch cut-out instead of skipping the queue', () => {
+    expect(MAIN).toMatch(
+      /while \(automationCutoutBusy\) \{\s*await new Promise\(\(resolve\) => setTimeout\(resolve, 50\)\);\s*\}/,
+    );
+    expect(MAIN).not.toMatch(/if \(automationCutoutBusy\) return null/);
   });
 
   it('tints the top-bar console glyph for unseen warnings and errors', () => {

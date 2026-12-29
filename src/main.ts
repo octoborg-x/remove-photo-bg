@@ -204,6 +204,7 @@ import {
   vipPlanSummary,
   vipQualityLabel,
   type VipModelPlan,
+  type VipQualityTier,
 } from './domain/models/vip-models';
 import {
   AUTOMATION_BATCH_BASE_CENTS,
@@ -509,12 +510,15 @@ const automationPanel = createAutomationPanel({
       ? { enabled: true, settings: scenePanel.getPresetSettings() }
       : null,
   cutoutForItem: (item, engine) => automationCutout(item, engine),
+  getRunPercent: () => (studioView.running ? studioView.percent : null),
   quoteBatch: (billableImages) => automationBatchQuote(billableImages),
   chargeBatch: (billableImages) => chargeAutomationBatch(billableImages),
   refundBatch: (unusedImages, charge) => refundAutomationBatch(unusedImages, charge),
   onTopUp: () => openPlansPage(),
   getPlan: () => 'free',
   log: (message) => log(message),
+  notify: (message, kind = 'info') =>
+    showToast(message, { kind, title: kind === 'error' ? 'Batch failed' : 'Automation batch' }),
 });
 const resultCompareToggleBtn = document.getElementById('resultCompareToggle') as HTMLButtonElement | null;
 const stepInputEl = document.getElementById('stepInput')!;
@@ -577,6 +581,7 @@ const sidebarShadowStateEl = document.getElementById('sidebarShadowState');
 const sidebarEffectsStateEl = document.getElementById('sidebarEffectsState');
 const sidebarSceneAccEl = document.getElementById('sidebarSceneAcc') as HTMLDetailsElement | null;
 const photoLayerThumbEl = document.getElementById('photoLayerThumb') as HTMLImageElement | null;
+const photoLayerSceneThumbEl = document.getElementById('photoLayerSceneThumb') as HTMLImageElement | null;
 const photoRulerLeftEl = document.getElementById('photoRulerLeft') as HTMLElement | null;
 const photoRulerBottomEl = document.getElementById('photoRulerBottom') as HTMLElement | null;
 const photoStageShellEl = document.querySelector<HTMLElement>('.photoStageShell');
@@ -885,7 +890,6 @@ function renderStudioView(): void {
   // only visibility/ARIA state changes when the active tab changes.
   photoTabMenu.setActive(studioView.tab === 'step');
   libraryTabMenu.setActive(studioView.tab === 'library');
-  automationPanel.setMenuActive(studioView.tab === 'automation');
   const stepLabel = tabButtons.step.querySelector<HTMLElement>('.editorTabLabel');
   if (stepLabel) stepLabel.textContent = stepTitle(studioView);
   else tabButtons.step.textContent = stepTitle(studioView);
@@ -907,10 +911,10 @@ function renderStudioView(): void {
   refineNoticeEl.hidden = !studioView.refining;
   outputFrameEl?.classList.toggle('is-refining', studioView.refining);
   const engineTab = tabHasEngineControls(studioView.tab);
-  if (!engineTab) {
-    setConsoleVisible(false);
-    setSidebarCollapsed(true);
-  }
+  // The console and engine sidebar are editor-tab chrome. Their open/closed
+  // state is untouched here: CSS hides them off the editor tab, so returning
+  // to Photo restores exactly what the user left open.
+  studioEl.dataset.engineTab = String(engineTab);
   consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
 
@@ -1266,7 +1270,6 @@ const CONSOLE_MIN_PX = 96;
 let consoleHeightPx: number | null = null;
 
 function setConsoleVisible(visible: boolean): void {
-  if (visible && !tabHasEngineControls(studioView.tab)) return;
   studioGridEl.dataset.console = visible ? 'shown' : 'hidden';
   consoleToggleBtn.setAttribute('aria-pressed', String(visible));
   consoleToggleBtn.setAttribute('aria-label', visible ? 'Hide console' : 'Show console');
@@ -2067,8 +2070,20 @@ function renderResultPreview(): void {
     figure.innerHTML = `
       <div class="compareStage">
         <img class="compareImg compareAfter" alt="Background removed" />
-        <img class="compareImg compareBefore" alt="Original photo" />
-        <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+        <div class="compareBeforeClip">
+          <img class="compareImg compareBefore" alt="Original photo" />
+        </div>
+        <div class="compareDivider"><span class="compareGrip" role="button" tabindex="0" aria-label="Cycle original photo zoom" title="Click to cycle zoom · drag to move the split">↔</span></div>
+        <div class="compareZoom" role="group" aria-label="Original photo zoom">
+          <span class="comparePanHint" title="Drag the original photo to move it" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-hand" /></svg>
+          </span>
+          <button class="compareZoomBtn" type="button" data-compare-zoom="out" aria-label="Zoom original out">−</button>
+          <input class="compareZoomRange" type="range" min="0" max="1000" step="1" value="100"
+            aria-label="Original photo zoom" />
+          <span class="compareZoomValue" aria-live="polite">100%</span>
+          <button class="compareZoomBtn" type="button" data-compare-zoom="in" aria-label="Zoom original in">+</button>
+        </div>
         <span class="productDragHint" aria-hidden="true">Drag to move</span>
       </div>
       <input class="compareRange" type="range" min="0" max="100" step="1" value="50"
@@ -2730,6 +2745,7 @@ function syncUnifiedLayersUi(): void {
     name: string;
     visible: boolean;
     enabled: boolean;
+    disabled?: boolean;
     button: HTMLButtonElement | null;
     showLabel: string;
     hideLabel: string;
@@ -2778,6 +2794,9 @@ function syncUnifiedLayersUi(): void {
       name: 'background',
       visible: photoBgVisible,
       enabled: true,
+      // A composite scene paints its own backdrop; the custom background is
+      // then inert, shown with a crossed-out eye instead of a live toggle.
+      disabled: summary.sceneEnabled && summary.sceneVisible,
       button: photoLayerBgToggleBtn,
       showLabel: 'Show background',
       hideLabel: 'Hide background',
@@ -2790,18 +2809,29 @@ function syncUnifiedLayersUi(): void {
     if (row) {
       row.hidden = !layer.enabled;
       row.dataset.visible = String(layer.visible);
+      row.dataset.disabled = String(Boolean(layer.disabled));
     }
     if (!layer.enabled) continue;
     enabledCount += 1;
-    if (layer.visible) activeCount += 1;
+    if (layer.visible && !layer.disabled) activeCount += 1;
     if (layer.button) {
+      layer.button.disabled = Boolean(layer.disabled);
       layer.button.setAttribute('aria-pressed', String(layer.visible));
-      const label = layer.visible ? layer.hideLabel : layer.showLabel;
+      const eyeUse = layer.button.querySelector<SVGUseElement>('.photoLayerEye use');
+      eyeUse?.setAttribute('href', layer.visible && !layer.disabled ? '#icon-eye' : '#icon-eye-off');
+      const label = layer.disabled
+        ? 'Background is set by the active scene'
+        : layer.visible
+          ? layer.hideLabel
+          : layer.showLabel;
       layer.button.setAttribute('aria-label', label);
       layer.button.title = label;
     }
   }
   if (sidebarLayersStateEl) sidebarLayersStateEl.textContent = `${activeCount} / ${enabledCount}`;
+  if (photoLayerSceneThumbEl && summary.sceneThumbnail) {
+    photoLayerSceneThumbEl.src = summary.sceneThumbnail;
+  }
   if (sidebarSceneStateEl) {
     sidebarSceneStateEl.textContent = summary.sceneEnabled
       ? summary.sceneVisible
@@ -2825,6 +2855,17 @@ function syncUnifiedLayersUi(): void {
         : 'Hidden'
       : 'Off';
     sidebarEffectsStateEl.dataset.active = String(summary.effectsEnabled && summary.effectsVisible);
+  }
+  // The custom background button is inert while a scene supplies the backdrop.
+  const sceneBackdrop = summary.sceneEnabled && summary.sceneVisible;
+  if (bgColorButton) {
+    const bgLabel = sceneBackdrop
+      ? 'Background is set by the active scene'
+      : `Background colour: ${describeChoice(background)}`;
+    bgColorButton.disabled = sceneBackdrop;
+    bgColorButton.setAttribute('aria-label', bgLabel);
+    bgColorButton.title = bgLabel;
+    if (sceneBackdrop) colorPicker.close();
   }
 }
 
@@ -4488,9 +4529,9 @@ function renderLibrary(): void {
       ? 'Editing is disabled while background removal is running'
       : 'Open in Photo (background removal)';
     editBtn.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>';
+      '<use href="#icon-pencil" /></svg>';
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       void openLibraryEntryIn(entry.id);
@@ -5486,20 +5527,22 @@ async function loadImageFromFile(
   file: File,
   addToLibrary = librarySavingEnabled,
   autoProcess = true,
-): Promise<void> {
+  options: { quiet?: boolean } = {},
+): Promise<boolean> {
+  // A batch load is one image among many: a rejected source must stay a log line
+  // and leave the previous studio image untouched, not pop a toast per item.
+  const fail = (message: string): false => {
+    if (options.quiet) log(`Skipped image: ${message}`);
+    else error(message, 'upload');
+    return false;
+  };
   flushDeferredNotice();
   // Validate the declared type/size before decoding (never trust the extension),
   // then the decoded dimensions after. Reject with a message the user can act on.
   const typeCheck = validateFileTypeAndSize(file, uploadLimitsForThisDevice());
-  if (!typeCheck.ok) {
-    error(typeCheck.reason, 'upload');
-    return;
-  }
+  if (!typeCheck.ok) return fail(typeCheck.reason);
   const decodeCheck = await preDecodeDimensionCheck(file);
-  if (!decodeCheck.ok) {
-    error(decodeCheck.reason, 'upload');
-    return;
-  }
+  if (!decodeCheck.ok) return fail(decodeCheck.reason);
   const url = URL.createObjectURL(file);
   const img = new Image();
   try {
@@ -5510,8 +5553,7 @@ async function loadImageFromFile(
     });
   } catch (e) {
     URL.revokeObjectURL(url);
-    error(e instanceof Error ? e.message : String(e), 'upload');
-    return;
+    return fail(e instanceof Error ? e.message : String(e));
   }
   // Decide the largest source this device should hold, then draw ONCE at that
   // size. The full-resolution pixels are never read into an ImageData buffer, so
@@ -5521,8 +5563,7 @@ async function loadImageFromFile(
   const dimCheck = validateDimensions(sourceScale.width, sourceScale.height);
   if (!dimCheck.ok) {
     URL.revokeObjectURL(url);
-    error(dimCheck.reason, 'upload');
-    return;
+    return fail(dimCheck.reason);
   }
   const canvas = document.createElement('canvas');
   canvas.width = sourceScale.width;
@@ -5607,6 +5648,7 @@ async function loadImageFromFile(
     setStage('Photo ready — press play to remove the background.');
     log(`Loaded image: ${canvas.width}x${canvas.height} (waiting for the play button).`);
   }
+  return true;
 }
 
 async function loadImageFromUrl(url: string): Promise<void> {
@@ -6556,9 +6598,11 @@ function updateEnginePill(): void {
 }
 
 // 100 ms samples with momentum: the readout starts at 0% when idle and glides
-// toward the engine's real utilisation instead of jumping in tens.
+// toward the engine's real utilisation instead of jumping in tens. Model
+// loading is not a photo run: counting it made the chip show 100% as soon as the
+// Studio opened, before any image work.
 window.setInterval(() => {
-  const busy = studioView.running || studioView.refining || modelLoadInFlight;
+  const busy = studioView.running || studioView.refining;
   engineLoadPercent = sampleRuntimeLoad(engineLoad, busy);
   if (enginePillShowsPercent) updateEnginePill();
 }, RUNTIME_LOAD_SAMPLE_MS);
@@ -6610,56 +6654,64 @@ function activeVipPlan(): VipModelPlan | null {
   return selectedModel ? (vipModelById(selectedModel.id) ?? null) : null;
 }
 
+function fillModelSelect(select: HTMLSelectElement): void {
+  const freeModel = freeManifestModel();
+  select.innerHTML = '';
+  if (freeModel) {
+    const option = new Option(
+      `Free · ${freeModel.label} · ${formatVipBytes(freeModel.size)}`,
+      freeModel.id,
+      freeModel.id === selectedModel?.id,
+      freeModel.id === selectedModel?.id,
+    );
+    option.dataset.sizeBytes = String(freeModel.size);
+    select.append(option);
+  }
+  // Smallest download first, so the list reads from the lightest pack to the
+  // heaviest instead of the catalogue's flagship-first order.
+  const ordered = [...VIP_MODELS].sort((a, b) => a.weightsBytes - b.weightsBytes);
+  for (const model of ordered) {
+    const onDevice = downloadedVipIds.has(model.id);
+    const option = new Option(
+      `♛ ${model.label} — ${model.task} · ` +
+        `${formatCreditCents(model.demoRateCents)}/img · ` +
+        `${formatVipBytes(model.weightsBytes)}` +
+        (onDevice ? ' ✓ on device' : ' download'),
+      model.id,
+      model.id === selectedModel?.id,
+      model.id === selectedModel?.id,
+    );
+    option.dataset.sizeBytes = String(model.weightsBytes);
+    select.append(option);
+  }
+  select.disabled = !freeModel;
+  select.value = selectedModel?.id ?? freeModel?.id ?? '';
+}
+
 function renderModelPicker(): void {
   const select = document.getElementById('vipModelSelect') as HTMLSelectElement | null;
   const summary = document.getElementById('vipModelsPlan');
-  const freeModel = freeManifestModel();
+  const automationSelect = document.getElementById('automationModelSelect') as HTMLSelectElement | null;
+  const automationSummary = document.getElementById('automationModelSummary');
+  const automationMeta = document.getElementById('automationModelMeta');
   const activePlan = activeVipPlan();
-  if (select) {
-    select.innerHTML = '';
-    if (freeModel) {
-      const option = new Option(
-        `Free · ${freeModel.label} · ${formatVipBytes(freeModel.size)}`,
-        freeModel.id,
-        freeModel.id === selectedModel?.id,
-        freeModel.id === selectedModel?.id,
-      );
-      option.dataset.sizeBytes = String(freeModel.size);
-      select.append(option);
-    }
-    // Smallest download first, so the list reads from the lightest pack to the
-    // heaviest instead of the catalogue's flagship-first order.
-    const ordered = [...VIP_MODELS].sort((a, b) => a.weightsBytes - b.weightsBytes);
-    for (const model of ordered) {
-      const onDevice = downloadedVipIds.has(model.id);
-      const option = new Option(
-        `♛ ${model.label} — ${model.task} · ` +
-          `${formatCreditCents(model.demoRateCents)}/img · ` +
-          `${formatVipBytes(model.weightsBytes)}` +
-          (onDevice ? ' ✓ on device' : ' download'),
-        model.id,
-        model.id === selectedModel?.id,
-        model.id === selectedModel?.id,
-      );
-      option.dataset.sizeBytes = String(model.weightsBytes);
-      select.append(option);
-    }
-    select.disabled = !freeModel;
-    select.value = selectedModel?.id ?? freeModel?.id ?? '';
-  }
+  if (select) fillModelSelect(select);
+  if (automationSelect) fillModelSelect(automationSelect);
+  const summaryText = activePlan
+    ? activePlan.label +
+      ' active · ' +
+      (vipDownloadStatus && vipDownloadStatus.id === activePlan.id
+        ? vipDownloadStatus.text
+        : downloadedVipIds.has(activePlan.id)
+          ? 'on this device'
+          : `${formatVipBytes(activePlan.weightsBytes)} download`) +
+      ` · ${formatCreditCents(activePlan.demoRateCents)}/image demo rate`
+    : `Free model active · ${vipPlanSummary()}`;
   if (summary) {
-    if (activePlan) {
-      const status =
-        vipDownloadStatus && vipDownloadStatus.id === activePlan.id
-          ? vipDownloadStatus.text
-          : downloadedVipIds.has(activePlan.id)
-            ? 'on this device'
-            : `${formatVipBytes(activePlan.weightsBytes)} download`;
-      summary.textContent = `♛ ${activePlan.label} active · ${status} · ${formatCreditCents(activePlan.demoRateCents)}/image demo rate`;
-    } else {
-      summary.textContent = `Free model active · ${vipPlanSummary()}`;
-    }
+    summary.textContent = activePlan ? `♛ ${summaryText}` : summaryText;
   }
+  if (automationSummary) automationSummary.textContent = summaryText;
+  if (automationMeta) automationMeta.textContent = activePlan ? activePlan.label : 'Free';
   automationPanel.refreshQuote();
 }
 
@@ -6752,9 +6804,7 @@ async function selectVipModel(plan: VipModelPlan): Promise<void> {
   showVipDownloadDialog(plan);
 }
 
-document.getElementById('vipModelSelect')?.addEventListener('change', (event) => {
-  const select = event.target as HTMLSelectElement;
-  const id = select.value;
+function chooseModelById(id: string): void {
   if (!id || id === selectedModel?.id) return;
   const plan = vipModelById(id);
   if (!plan) {
@@ -6762,7 +6812,44 @@ document.getElementById('vipModelSelect')?.addEventListener('change', (event) =>
     return;
   }
   void selectVipModel(plan);
+}
+
+/** Best quality/cost among the models already on this device: the highest
+ *  quality tier, then the lower demo rate, then the smaller download. The free
+ *  model wins when no pack is cached, so the choice never forces a download. */
+function chooseBestValueModel(): void {
+  const rank: Record<VipQualityTier, number> = { ultra: 3, performance: 2, lowest: 1 };
+  const cached = VIP_MODELS.filter((model) => downloadedVipIds.has(model.id));
+  const best = [...cached].sort(
+    (a, b) =>
+      rank[b.qualityTier] - rank[a.qualityTier] ||
+      a.demoRateCents - b.demoRateCents ||
+      a.weightsBytes - b.weightsBytes,
+  )[0];
+  if (!best) {
+    activateFreeModel();
+    showToast('Free model is the best value until a VIP pack is on this device.', {
+      kind: 'info',
+      title: 'Model choice',
+      durationMs: 5000,
+    });
+    return;
+  }
+  chooseModelById(best.id);
+  showToast(`${best.label} — ${vipQualityLabel(best.qualityTier)}, ${formatCreditCents(best.demoRateCents)}/image.`, {
+    kind: 'info',
+    title: 'Best value model',
+    durationMs: 5000,
+  });
+}
+
+document.getElementById('vipModelSelect')?.addEventListener('change', (event) => {
+  chooseModelById((event.target as HTMLSelectElement).value);
 });
+document.getElementById('automationModelSelect')?.addEventListener('change', (event) => {
+  chooseModelById((event.target as HTMLSelectElement).value);
+});
+document.getElementById('automationAutoModelBtn')?.addEventListener('click', chooseBestValueModel);
 
 vipDownloadConfirmBtn?.addEventListener('click', () => {
   const plan = pendingVipModel;
@@ -8023,37 +8110,91 @@ function refundAutomationBatch(unusedImages: number, charge: AutomationBatchChar
   });
 }
 
+async function canvasFromBlob(blob: Blob): Promise<HTMLCanvasElement | null> {
+  try {
+    const { img, url } = await imageFromBlob(blob);
+    const canvas = canvasFromImage(img);
+    URL.revokeObjectURL(url);
+    return canvas;
+  } catch {
+    return null;
+  }
+}
+
+/** Full-resolution result pixels for a stored Library cut-out. */
+async function automationResultBlob(item: AutomationQueueItem): Promise<Blob | null> {
+  const entryId = item.libraryId;
+  if (entryId != null) {
+    const direct = libraryResultBlobs.get(entryId);
+    if (direct) return direct;
+    const projectId = libraryProjectIds.get(entryId);
+    if (projectId) {
+      const artifacts = await loadProjectArtifacts(projectId).catch(() => null);
+      if (artifacts?.resultBlob) return artifacts.resultBlob;
+    }
+  }
+  // Never fall back to item.blob here: for a raw entry it is the source photo,
+  // and compositing that as a cut-out would keep the background.
+  return null;
+}
+
+/** The original source for an item that still needs the model. */
+async function automationSourceBlob(item: AutomationQueueItem): Promise<Blob | null> {
+  const entryId = item.libraryId;
+  if (entryId != null) {
+    const direct = libraryBlobs.get(entryId);
+    if (direct) return direct;
+    const projectId = libraryProjectIds.get(entryId);
+    if (projectId) {
+      const artifacts = await loadProjectArtifacts(projectId).catch(() => null);
+      if (artifacts?.sourceBlob) return artifacts.sourceBlob;
+    }
+  }
+  if (item.blob) return item.blob;
+  return fetch(item.previewUrl)
+    .then((res) => res.blob())
+    .catch(() => null);
+}
+
 async function automationCutout(
   item: AutomationQueueItem,
   engine: AutomationEngineSettings,
 ): Promise<HTMLCanvasElement | null> {
-  if (automationCutoutBusy) return null;
-  // A Library entry that already has a cut-out is composited as-is: its pixels
-  // already carry the crop, resize, retouch and text layers, so re-running the
-  // model would throw those edits away.
+  // The batch runner is serial, so a previous cut-out should have settled. If
+  // one is still finishing (a stopped run, a late refinement), wait for it
+  // instead of returning null: skipping here would drop every remaining image
+  // in the queue without running the model.
+  while (automationCutoutBusy) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  // A Library cut-out is composited from its full-resolution result, never the
+  // card's thumbnail preview: the batch ZIP must carry each selected product,
+  // not an upscaled grid image.
   if (item.hasCutout) {
-    try {
-      return canvasFromImage(await loadImageElement(item.previewUrl));
-    } catch {
-      return null;
+    const resultBlob = await automationResultBlob(item);
+    if (resultBlob) {
+      const canvas = await canvasFromBlob(resultBlob);
+      if (canvas) return canvas;
     }
   }
-  const blob =
-    item.blob ??
+  const sourceBlob =
+    (await automationSourceBlob(item)) ??
     (await fetch(item.previewUrl)
       .then((res) => res.blob())
       .catch(() => null));
-  if (!blob) return null;
-  const file = new File([blob], item.name || 'photo.png', {
-    type: blob.type || 'image/png',
+  if (!sourceBlob) return null;
+  const file = new File([sourceBlob], item.name || 'photo.png', {
+    type: sourceBlob.type || 'image/png',
   });
   automationCutoutBusy = true;
   automationBatchActive = true;
   automationModelChargeCovered = true;
   try {
     return await withEnginePreset(engine, async () => {
-      await loadImageFromFile(file, librarySavingEnabled, false);
-      if (!currentImageData) return null;
+      const loaded = await loadImageFromFile(file, false, false, { quiet: true });
+      // A failed decode leaves the previous studio image in place; running the
+      // model then would silently re-export that image for this queue slot.
+      if (!loaded || !currentImageData) return null;
       const done = await runSmoke();
       if (!done || !lastResultCanvas) return null;
       // A copy, so a later edit to the studio canvas cannot change a finished

@@ -2076,9 +2076,7 @@ function renderResultPreview(): void {
         <div class="compareDivider"><span class="compareGrip" role="button" tabindex="0" aria-label="Cycle original photo zoom" title="Click to cycle zoom · drag to move the split">↔</span></div>
         <div class="compareZoom" role="group" aria-label="Original photo zoom">
           <span class="comparePanHint" title="Drag the original photo to move it" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8 11V6.5a1.5 1.5 0 0 1 3 0V11m0-.5V5.5a1.5 1.5 0 0 1 3 0V11m0-.5V6.5a1.5 1.5 0 0 1 3 0V12m0-2.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a5 5 0 0 1-4-2l-3.2-4.3a1.6 1.6 0 0 1 2.5-2L8 14.5V11Z" />
-            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-hand" /></svg>
           </span>
           <button class="compareZoomBtn" type="button" data-compare-zoom="out" aria-label="Zoom original out">−</button>
           <input class="compareZoomRange" type="range" min="0" max="1000" step="1" value="100"
@@ -2819,6 +2817,8 @@ function syncUnifiedLayersUi(): void {
     if (layer.button) {
       layer.button.disabled = Boolean(layer.disabled);
       layer.button.setAttribute('aria-pressed', String(layer.visible));
+      const eyeUse = layer.button.querySelector<SVGUseElement>('.photoLayerEye use');
+      eyeUse?.setAttribute('href', layer.visible && !layer.disabled ? '#icon-eye' : '#icon-eye-off');
       const label = layer.disabled
         ? 'Background is set by the active scene'
         : layer.visible
@@ -4529,9 +4529,9 @@ function renderLibrary(): void {
       ? 'Editing is disabled while background removal is running'
       : 'Open in Photo (background removal)';
     editBtn.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>';
+      '<use href="#icon-pencil" /></svg>';
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       void openLibraryEntryIn(entry.id);

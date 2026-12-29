@@ -474,23 +474,24 @@ describe('studio UI refinements', () => {
 
   it('uses the attached photo figure and the gear + AI chip for the tabs', () => {
     expect(HTML).toContain('id="icon-photo"');
-    expect(HTML).toMatch(/id="tabStep"[\s\S]{0,300}?<use href="#icon-photo"/);
+    expect(HTML).toContain('id="icon-photo-tab"');
+    expect(HTML).toMatch(/id="tabStep"[\s\S]{0,300}?<use href="#icon-photo-tab"/);
     expect(HTML).toContain('id="icon-automation"');
-    expect(HTML).toMatch(/id="tabAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
-    expect(HTML).toMatch(/id="librarySendAutomation"[\s\S]{0,600}?<use href="#icon-automation"/);
+    expect(HTML).toContain('id="icon-automation-tab"');
+    expect(HTML).toMatch(/id="tabAutomation"[\s\S]{0,600}?<use href="#icon-automation-tab"/);
+    expect(HTML).toMatch(/id="librarySendAutomation"[\s\S]{0,600}?<use href="#icon-automation-tab"/);
     const photoSymbol = HTML.slice(
-      HTML.indexOf('id="icon-photo"'),
-      HTML.indexOf('id="icon-automation"'),
+      HTML.indexOf('id="icon-photo-tab"'),
+      HTML.indexOf('id="icon-folder"'),
     );
     const automationSymbol = HTML.slice(
-      HTML.indexOf('id="icon-automation"'),
-      HTML.indexOf('</symbol>', HTML.indexOf('id="icon-automation"')),
+      HTML.indexOf('id="icon-automation-tab"'),
+      HTML.indexOf('id="icon-crown"'),
     );
-    expect(photoSymbol).toContain('M19.4 2.1');
-    expect(photoSymbol).toContain('M2.3 16.6');
-    expect(automationSymbol).toContain('M7.3 6.4V3.8');
-    expect(automationSymbol).toContain('M14.2 14.1');
-    expect(automationSymbol).toContain('cx="22.1"');
+    expect(photoSymbol).toContain('M19.7 2v3');
+    expect(photoSymbol).toContain('m4 17 4-4');
+    expect(automationSymbol).toContain('M7 5.5V4');
+    expect(automationSymbol).toContain('M14.2 13.9');
   });
 
   it('gives each tab its own logo colour and matches the active underline to it', () => {
@@ -524,7 +525,7 @@ describe('studio UI refinements', () => {
   it('uses a user icon and local session profile in the studio menu', () => {
     expect(HTML).not.toContain('id="themeToggle"');
     expect(HTML).toMatch(
-      /id="studioMenuBtn"[\s\S]*?studioMenuUserIcon[\s\S]*?<circle/,
+      /id="studioMenuBtn"[\s\S]*?studioMenuUserIcon[\s\S]*?<use href="#icon-user"/,
     );
     expect(HTML).toMatch(
       /class="studioMenuProfile"[\s\S]*?Local Session[\s\S]*?Zero-upload browser runtime/,
@@ -664,7 +665,7 @@ describe('studio UI refinements', () => {
     expect(libPanel).toContain('id="libraryAddImages"');
     expect(libPanel).toContain('id="libraryEmptyPick"');
     expect(libPanel).not.toContain('id="libraryCountBadge"');
-    expect(libPanel).toMatch(/<path d="M17\.75 13\.4v7M14\.25 16\.9h7" \/>/);
+    expect(libPanel).toMatch(/id="libraryEmptyPick"[\s\S]{0,500}?<use href="#icon-grid-plus"/);
     expect((libPanel.match(/class="bulkSlot[ "]/g) ?? []).length).toBe(1);
     expect(MAIN).toMatch(/async function addLibraryFiles\(/);
     expect(MAIN).not.toMatch(/SESSION_LIMIT/);

@@ -196,11 +196,7 @@ function template(): string {
         <div class="sceneCustomUpload">
           <input id="sceneCustomFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
           <button id="sceneCustomBtn" type="button" class="sceneCustomBtn">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 16V4" />
-              <path d="m7 9 5-5 5 5" />
-              <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-upload" /></svg>
             <span>Use a background from my device</span>
           </button>
           <button id="sceneCustomClear" type="button" class="sceneCustomClear" hidden>Remove custom background</button>
@@ -346,7 +342,7 @@ function effectSliderTemplate(spec: EffectSliderSpec): string {
         <span class="sceneControlValueWrap">
           <span id="${id}Value" class="sceneControlValue">0</span>
           <button type="button" class="sceneEffectReset" data-effect-reset="${spec.id}" aria-label="Reset ${spec.label}" title="Reset ${spec.label}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6" /><path d="M4.5 10a8 8 0 1 1 1.7 8.3" /></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-reset" /></svg>
           </button>
         </span>
       </div>
@@ -877,7 +873,8 @@ export function createScenePanel(options: ScenePanelOptions): ScenePanel {
       body.appendChild(createEl('span', 'sceneCardCategory', SCENE_CATEGORY_LABELS[scene.category]));
       const check = createEl('span', 'sceneCardCheck');
       check.setAttribute('aria-hidden', 'true');
-      check.textContent = '✓';
+      check.innerHTML =
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#icon-check" /></svg>';
 
       card.append(thumb, body, check);
       if (cardState === 'free') {

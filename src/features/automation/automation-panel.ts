@@ -294,9 +294,7 @@ function template(): string {
           <span class="automationStepIndex" aria-hidden="true">1</span>
           <span class="automationStepLabel">Preview</span>
           <span id="automationPreviewDirty" class="automationStepStar" role="img" aria-label="Changes not yet visualized" title="Changes not yet visualized in the preview" hidden>
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-              <path d="M8 1.4v13.2M1.4 8h13.2M3.33 3.33l9.34 9.34M12.67 3.33 3.33 12.67" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-unsaved" /></svg>
           </span>
         </button>
         <button id="automationStepModel" type="button" class="automationStepTab" role="tab" data-automation-step="model" aria-selected="false" aria-controls="automationStepPanelModel" tabindex="-1">
@@ -330,10 +328,7 @@ function template(): string {
               aria-checked="false"
               title="Engine and editor tools follow the current Studio settings"
             >
-              <svg class="automationSyncIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" />
-                <path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-              </svg>
+              <svg class="automationSyncIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-sync" /></svg>
               <span>Sync all</span>
               <span id="automationPreviewSyncAllState" class="libraryMenuState">Off</span>
             </button>
@@ -383,10 +378,7 @@ function template(): string {
               aria-checked="false"
               title="Model controls follow the current Studio settings"
             >
-              <svg class="automationSyncIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" />
-                <path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-              </svg>
+              <svg class="automationSyncIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-sync" /></svg>
               <span>Sync</span>
               <span id="automationModelSyncState" class="libraryMenuState">Off</span>
             </button>
@@ -482,10 +474,7 @@ function template(): string {
               aria-checked="false"
               title="Editor tools follow the current Studio settings"
             >
-              <svg class="automationSyncIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 7h9a4 4 0 0 1 0 8H7" /><path d="m9 4-3 3 3 3" />
-                <path d="M20 17h-9a4 4 0 0 1 0-8h6" /><path d="m15 20 3-3-3-3" />
-              </svg>
+              <svg class="automationSyncIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-sync" /></svg>
               <span>Sync</span>
               <span id="automationEditorSyncState" class="libraryMenuState">Off</span>
             </button>
@@ -729,9 +718,7 @@ function template(): string {
             aria-describedby="automationBatchNote"
             title="Queue at least one image to start"
           >
-            <svg class="automationStartIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.3-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z" />
-            </svg>
+            <svg id="automationStartIcon" class="automationStartIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-play" /></svg>
             <span id="automationStartLabel" class="automationStartLabel">Start batch</span>
           </button>
         </div>
@@ -857,6 +844,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
   const previewStarEl = must<HTMLElement>('#automationPreviewDirty');
   const startBtn = must<HTMLButtonElement>('#automationStartBtn');
   const startLabelEl = must<HTMLElement>('#automationStartLabel');
+  const startIconUse = startBtn.querySelector<SVGUseElement>('#automationStartIcon use');
   const quoteValueEl = must<HTMLElement>('#automationQuoteValue');
   const topUpBtn = must<HTMLButtonElement>('#automationTopUpBtn');
   const batchMetaEl = must<HTMLElement>('#automationBatchMeta');
@@ -1668,6 +1656,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     if (batchRunning) {
       startBtn.disabled = false;
       startLabelEl.textContent = 'Stop batch';
+      startIconUse?.setAttribute('href', '#icon-stop');
       startBtn.title = 'Stop after the current image';
       startBtn.dataset.running = 'true';
       return;
@@ -1677,6 +1666,7 @@ export function createAutomationPanel(options: AutomationPanelOptions): Automati
     const overCap = queue.length > 0 && !cap.allowed;
     const overBy = overCap && Number.isFinite(cap.limit) ? queue.length - cap.limit : 0;
     startLabelEl.textContent = 'Start batch';
+    startIconUse?.setAttribute('href', '#icon-play');
     startBtn.dataset.running = 'false';
     startBtn.disabled = queue.length === 0 || blocked || overCap;
     startBtn.title =

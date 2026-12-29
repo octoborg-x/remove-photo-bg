@@ -13,13 +13,25 @@ is left untouched: returning to Photo restores whatever the user had open.
 Library and Automation remain interactive feature surfaces; do not add
 `data-empty-tab` or otherwise hide them. The Photo tab is the default workspace
 and owns the result sidebar described below. The Automation tab and the Library's
-"send selected" action share one gear + AI-chip icon (`#icon-automation`), so the
+"send selected" action share one gear + AI-chip icon (`#icon-automation-tab`, with `#icon-automation` kept as a compatibility alias), so the
 destination is recognisable in both places. The tab strip icons are Photo (a
 picture with a magic wand and sparkles), Library (a folder) and Automation (that
 gear + AI chip). Each tab colours its icon from the logo: Photo cyan, Library blue,
 Automation purple (`--logo-cyan` / `--logo-blue` / `--logo-purple` feed
 `--tab-accent` in `src/style.css`). The active tab underline keeps the shared
 `--brand-gradient` (cyan → blue → purple).
+
+## Icon system
+
+The UI renders one inline symbol sprite in `index.html` (`#icon-*`). Inline
+SVGs use `<use href="#icon-name" />`; keep new geometry in the sprite rather
+than pasting paths into components. The Photo tab uses `#icon-photo-tab` and
+Automation uses `#icon-automation-tab`; `#icon-photo` is the plain photo glyph
+and `#icon-automation` remains a compatibility alias. The v1.0.0 masters,
+manifest and contact sheet live in `docs/icon-manifest.json`,
+`docs/icon-system-contact-sheet.png`, and the icon brief. Brand SVGs are in
+`public/assets/brand/` with the PNG fallbacks beside them; the shell, favicon,
+Apple touch icon and PWA manifest all point at the self-hosted assets.
 
 ## Studio chrome
 

@@ -45,14 +45,14 @@ describe('self-hosted assets (no third-party resource loads)', () => {
   it('the brand lockups (dark + light for dark mode) are self-hosted', () => {
     // The header shows a light-ink lockup in dark mode; both variants must be
     // local files so the no-third-party-request guarantee holds.
-    for (const asset of ['smartcutai-lockup.png', 'smartcutai-lockup-light.png', 'smartcutai-mark.png']) {
+    for (const asset of ['smartcutai-lockup.svg', 'smartcutai-lockup-light.svg', 'smartcutai-mark.svg']) {
       expect(existsSync(resolve(ROOT, 'public/assets/brand', asset))).toBe(true);
       expect(html).toContain(`./assets/brand/${asset}`);
     }
   });
 
   it('the footer vertical lockup (dark + light for dark mode) is self-hosted', () => {
-    for (const asset of ['smartcutai-vertical.png', 'smartcutai-vertical-light.png']) {
+    for (const asset of ['smartcutai-vertical.svg', 'smartcutai-vertical-light.svg']) {
       expect(existsSync(resolve(ROOT, 'public/assets/brand', asset))).toBe(true);
       expect(html).toContain(`./assets/brand/${asset}`);
     }

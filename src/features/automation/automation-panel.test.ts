@@ -158,7 +158,7 @@ describe('Automation preview workspace, preselections, and batch queue', () => {
     );
     // The Preview tab marks changes that the live sample cannot show.
     expect(AUTOMATION_PANEL).toContain('id="automationPreviewDirty"');
-    expect(AUTOMATION_PANEL).toMatch(/automationStepStar[\s\S]*?<svg viewBox="0 0 16 16"/);
+    expect(AUTOMATION_PANEL).toMatch(/automationStepStar[\s\S]*?<use href="#icon-unsaved"/);
     expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*width:\s*0\.42rem/s);
     expect(CSS).toMatch(/\.automationStepStar\s*\{[^}]*opacity:\s*0\.72/s);
     expect(AUTOMATION_PANEL).toContain('function markPreviewDirty');

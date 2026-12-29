@@ -100,11 +100,12 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(MAIN).toMatch(/if \(msg\.stage === 'downloading'\) \{\s*modelCachedOnDevice = false;/);
   });
 
-  it('shows the engine controls sidebar only on the Photo tab', () => {
+  it('shows the console and engine sidebar only on the Photo tab', () => {
     expect(MAIN).toMatch(/const engineTab = tabHasEngineControls\(studioView\.tab\)/);
-    expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\);/);
-    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\)/);
+    expect(MAIN).toMatch(/studioEl\.dataset\.engineTab = String\(engineTab\)/);
+    expect(MAIN).toMatch(/consoleToggleBtn\.disabled = !engineTab/);
     expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\);/);
     expect(MAIN).not.toMatch(/sidebarToggleBtn\.hidden = false/);
   });
 
@@ -239,15 +240,23 @@ describe('studio shell wiring (main.ts + index.html)', () => {
     expect(CSS).not.toMatch(/\.settingsSidebar\[data-collapsed='true'\]\s*\{[^}]*position:\s*absolute/s);
   });
 
-  it('keeps the console open across tabs while the engine sidebar stays on Photo', () => {
-    // The console is a shared log: navigating to Library or Automation must not
-    // force it closed, and its top-bar toggle stays usable everywhere.
-    expect(MAIN).toMatch(/consoleToggleBtn\.disabled = false/);
+  it('hides the console and engine sidebar off Photo without losing their open state', () => {
+    // CSS hides both panels and their top-bar toggles; `data-console` and
+    // `data-collapsed` are untouched, so returning to Photo restores what the
+    // user left open.
+    expect(MAIN).toMatch(/studioEl\.dataset\.engineTab = String\(engineTab\)/);
+    expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\)/);
     expect(MAIN).not.toMatch(/if \(!engineTab\) \{\s*setConsoleVisible\(false\)/);
-    expect(MAIN).not.toMatch(/if \(visible && !tabHasEngineControls\(studioView\.tab\)\) return/);
-    // The engine-controls sidebar still belongs to the inference editors.
-    expect(MAIN).toMatch(/if \(!engineTab\) \{\s*setSidebarCollapsed\(true\)/);
-    expect(MAIN).toMatch(/sidebarToggleBtn\.disabled = !engineTab/);
+    expect(MAIN).not.toMatch(/consoleToggleBtn\.disabled = false/);
+    expect(CSS).toMatch(
+      /#studio\[data-engine-tab='false'\] #consoleToggle,\s*#studio\[data-engine-tab='false'\] #sidebarToggle\s*\{\s*display:\s*none/s,
+    );
+    expect(CSS).toMatch(
+      /#studio\[data-engine-tab='false'\] \.studioGrid\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/s,
+    );
+    expect(CSS).toMatch(
+      /#studio\[data-engine-tab='false'\] \.studioConsoleCol,\s*#studio\[data-engine-tab='false'\] #settingsSidebar\s*\{\s*display:\s*none/s,
+    );
   });
 
   it('drives the download menu from the step result', () => {

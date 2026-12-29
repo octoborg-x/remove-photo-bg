@@ -7,16 +7,16 @@ spec and `PHASE*_REPORT.md` the history.
 
 The Studio keeps three tabs live: Photo, Library and Automation (`STUDIO_TABS`
 and the markup order match). `tabHasEngineControls()` is true for `step`, so the
-engine sidebar belongs to Photo and closes with its toggle disabled on Library
-and Automation. The console is a shared log instead: it stays open across tabs
-and its top-bar toggle remains enabled everywhere. Library and Automation remain
-interactive feature surfaces; do not add `data-empty-tab` or otherwise hide
-them. The Photo tab is the default workspace and owns the result sidebar
-described below. The Automation tab and the Library's "send selected" action
-share one gear + AI-chip icon (`#icon-automation`), so the destination is
-recognisable in both places. The tab strip icons are Photo (a picture with a
-magic wand and sparkles), Library (a folder) and Automation (that gear + AI
-chip). Each tab colours its icon from the logo: Photo cyan, Library blue,
+console and the engine sidebar belong to Photo. On Library and Automation both
+panels are hidden along with their top-bar toggles, but their open/closed state
+is left untouched: returning to Photo restores whatever the user had open.
+Library and Automation remain interactive feature surfaces; do not add
+`data-empty-tab` or otherwise hide them. The Photo tab is the default workspace
+and owns the result sidebar described below. The Automation tab and the Library's
+"send selected" action share one gear + AI-chip icon (`#icon-automation`), so the
+destination is recognisable in both places. The tab strip icons are Photo (a
+picture with a magic wand and sparkles), Library (a folder) and Automation (that
+gear + AI chip). Each tab colours its icon from the logo: Photo cyan, Library blue,
 Automation purple (`--logo-cyan` / `--logo-blue` / `--logo-purple` feed
 `--tab-accent` in `src/style.css`). The active tab underline keeps the shared
 `--brand-gradient` (cyan → blue → purple).
@@ -531,14 +531,14 @@ position on pointer-up, so the thumb lands where the finger touched.
 
 ## Console & engine controls
 
-The terminal (`#consoleToggle`) is a shared log: it stays open across Photo,
-Library and Automation, and its top-bar toggle remains enabled everywhere. The
-engine-controls sidebar (`#sidebarToggle`) belongs to the inference editors:
-`tabHasEngineControls` is true for `step` (and `bulk` when present). It is
-force-closed and its top-bar toggle is disabled on the other tabs. The header
-runtime pill (`#enginePill`) shows CPU/GPU by default; clicking it swaps that
-label for the live engine-usage percentage (and back on the next click). The pill
-opens no panel. Usage is sampled every 100 ms
+The terminal (`#consoleToggle`) and the engine-controls sidebar
+(`#sidebarToggle`) belong to the editor tab. `tabHasEngineControls` is true for
+`step` (and `bulk` when present). On Library and Automation both panels are
+hidden along with their top-bar toggles, but `data-console` and
+`data-collapsed` are not changed: returning to Photo restores the panels exactly
+as the user left them. The header runtime pill (`#enginePill`) shows CPU/GPU by
+default; clicking it swaps that label for the live engine-usage percentage (and
+back on the next click). The pill opens no panel. Usage is sampled every 100 ms
 (`RUNTIME_LOAD_SAMPLE_MS` in `src/features/background-removal/runtime-load.ts`)
 and moves with momentum toward the engine's busy/idle target. Only a photo run
 (`studioView.running || studioView.refining`) counts as busy: model loading is

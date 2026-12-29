@@ -2578,6 +2578,20 @@
   .studioGrid[data-console='hidden'] .studioConsoleCol {
     display: none;
   }
+  /* The console and engine sidebar belong to the editor tab. Off it, hide the
+     panels and their top-bar toggles without touching `data-console` or
+     `data-collapsed`, so returning to Photo restores the same open state. */
+  #studio[data-engine-tab='false'] #consoleToggle,
+  #studio[data-engine-tab='false'] #sidebarToggle {
+    display: none;
+  }
+  #studio[data-engine-tab='false'] .studioGrid {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #studio[data-engine-tab='false'] .studioConsoleCol,
+  #studio[data-engine-tab='false'] #settingsSidebar {
+    display: none;
+  }
   .studioEditorCol,
   .studioConsoleCol {
     min-height: 0;

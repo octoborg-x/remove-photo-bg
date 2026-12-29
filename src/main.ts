@@ -911,12 +911,11 @@ function renderStudioView(): void {
   refineNoticeEl.hidden = !studioView.refining;
   outputFrameEl?.classList.toggle('is-refining', studioView.refining);
   const engineTab = tabHasEngineControls(studioView.tab);
-  if (!engineTab) {
-    setSidebarCollapsed(true);
-  }
-  // The console is a shared log, not a Photo-only panel: it stays open across
-  // tabs when the user opened it. The engine sidebar still belongs to Photo.
-  consoleToggleBtn.disabled = false;
+  // The console and engine sidebar are editor-tab chrome. Their open/closed
+  // state is untouched here: CSS hides them off the editor tab, so returning
+  // to Photo restores exactly what the user left open.
+  studioEl.dataset.engineTab = String(engineTab);
+  consoleToggleBtn.disabled = !engineTab;
   if (sidebarToggleBtn) sidebarToggleBtn.disabled = !engineTab;
 
   syncUnifiedLayersUi();

@@ -5087,30 +5087,28 @@ try {
       `open ${Math.round(resize.openW)} cap ${Math.round(resize.cap)} grown ${Math.round(resize.grownW)} shrunk ${Math.round(resize.shrunkW)}`,
     );
 
-    // The console is a shared log: it stays open (and its toggle stays enabled)
-    // across tabs. The engine-controls sidebar still belongs to the Photo tab
-    // and closes with its toggle disabled elsewhere.
+    // The console and engine sidebar are Photo-tab chrome. Leaving Photo hides
+    // both panels and their top-bar toggles, but their open state is preserved
+    // so coming back restores exactly what the user left open.
     const gating = await page.evaluate(async () => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const studio = document.getElementById('studio');
       const grid = document.querySelector('.studioGrid');
       const consoleToggle = document.getElementById('consoleToggle');
       const sidebarToggle = document.getElementById('sidebarToggle');
       const consoleCol = document.getElementById('studioConsoleCol');
       const sidebar = document.getElementById('settingsSidebar');
-      const styleOf = (el) => {
-        if (!el) return null;
-        const s = getComputedStyle(el);
-        return { cursor: s.cursor, opacity: s.opacity };
-      };
+      const displayOf = (el) => (el ? getComputedStyle(el).display : '');
       const snap = () => ({
+        engineTab: studio?.dataset.engineTab,
         consoleShown: grid?.dataset.console === 'shown',
         consoleDisabled: consoleToggle?.disabled,
-        consoleDisplay: consoleCol ? getComputedStyle(consoleCol).display : '',
-        consoleStyle: styleOf(consoleToggle),
+        consoleDisplay: displayOf(consoleCol),
+        consoleToggleDisplay: displayOf(consoleToggle),
         sidebarDisabled: sidebarToggle?.disabled,
         sidebarCollapsed: sidebar?.dataset.collapsed === 'true',
-        sidebarDisplay: sidebar ? getComputedStyle(sidebar).display : '',
-        sidebarStyle: styleOf(sidebarToggle),
+        sidebarDisplay: displayOf(sidebar),
+        sidebarToggleDisplay: displayOf(sidebarToggle),
       });
       const openBoth = async () => {
         if (grid?.dataset.console !== 'shown') consoleToggle.click();
@@ -5120,50 +5118,73 @@ try {
       // On the Step tab both controls can be opened.
       await openBoth();
       const step = snap();
-      // Library: the console stays open; the engine sidebar closes.
+      // Library: both panels and their top-bar toggles are hidden; the saved
+      // open state is untouched.
       document.getElementById('tabLibrary').click();
       await wait(320);
       const library = snap();
-      // The console can still be closed and reopened from Library.
-      consoleToggle.click();
-      await wait(120);
-      const libraryClosed = snap();
-      consoleToggle.click();
-      await wait(120);
-      const libraryReopened = snap();
-      // Automation: the console stays open; the engine sidebar stays closed.
+      // Automation behaves the same way.
       document.getElementById('tabAutomation').click();
       await wait(320);
       const automation = snap();
-      // Back to Step: both toggles should be enabled again.
+      // Back to Step: the console and sidebar are open again.
+      document.getElementById('tabStep').click();
+      await wait(320);
+      const backToStep = snap();
+      // Close the console on Photo, leave and return: it stays closed.
+      consoleToggle.click();
+      await wait(120);
+      const closed = snap();
+      document.getElementById('tabLibrary').click();
+      await wait(120);
+      const closedLibrary = snap();
       document.getElementById('tabStep').click();
       await wait(120);
-      const backToStep = snap();
-      return { step, library, libraryClosed, libraryReopened, automation, backToStep };
+      const closedBack = snap();
+      return { step, library, automation, backToStep, closed, closedLibrary, closedBack };
     });
     record(
-      'the console stays open across tabs while the engine sidebar belongs to Photo',
-      gating.step.consoleShown &&
+      'console and engine sidebar hide off Photo and restore their open state on return',
+      gating.step.engineTab === 'true' &&
+        gating.step.consoleShown &&
         gating.step.consoleDisabled === false &&
+        gating.step.consoleDisplay !== 'none' &&
+        gating.step.consoleToggleDisplay !== 'none' &&
         gating.step.sidebarDisplay !== 'none' &&
         gating.step.sidebarDisabled === false &&
+        gating.step.sidebarToggleDisplay !== 'none' &&
+        gating.step.sidebarCollapsed === false &&
+        gating.library.engineTab === 'false' &&
         gating.library.consoleShown &&
-        gating.library.consoleDisabled === false &&
-        gating.library.consoleDisplay !== 'none' &&
-        gating.library.sidebarDisabled === true &&
-        gating.library.sidebarCollapsed === true &&
+        gating.library.consoleDisabled === true &&
+        gating.library.consoleDisplay === 'none' &&
+        gating.library.consoleToggleDisplay === 'none' &&
         gating.library.sidebarDisplay === 'none' &&
-        gating.libraryClosed.consoleShown === false &&
-        gating.libraryReopened.consoleShown &&
+        gating.library.sidebarDisabled === true &&
+        gating.library.sidebarToggleDisplay === 'none' &&
+        gating.library.sidebarCollapsed === false &&
+        gating.automation.engineTab === 'false' &&
         gating.automation.consoleShown &&
-        gating.automation.consoleDisabled === false &&
-        gating.automation.consoleDisplay !== 'none' &&
-        gating.automation.sidebarDisabled === true &&
-        gating.automation.sidebarCollapsed === true &&
+        gating.automation.consoleDisabled === true &&
+        gating.automation.consoleDisplay === 'none' &&
+        gating.automation.consoleToggleDisplay === 'none' &&
         gating.automation.sidebarDisplay === 'none' &&
+        gating.automation.sidebarDisabled === true &&
+        gating.automation.sidebarToggleDisplay === 'none' &&
+        gating.automation.sidebarCollapsed === false &&
+        gating.backToStep.engineTab === 'true' &&
         gating.backToStep.consoleShown &&
         gating.backToStep.consoleDisabled === false &&
-        gating.backToStep.sidebarDisabled === false,
+        gating.backToStep.consoleDisplay !== 'none' &&
+        gating.backToStep.consoleToggleDisplay !== 'none' &&
+        gating.backToStep.sidebarDisplay !== 'none' &&
+        gating.backToStep.sidebarDisabled === false &&
+        gating.backToStep.sidebarToggleDisplay !== 'none' &&
+        gating.backToStep.sidebarCollapsed === false &&
+        gating.closed.consoleShown === false &&
+        gating.closedLibrary.consoleDisplay === 'none' &&
+        gating.closedBack.consoleShown === false &&
+        gating.closedBack.consoleDisplay === 'none',
       JSON.stringify(gating),
     );
     await page.close();

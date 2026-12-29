@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { defaultModelId, resolveModelParam } from './model-manifest';
-import type { ModelManifestEntry } from './types';
+import {
+  defaultModelId,
+  loadModelsManifest,
+  parseModelsManifest,
+  readCachedModelsManifest,
+  resolveModelParam,
+  writeCachedModelsManifest,
+  type ManifestStorage,
+} from './model-manifest';
+import type { ModelManifestEntry, ModelsManifest } from './types';
 
 const entry = (over: Partial<ModelManifestEntry>): ModelManifestEntry => ({
   // The shipped product is Background Model 512 (INT8/FP16); its id is
@@ -35,6 +43,68 @@ describe('defaultModelId', () => {
 
   it('returns undefined for an empty manifest', () => {
     expect(defaultModelId([])).toBeUndefined();
+  });
+});
+
+function memoryStorage(): ManifestStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+  };
+}
+
+describe('offline manifest cache', () => {
+  const manifest: ModelsManifest = { version: 1, models };
+
+  it('round-trips a manifest through storage', () => {
+    const storage = memoryStorage();
+    writeCachedModelsManifest(manifest, storage);
+    expect(readCachedModelsManifest(storage)).toEqual(manifest);
+  });
+
+  it('ignores corrupt or empty cached values', () => {
+    const storage = memoryStorage();
+    storage.setItem('remove-bg:models-manifest', '{not json');
+    expect(readCachedModelsManifest(storage)).toBeNull();
+    storage.setItem('remove-bg:models-manifest', JSON.stringify({ models: [] }));
+    expect(readCachedModelsManifest(storage)).toBeNull();
+    expect(parseModelsManifest(null)).toBeNull();
+  });
+
+  it('uses the network copy and refreshes the cache', async () => {
+    const storage = memoryStorage();
+    const loaded = await loadModelsManifest({
+      storage,
+      fetcher: async () => manifest,
+    });
+    expect(loaded.source).toBe('network');
+    expect(readCachedModelsManifest(storage)).toEqual(manifest);
+  });
+
+  it('falls back to the last good copy when the network is unavailable', async () => {
+    const storage = memoryStorage();
+    writeCachedModelsManifest(manifest, storage);
+    const loaded = await loadModelsManifest({
+      storage,
+      fetcher: async () => {
+        throw new Error('Failed to fetch');
+      },
+    });
+    expect(loaded.source).toBe('cache');
+    expect(loaded.manifest).toEqual(manifest);
+  });
+
+  it('still rejects when offline with no cached copy', async () => {
+    await expect(
+      loadModelsManifest({
+        storage: memoryStorage(),
+        fetcher: async () => {
+          throw new Error('Failed to fetch');
+        },
+      }),
+    ).rejects.toThrow('Failed to fetch');
   });
 });
 

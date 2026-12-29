@@ -205,8 +205,8 @@ async function createBatchJob(env: Env, request: Request, idempotencyKey: string
   const body = await request.json() as CreateBatchJobBody;
 
   // Validate
-  if (!body.images?.length || body.images.length > 50) {
-    return errorResponse('Batch must have 1-50 images', 400);
+  if (!body.images?.length) {
+    return errorResponse('Batch must have at least one image', 400);
   }
 
   const token = request.headers.get('Authorization')!.slice(7);

@@ -5,7 +5,7 @@ import type { Entitlement, PricingTier } from '../models';
 /** Free tier entitlement */
 export const FREE_ENTITLEMENT: Entitlement = {
   tier: 'free',
-  batchLimit: 5,
+  batchLimit: Number.POSITIVE_INFINITY,
   concurrentJobs: 1,
   models: ['birefnet-lite-engine-512-int8-fp16'],
 };
@@ -13,7 +13,7 @@ export const FREE_ENTITLEMENT: Entitlement = {
 /** VIP tier entitlement (when implemented) */
 export const VIP_ENTITLEMENT: Entitlement = {
   tier: 'vip',
-  batchLimit: 50,
+  batchLimit: Number.POSITIVE_INFINITY,
   concurrentJobs: 1,
   models: ['birefnet-lite-engine-512-int8-fp16'], // Add premium models here
 };
@@ -57,9 +57,10 @@ export const PRICING_TIERS: PricingTier[] = [
       'Session library (12 images)',
       'Smart Scenes compositing',
       'Social media export presets',
+      'Unlimited batch processing',
     ],
     models: ['birefnet-lite-engine-512-int8-fp16'],
-    batchLimit: 5,
+    batchLimit: Number.POSITIVE_INFINITY,
   },
   {
     id: 'vip',
@@ -68,14 +69,14 @@ export const PRICING_TIERS: PricingTier[] = [
     priceYearly: 99.99,
     features: [
       'Everything in Free',
-      'Batch processing (up to 50 images)',
+      'Unlimited batch processing',
       'Priority model access',
       'Advanced refinement models',
       'Cloud export & sharing',
       'API access (coming soon)',
     ],
     models: ['birefnet-lite-engine-512-int8-fp16'], // Premium models added here
-    batchLimit: 50,
+    batchLimit: Number.POSITIVE_INFINITY,
   },
 ];
 

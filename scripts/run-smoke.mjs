@@ -83,7 +83,14 @@ page.on('pageerror', (err) => console.error('[pageerror]', err.message));
 const results = {};
 page.on('dialog', async (d) => d.dismiss());
 
-await page.goto(injectOverrides(argUrl), { waitUntil: 'load', timeout: 120000 });
+const navigation = await page.goto(injectOverrides(argUrl), { waitUntil: 'load', timeout: 120000 });
+const csp = navigation?.headers()['content-security-policy'] ?? '';
+
+async function fail(message) {
+  console.error(message);
+  await browser.close().catch(() => {});
+  process.exit(1);
+}
 
 // On a GPU host, confirm the adapter is real hardware before the run: a software
 // renderer (SwiftShader/llvmpipe) means the flags or drivers are wrong and any
@@ -123,19 +130,106 @@ if (!modelReady) {
 const readyInfo = await page.evaluate(() => ({
   provider: window.smokeProvider,
   model: window.smokeModelId,
+  modelUrl: window.smokeModelUrl,
+  directModelUrl: window.smokeModelDirectUrl,
+  sha256: window.smokeModelSha256,
+  verified: window.smokeModelVerified,
   maskThreshold: document.getElementById('maskThreshold')?.value ?? null,
   maskFeather: document.getElementById('maskFeather')?.value ?? null,
 }));
 console.log('Model ready. Provider:', readyInfo.provider, '| Model:', readyInfo.model);
 if (wantedProvider && readyInfo.provider !== wantedProvider) {
-  console.error(`Expected provider ${wantedProvider}, got ${readyInfo.provider}`);
-  await browser.close();
-  process.exit(1);
+  await fail(`Expected provider ${wantedProvider}, got ${readyInfo.provider}`);
 }
 if (wantedModel && readyInfo.model !== wantedModel) {
-  console.error(`Expected model ${wantedModel}, got ${readyInfo.model}`);
-  await browser.close();
-  process.exit(1);
+  await fail(`Expected model ${wantedModel}, got ${readyInfo.model}`);
+}
+
+// The worker verifies the bytes against the manifest; assert that it actually
+// did so and that the hash is the one the selected model publishes.
+const manifest = await page.evaluate(async () => {
+  const res = await fetch('/models-manifest.json', { cache: 'no-store' });
+  return res.ok ? res.json() : null;
+});
+const selected = manifest?.models?.find(
+  (m) => m.id === readyInfo.model || (m.aliases || []).includes(readyInfo.model),
+);
+if (selected?.sha256) {
+  if (readyInfo.sha256 !== selected.sha256) {
+    await fail(
+      `Model SHA-256 mismatch: worker reported ${readyInfo.sha256 || '<none>'}, manifest has ${selected.sha256}`,
+    );
+  }
+  if (readyInfo.verified !== true) {
+    await fail('The worker did not report a verified model SHA-256');
+  }
+  console.log(`Model SHA-256 verified: ${selected.sha256.slice(0, 12)}…`);
+}
+
+// When the model lives on a separate asset host, the worker is supposed to fetch
+// it directly (CORS + Range) instead of waiting for the service worker. Probe
+// that URL from the page: the fetch only succeeds if CORS, CSP connect-src and
+// Range are all correct.
+if (readyInfo.directModelUrl) {
+  const probe = await page.evaluate(async (url) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const res = await fetch(url, {
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        headers: { Range: 'bytes=0-1023' },
+        signal: controller.signal,
+      });
+      const contentType = res.headers.get('content-type') || '';
+      const contentRange = res.headers.get('content-range') || '';
+      let bytes = 0;
+      const reader = res.body?.getReader();
+      if (reader) {
+        const first = await reader.read();
+        bytes = first.value?.byteLength ?? 0;
+        await reader.cancel().catch(() => {});
+      }
+      return { ok: res.ok, status: res.status, contentType, contentRange, bytes };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }, readyInfo.directModelUrl);
+  console.log('Direct model probe:', JSON.stringify(probe));
+  if (probe.error) await fail(`Direct model fetch failed: ${probe.error}`);
+  if (!probe.ok) await fail(`Direct model fetch returned HTTP ${probe.status}`);
+  if ((probe.contentType || '').includes('text/html')) {
+    await fail('Direct model URL returned HTML, not the model');
+  }
+  if (probe.status === 206 && !/^bytes 0-1023\//.test(probe.contentRange || '')) {
+    await fail(
+      `Direct model Range response has an unexpected Content-Range: ${probe.contentRange || '<missing>'}`,
+    );
+  }
+  if (probe.status === 200) {
+    console.log('Note: the asset origin ignored Range; a resume would restart from zero.');
+  }
+
+  // The probe above already proves the browser allowed the request; check the
+  // header too so a CSP regression names the directive instead of a bare fetch
+  // failure.
+  if (csp) {
+    const origin = new URL(readyInfo.directModelUrl).origin;
+    const pageOrigin = new URL(argUrl).origin;
+    const connectSrc = /(?:^|;)\s*connect-src\s+([^;]+)/i.exec(csp)?.[1]?.trim() ?? '';
+    const parts = connectSrc.split(/\s+/);
+    const wildcard = parts.some((part) => {
+      if (!part.startsWith('https://*.')) return false;
+      return new URL(origin).hostname.endsWith(part.slice('https://*.'.length));
+    });
+    if (origin !== pageOrigin && !parts.includes(origin) && !wildcard) {
+      await fail(`CSP connect-src does not allow ${origin}: ${connectSrc || '<missing>'}`);
+    }
+    console.log('CSP connect-src allows the direct model origin.');
+  }
 }
 
 const target = image || 'test-images/glass-wine.jpg';
@@ -225,6 +319,11 @@ writeFileSync(
       image: target,
       provider: results.provider,
       model: results.run?.modelId ?? readyInfo.model,
+      modelUrl: readyInfo.modelUrl,
+      directModelUrl: readyInfo.directModelUrl,
+      modelSha256: readyInfo.sha256,
+      modelVerified: readyInfo.verified,
+      cspConnectSrc: /(?:^|;)\s*connect-src\s+([^;]+)/i.exec(csp)?.[1]?.trim() ?? null,
       run: results.run,
       refineStages: results.refineStages,
       rawMask: results.diagnosticReport?.rawMask ?? null,

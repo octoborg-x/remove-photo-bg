@@ -9,7 +9,6 @@ import type {
   NormalizedWebhookEvent,
   EntitlementStatus,
   PayPalConfig,
-  PayPalOrder,
   PayPalSubscription,
   PayPalWebhookEvent,
 } from './types.js';

@@ -10,22 +10,22 @@ import {
 } from './automation-limits';
 
 describe('batch limits', () => {
-  it('uses the free and VIP caps', () => {
-    expect(FREE_BATCH_LIMIT).toBe(5);
-    expect(VIP_BATCH_LIMIT).toBe(50);
-    expect(batchLimitFor('free')).toBe(5);
-    expect(batchLimitFor('vip')).toBe(50);
+  it('leaves every plan uncapped', () => {
+    expect(FREE_BATCH_LIMIT).toBe(Number.POSITIVE_INFINITY);
+    expect(VIP_BATCH_LIMIT).toBe(Number.POSITIVE_INFINITY);
+    expect(batchLimitFor('free')).toBe(Number.POSITIVE_INFINITY);
+    expect(batchLimitFor('vip')).toBe(Number.POSITIVE_INFINITY);
   });
 
-  it('accepts a batch at the cap and rejects one over it', () => {
-    expect(checkBatchSize('free', 5)).toEqual({ allowed: true, limit: 5, reason: null });
-    expect(checkBatchSize('vip', 50).allowed).toBe(true);
-    const overFree = checkBatchSize('free', 6);
-    expect(overFree.allowed).toBe(false);
-    expect(overFree.reason).toMatch(/Free batches are limited to 5/);
-    const overVip = checkBatchSize('vip', 51);
-    expect(overVip.allowed).toBe(false);
-    expect(overVip.reason).toMatch(/VIP batches are limited to 50/);
+  it('accepts a batch of any size', () => {
+    expect(checkBatchSize('free', 5)).toEqual({
+      allowed: true,
+      limit: Number.POSITIVE_INFINITY,
+      reason: null,
+    });
+    expect(checkBatchSize('vip', 500).allowed).toBe(true);
+    expect(checkBatchSize('free', 6).allowed).toBe(true);
+    expect(checkBatchSize('free', 5000).allowed).toBe(true);
   });
 
   it('rejects an empty or non-integer batch', () => {
@@ -39,10 +39,10 @@ describe('batch limits', () => {
   });
 });
 
-describe('VIP entitlement gate', () => {
-  it('does not release Automation before the full slice ships', () => {
-    expect(AUTOMATION_RELEASE_ENABLED).toBe(false);
-    expect(automationAvailable('free')).toBe(false);
-    expect(automationAvailable('vip')).toBe(false);
+describe('Automation release gate', () => {
+  it('opens the runner to every plan; VIP adds models, not access', () => {
+    expect(AUTOMATION_RELEASE_ENABLED).toBe(true);
+    expect(automationAvailable('free')).toBe(true);
+    expect(automationAvailable('vip')).toBe(true);
   });
 });

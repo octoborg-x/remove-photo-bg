@@ -5,11 +5,13 @@ describe('rulerTicks', () => {
   it('maps product pixels onto the displayed ruler length', () => {
     const ticks = rulerTicks(500, 1000);
     expect(ticks[0]).toEqual({ position: 0, value: 0 });
-    expect(ticks[ticks.length - 1]).toEqual({ position: 500, value: 1000 });
     // 1000 product px over 500 screen px is 0.5 px per unit; a 100-unit step
     // keeps the labels at least 48 screen px apart.
     expect(ticks[1].value).toBe(100);
     expect(ticks[1].position).toBeCloseTo(50, 5);
+    // The step that would land on the ruler's edge is dropped so its label has
+    // room; the previous whole step is the last tick.
+    expect(ticks[ticks.length - 1]).toEqual({ position: 450, value: 900 });
   });
 
   it('chooses a larger step on a short ruler', () => {
@@ -20,10 +22,17 @@ describe('rulerTicks', () => {
     expect(gap).toBeLessThan(48 * 2.5);
   });
 
-  it('always ends on the product size', () => {
+  it('keeps only whole steps and leaves room for the last label', () => {
     const ticks = rulerTicks(333, 777);
-    expect(ticks[ticks.length - 1].value).toBe(777);
-    expect(ticks[ticks.length - 1].position).toBe(333);
+    expect(ticks.every((tick) => tick.value % 200 === 0)).toBe(true);
+    expect(ticks.some((tick) => tick.value === 777)).toBe(false);
+    expect(333 - ticks[ticks.length - 1].position).toBeGreaterThanOrEqual(26);
+  });
+
+  it('never adds a synthetic endpoint tick', () => {
+    const ticks = rulerTicks(500, 777);
+    expect(ticks.some((tick) => tick.value === 777)).toBe(false);
+    expect(ticks.every((tick) => tick.value <= 777)).toBe(true);
   });
 
   it('returns no ticks for an empty stage or source', () => {

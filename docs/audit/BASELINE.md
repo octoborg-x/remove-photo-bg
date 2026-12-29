@@ -33,7 +33,7 @@ src/
 ├── assets/ - Static assets
 ├── features/
 │   ├── analytics/ - Privacy-first analytics (consent-gated)
-│   ├── automation/ - Batch workflow presets (Free 5 / VIP 50)
+│   ├── automation/ - Batch workflow presets (uncapped queue)
 │   ├── background-removal/ - Core inference pipeline
 │   ├── command-palette/ - Keyboard shortcuts
 │   ├── compare-slider/ - Before/after comparison

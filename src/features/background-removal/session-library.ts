@@ -19,9 +19,6 @@ export interface SessionEntry {
   createdAt: number;
 }
 
-/** Newest-first cap of 5 session images; older entries are evicted. */
-export const SESSION_LIMIT = 5;
-
 export interface SessionState {
   entries: SessionEntry[];
   /** Id of the entry currently shown, or null. */
@@ -74,15 +71,8 @@ export function reduceSession(state: SessionState, ev: SessionEvent): SessionRes
         resultUrl: ev.type === 'add-version' ? ev.resultUrl : null,
         createdAt: ev.createdAt,
       };
-      let entries = [entry, ...state.entries];
-      const revoked: string[] = [];
-      while (entries.length > SESSION_LIMIT) {
-        const dropped = entries[entries.length - 1];
-        entries = entries.slice(0, -1);
-        revoked.push(dropped.originalUrl);
-        if (dropped.resultUrl) revoked.push(dropped.resultUrl);
-      }
-      return { state: { ...state, entries, activeId: entry.id, nextId: state.nextId + 1 }, revoked };
+      const entries = [entry, ...state.entries];
+      return { state: { ...state, entries, activeId: entry.id, nextId: state.nextId + 1 }, revoked: [] };
     }
     case 'set-result': {
       // Replacing a result (the interim preview → the refined final) frees the

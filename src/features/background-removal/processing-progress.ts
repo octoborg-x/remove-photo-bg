@@ -78,6 +78,20 @@ export function phaseExpectedMs(phase: ProcPhase, inferenceMs: number): number {
   return phase === 'inference' ? inferenceMs : PHASE_EXPECTED_MS[phase];
 }
 
+/**
+ * The phase a run starts in. A model that still has to be fetched owns the
+ * download band; a model already on the device (or already loaded) goes straight
+ * to the session-build band, so a cached model never opens on a fake "Download
+ * 0%" before the worker reports its cache hit.
+ */
+export function initialProcPhase(state: {
+  modelReady: boolean;
+  modelError: boolean;
+  modelCached: boolean;
+}): 'download' | 'prepare' {
+  return !state.modelReady && !state.modelError && !state.modelCached ? 'download' : 'prepare';
+}
+
 /** The single short term shown beside the global percentage. */
 export const PHASE_TERMS: Record<ProcPhase, string> = {
   download: 'Download model',

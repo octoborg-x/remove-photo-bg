@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   SHADOW_MASK_MAX_SIDE,
   boxBlurAlpha,
+  shadowColorRgb,
   shadowMaskRgba,
   shadowMaskScale,
 } from './shadow';
@@ -74,6 +75,29 @@ describe('shadowMaskRgba', () => {
     const corner = 3;
     expect(rgba[center]).toBeGreaterThan(0);
     expect(rgba[corner]).toBe(0);
+  });
+
+  it('tints the shadow with the chosen colour and keeps alpha from the silhouette', () => {
+    const width = 5;
+    const height = 5;
+    const alpha = new Uint8ClampedArray(width * height);
+    alpha.fill(255);
+    const rgba = shadowMaskRgba(alpha, width, height, 0, '#ff8800');
+    expect(rgba[0]).toBe(255);
+    expect(rgba[1]).toBe(136);
+    expect(rgba[2]).toBe(0);
+    expect(rgba[3]).toBe(255);
+  });
+});
+
+describe('shadowColorRgb', () => {
+  it('parses a six-digit hex colour', () => {
+    expect(shadowColorRgb('#3a7bd5')).toEqual({ r: 58, g: 123, b: 213 });
+  });
+
+  it('falls back to black for an invalid colour', () => {
+    expect(shadowColorRgb('red')).toEqual({ r: 0, g: 0, b: 0 });
+    expect(shadowColorRgb('')).toEqual({ r: 0, g: 0, b: 0 });
   });
 });
 

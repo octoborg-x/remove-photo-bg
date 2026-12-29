@@ -1,20 +1,22 @@
 // Product rules for the Automation tab. These are pure so the UI, the job
 // submission path and the tests all read one source of truth.
 //
-// Automation is a VIP workflow and stays unavailable until the whole vertical
-// slice (presets, pipeline, entitlement, exports) is shipped. There is no
-// account/billing backend in this build, so `AUTOMATION_RELEASE_ENABLED` is the
-// only switch and it must not be turned on to fake VIP access.
+// The runner is released for every plan and the queue is unbounded: a batch can
+// carry any number of images, and the runner still processes one at a time for
+// memory safety. A VIP pack changes the model, not the batch size.
 
 export type Plan = 'free' | 'vip';
 
-/** Free batches stay small; this is the existing product allowance. */
-export const FREE_BATCH_LIMIT = 5;
-/** VIP batch cap, enforced only once entitlement is real. */
-export const VIP_BATCH_LIMIT = 50;
+/** Batches are uncapped on every plan; kept as the plan's limit for callers. */
+export const FREE_BATCH_LIMIT = Number.POSITIVE_INFINITY;
+/**
+ * VIP batches have no fixed cap. The queue accepts the whole catalogue and the
+ * runner still processes one image at a time for memory safety.
+ */
+export const VIP_BATCH_LIMIT = Number.POSITIVE_INFINITY;
 
-/** Set true only when the full Automation slice and real entitlement ship. */
-export const AUTOMATION_RELEASE_ENABLED = false;
+/** The batch runner is live; VIP packs add models, not access. */
+export const AUTOMATION_RELEASE_ENABLED = true;
 
 /**
  * Heavy image jobs run one at a time. WebGPU and WASM devices are profiled
@@ -27,8 +29,8 @@ export function batchLimitFor(plan: Plan): number {
   return plan === 'vip' ? VIP_BATCH_LIMIT : FREE_BATCH_LIMIT;
 }
 
-export function automationAvailable(plan: Plan): boolean {
-  return AUTOMATION_RELEASE_ENABLED && plan === 'vip';
+export function automationAvailable(_plan: Plan): boolean {
+  return AUTOMATION_RELEASE_ENABLED;
 }
 
 export interface BatchCapCheck {
@@ -47,10 +49,7 @@ export function checkBatchSize(plan: Plan, count: number): BatchCapCheck {
     return {
       allowed: false,
       limit,
-      reason:
-        plan === 'vip'
-          ? `VIP batches are limited to ${VIP_BATCH_LIMIT} images.`
-          : `Free batches are limited to ${FREE_BATCH_LIMIT} images.`,
+      reason: `Batches are limited to ${limit} images.`,
     };
   }
   return { allowed: true, limit, reason: null };

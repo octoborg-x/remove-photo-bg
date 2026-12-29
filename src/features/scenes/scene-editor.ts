@@ -291,6 +291,7 @@ export function sceneRenderKey(
     state.adjustments.shadow.offset.toFixed(2),
     state.adjustments.shadow.angle.toFixed(1),
     state.adjustments.shadow.base.toFixed(2),
+    state.adjustments.shadow.color,
     state.backdrop,
     productRevision,
     effectsRenderKey(state.effects),

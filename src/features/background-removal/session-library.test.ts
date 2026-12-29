@@ -5,7 +5,6 @@ import {
   activeEntry,
   formatBytes,
   summarizeLibrary,
-  SESSION_LIMIT,
   type SessionState,
 } from './session-library';
 
@@ -33,22 +32,12 @@ describe('reduceSession', () => {
     expect(state.entries.map((e) => e.name)).toEqual(['b.jpg', 'a.jpg']);
   });
 
-  it('evicts past the cap and reports the dropped URLs', () => {
+  it('keeps every added entry (no session cap)', () => {
     let state = initialSession();
-    for (let i = 0; i < SESSION_LIMIT; i++) state = add(state, `p${i}.jpg`);
-    expect(state.entries).toHaveLength(SESSION_LIMIT);
-    const oldest = state.entries[state.entries.length - 1];
-    const res = reduceSession(state, {
-      type: 'add',
-      name: 'newest.jpg',
-      width: 1,
-      height: 1,
-      originalUrl: 'blob:newest',
-      createdAt: 0,
-    });
-    expect(res.revoked).toContain(oldest.originalUrl);
-    expect(res.state.entries).toHaveLength(SESSION_LIMIT);
-    expect(res.state.entries.some((e) => e.id === oldest.id)).toBe(false);
+    for (let i = 0; i < 12; i++) state = add(state, `p${i}.jpg`);
+    expect(state.entries).toHaveLength(12);
+    expect(state.entries[0].name).toBe('p11.jpg');
+    expect(state.entries[11].name).toBe('p0.jpg');
   });
 
   it('attaches a result URL to the right entry', () => {

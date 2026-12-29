@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  AUTOMATION_QUEUE_LIMIT,
   appendFilesToQueue,
   appendLibraryToQueue,
   isSupportedImageFile,
@@ -10,9 +9,7 @@ import {
 } from './automation-queue';
 
 describe('automation-queue', () => {
-  it('caps the queue at 50 items across Library and local files/folder additions', () => {
-    expect(AUTOMATION_QUEUE_LIMIT).toBe(50);
-
+  it('accepts an unbounded queue across Library and local files/folder additions', () => {
     const libraryBatch = Array.from({ length: 30 }, (_, i) => ({
       id: i + 1,
       name: `lib-${i + 1}.png`,
@@ -25,7 +22,7 @@ describe('automation-queue', () => {
     const first = appendLibraryToQueue([], libraryBatch);
     expect(first.addedCount).toBe(30);
     expect(first.skippedOverflow).toBe(0);
-    expect(remainingQueueCapacity(first.nextQueue)).toBe(20);
+    expect(remainingQueueCapacity(first.nextQueue)).toBe(Number.POSITIVE_INFINITY);
 
     // Re-adding duplicates from Library does not consume slots.
     const dup = appendLibraryToQueue(first.nextQueue, libraryBatch.slice(0, 5));
@@ -33,7 +30,7 @@ describe('automation-queue', () => {
     expect(dup.skippedDuplicate).toBe(5);
     expect(dup.nextQueue).toHaveLength(30);
 
-    // Completing the remaining 20 slots from a folder of 25 files stops cleanly at 50.
+    // A folder of 25 files is added in full: there is no batch cap.
     const folderFiles = Array.from({ length: 25 }, (_, i) => ({
       id: `file-${i + 1}`,
       name: `folder-${i + 1}.jpg`,
@@ -43,10 +40,23 @@ describe('automation-queue', () => {
     }));
 
     const completed = appendFilesToQueue(first.nextQueue, folderFiles);
-    expect(completed.addedCount).toBe(20);
-    expect(completed.skippedOverflow).toBe(5);
-    expect(completed.nextQueue).toHaveLength(50);
-    expect(remainingQueueCapacity(completed.nextQueue)).toBe(0);
+    expect(completed.addedCount).toBe(25);
+    expect(completed.skippedOverflow).toBe(0);
+    expect(completed.nextQueue).toHaveLength(55);
+  });
+
+  it('honours an explicit capacity when a caller supplies one', () => {
+    const files = Array.from({ length: 5 }, (_, i) => ({
+      id: `file-${i + 1}`,
+      name: `folder-${i + 1}.jpg`,
+      width: 1000,
+      height: 1000,
+      previewUrl: `blob:file-${i + 1}`,
+    }));
+    const res = appendFilesToQueue([], files, 2);
+    expect(res.addedCount).toBe(2);
+    expect(res.skippedOverflow).toBe(3);
+    expect(remainingQueueCapacity(res.nextQueue, 2)).toBe(0);
   });
 
   it('removes individual items and frees capacity', () => {

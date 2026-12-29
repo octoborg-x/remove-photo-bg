@@ -1,0 +1,3776 @@
+{
+  "schemaVersion": "1.0.0",
+  "product": "SmartCutAI",
+  "version": "1.0.0",
+  "generated": "2026-12-29",
+  "icons": [
+    {
+      "name": "search",
+      "slug": "icon-search",
+      "category": "ui",
+      "purpose": "Search control for the SmartCutAI product-photo editor.",
+      "metaphor": "search",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Search",
+        "title": "Search",
+        "desc": "Search icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-search-24.svg",
+        "svg16": "icons/svg/icon-search-16.svg",
+        "png24": "icons/png/icon-search-24.png"
+      }
+    },
+    {
+      "name": "photo",
+      "slug": "icon-photo",
+      "category": "ui",
+      "purpose": "Photo control for the SmartCutAI product-photo editor.",
+      "metaphor": "photo",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Photo",
+        "title": "Photo",
+        "desc": "Photo icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-photo-24.svg",
+        "svg16": "icons/svg/icon-photo-16.svg",
+        "png24": "icons/png/icon-photo-24.png"
+      }
+    },
+    {
+      "name": "photo-tab",
+      "slug": "icon-photo-tab",
+      "category": "brand",
+      "purpose": "Photo editor control for the SmartCutAI product-photo editor.",
+      "metaphor": "photo editor",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Photo editor",
+        "title": "Photo editor",
+        "desc": "Photo editor icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-photo-tab-24.svg",
+        "svg16": "icons/svg/icon-photo-tab-16.svg",
+        "png24": "icons/png/icon-photo-tab-24.png"
+      }
+    },
+    {
+      "name": "folder",
+      "slug": "icon-folder",
+      "category": "ui",
+      "purpose": "Folder control for the SmartCutAI product-photo editor.",
+      "metaphor": "folder",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Folder",
+        "title": "Folder",
+        "desc": "Folder icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-folder-24.svg",
+        "svg16": "icons/svg/icon-folder-16.svg",
+        "png24": "icons/png/icon-folder-24.png"
+      }
+    },
+    {
+      "name": "automation-tab",
+      "slug": "icon-automation-tab",
+      "category": "brand",
+      "purpose": "Automation control for the SmartCutAI product-photo editor.",
+      "metaphor": "automation",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Automation",
+        "title": "Automation",
+        "desc": "Automation icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-automation-tab-24.svg",
+        "svg16": "icons/svg/icon-automation-tab-16.svg",
+        "png24": "icons/png/icon-automation-tab-24.png"
+      }
+    },
+    {
+      "name": "crown",
+      "slug": "icon-crown",
+      "category": "ui",
+      "purpose": "Crown control for the SmartCutAI product-photo editor.",
+      "metaphor": "crown",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 2,
+      "fill": "currentColor",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Crown",
+        "title": "Crown",
+        "desc": "Crown icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-crown-24.svg",
+        "svg16": "icons/svg/icon-crown-16.svg",
+        "png24": "icons/png/icon-crown-24.png"
+      }
+    },
+    {
+      "name": "play",
+      "slug": "icon-play",
+      "category": "ui",
+      "purpose": "Play control for the SmartCutAI product-photo editor.",
+      "metaphor": "play",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 2,
+      "fill": "currentColor",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Play",
+        "title": "Play",
+        "desc": "Play icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-play-24.svg",
+        "svg16": "icons/svg/icon-play-16.svg",
+        "png24": "icons/png/icon-play-24.png"
+      }
+    },
+    {
+      "name": "stop",
+      "slug": "icon-stop",
+      "category": "ui",
+      "purpose": "Stop control for the SmartCutAI product-photo editor.",
+      "metaphor": "stop",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 2,
+      "fill": "currentColor",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Stop",
+        "title": "Stop",
+        "desc": "Stop icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-stop-24.svg",
+        "svg16": "icons/svg/icon-stop-16.svg",
+        "png24": "icons/png/icon-stop-24.png"
+      }
+    },
+    {
+      "name": "kebab",
+      "slug": "icon-kebab",
+      "category": "ui",
+      "purpose": "Kebab control for the SmartCutAI product-photo editor.",
+      "metaphor": "kebab",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 2,
+      "fill": "currentColor",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Kebab",
+        "title": "Kebab",
+        "desc": "Kebab icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-kebab-24.svg",
+        "svg16": "icons/svg/icon-kebab-16.svg",
+        "png24": "icons/png/icon-kebab-24.png"
+      }
+    },
+    {
+      "name": "plus",
+      "slug": "icon-plus",
+      "category": "ui",
+      "purpose": "Plus control for the SmartCutAI product-photo editor.",
+      "metaphor": "plus",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Plus",
+        "title": "Plus",
+        "desc": "Plus icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-plus-24.svg",
+        "svg16": "icons/svg/icon-plus-16.svg",
+        "png24": "icons/png/icon-plus-24.png"
+      }
+    },
+    {
+      "name": "minus",
+      "slug": "icon-minus",
+      "category": "ui",
+      "purpose": "Minus control for the SmartCutAI product-photo editor.",
+      "metaphor": "minus",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Minus",
+        "title": "Minus",
+        "desc": "Minus icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-minus-24.svg",
+        "svg16": "icons/svg/icon-minus-16.svg",
+        "png24": "icons/png/icon-minus-24.png"
+      }
+    },
+    {
+      "name": "download",
+      "slug": "icon-download",
+      "category": "ui",
+      "purpose": "Download control for the SmartCutAI product-photo editor.",
+      "metaphor": "download",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Download",
+        "title": "Download",
+        "desc": "Download icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-download-24.svg",
+        "svg16": "icons/svg/icon-download-16.svg",
+        "png24": "icons/png/icon-download-24.png"
+      }
+    },
+    {
+      "name": "upload",
+      "slug": "icon-upload",
+      "category": "ui",
+      "purpose": "Upload control for the SmartCutAI product-photo editor.",
+      "metaphor": "upload",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Upload",
+        "title": "Upload",
+        "desc": "Upload icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-upload-24.svg",
+        "svg16": "icons/svg/icon-upload-16.svg",
+        "png24": "icons/png/icon-upload-24.png"
+      }
+    },
+    {
+      "name": "panel",
+      "slug": "icon-panel",
+      "category": "ui",
+      "purpose": "Panel control for the SmartCutAI product-photo editor.",
+      "metaphor": "panel",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Panel",
+        "title": "Panel",
+        "desc": "Panel icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-panel-24.svg",
+        "svg16": "icons/svg/icon-panel-16.svg",
+        "png24": "icons/png/icon-panel-24.png"
+      }
+    },
+    {
+      "name": "rulers",
+      "slug": "icon-rulers",
+      "category": "ui",
+      "purpose": "Rulers control for the SmartCutAI product-photo editor.",
+      "metaphor": "rulers",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Rulers",
+        "title": "Rulers",
+        "desc": "Rulers icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-rulers-24.svg",
+        "svg16": "icons/svg/icon-rulers-16.svg",
+        "png24": "icons/png/icon-rulers-24.png"
+      }
+    },
+    {
+      "name": "sliders",
+      "slug": "icon-sliders",
+      "category": "ui",
+      "purpose": "Sliders control for the SmartCutAI product-photo editor.",
+      "metaphor": "sliders",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Sliders",
+        "title": "Sliders",
+        "desc": "Sliders icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-sliders-24.svg",
+        "svg16": "icons/svg/icon-sliders-16.svg",
+        "png24": "icons/png/icon-sliders-24.png"
+      }
+    },
+    {
+      "name": "panel-left",
+      "slug": "icon-panel-left",
+      "category": "ui",
+      "purpose": "Panel Left control for the SmartCutAI product-photo editor.",
+      "metaphor": "panel left",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Panel Left",
+        "title": "Panel Left",
+        "desc": "Panel Left icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-panel-left-24.svg",
+        "svg16": "icons/svg/icon-panel-left-16.svg",
+        "png24": "icons/png/icon-panel-left-24.png"
+      }
+    },
+    {
+      "name": "panel-right",
+      "slug": "icon-panel-right",
+      "category": "ui",
+      "purpose": "Panel Right control for the SmartCutAI product-photo editor.",
+      "metaphor": "panel right",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Panel Right",
+        "title": "Panel Right",
+        "desc": "Panel Right icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-panel-right-24.svg",
+        "svg16": "icons/svg/icon-panel-right-16.svg",
+        "png24": "icons/png/icon-panel-right-24.png"
+      }
+    },
+    {
+      "name": "console",
+      "slug": "icon-console",
+      "category": "ui",
+      "purpose": "Console control for the SmartCutAI product-photo editor.",
+      "metaphor": "console",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Console",
+        "title": "Console",
+        "desc": "Console icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-console-24.svg",
+        "svg16": "icons/svg/icon-console-16.svg",
+        "png24": "icons/png/icon-console-24.png"
+      }
+    },
+    {
+      "name": "user",
+      "slug": "icon-user",
+      "category": "ui",
+      "purpose": "User control for the SmartCutAI product-photo editor.",
+      "metaphor": "user",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "User",
+        "title": "User",
+        "desc": "User icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-user-24.svg",
+        "svg16": "icons/svg/icon-user-16.svg",
+        "png24": "icons/png/icon-user-24.png"
+      }
+    },
+    {
+      "name": "exit",
+      "slug": "icon-exit",
+      "category": "ui",
+      "purpose": "Exit control for the SmartCutAI product-photo editor.",
+      "metaphor": "exit",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Exit",
+        "title": "Exit",
+        "desc": "Exit icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-exit-24.svg",
+        "svg16": "icons/svg/icon-exit-16.svg",
+        "png24": "icons/png/icon-exit-24.png"
+      }
+    },
+    {
+      "name": "shield-check",
+      "slug": "icon-shield-check",
+      "category": "ui",
+      "purpose": "Privacy protected control for the SmartCutAI product-photo editor.",
+      "metaphor": "privacy protected",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Privacy protected",
+        "title": "Privacy protected",
+        "desc": "Privacy protected icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-shield-check-24.svg",
+        "svg16": "icons/svg/icon-shield-check-16.svg",
+        "png24": "icons/png/icon-shield-check-24.png"
+      }
+    },
+    {
+      "name": "warning",
+      "slug": "icon-warning",
+      "category": "ui",
+      "purpose": "Warning control for the SmartCutAI product-photo editor.",
+      "metaphor": "warning",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Warning",
+        "title": "Warning",
+        "desc": "Warning icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-warning-24.svg",
+        "svg16": "icons/svg/icon-warning-16.svg",
+        "png24": "icons/png/icon-warning-24.png"
+      }
+    },
+    {
+      "name": "close",
+      "slug": "icon-close",
+      "category": "ui",
+      "purpose": "Close control for the SmartCutAI product-photo editor.",
+      "metaphor": "close",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Close",
+        "title": "Close",
+        "desc": "Close icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-close-24.svg",
+        "svg16": "icons/svg/icon-close-16.svg",
+        "png24": "icons/png/icon-close-24.png"
+      }
+    },
+    {
+      "name": "chevron-left",
+      "slug": "icon-chevron-left",
+      "category": "ui",
+      "purpose": "Chevron Left control for the SmartCutAI product-photo editor.",
+      "metaphor": "chevron left",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Chevron Left",
+        "title": "Chevron Left",
+        "desc": "Chevron Left icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-chevron-left-24.svg",
+        "svg16": "icons/svg/icon-chevron-left-16.svg",
+        "png24": "icons/png/icon-chevron-left-24.png"
+      }
+    },
+    {
+      "name": "chevron-right",
+      "slug": "icon-chevron-right",
+      "category": "ui",
+      "purpose": "Chevron Right control for the SmartCutAI product-photo editor.",
+      "metaphor": "chevron right",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Chevron Right",
+        "title": "Chevron Right",
+        "desc": "Chevron Right icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-chevron-right-24.svg",
+        "svg16": "icons/svg/icon-chevron-right-16.svg",
+        "png24": "icons/png/icon-chevron-right-24.png"
+      }
+    },
+    {
+      "name": "chevron-down",
+      "slug": "icon-chevron-down",
+      "category": "ui",
+      "purpose": "Chevron Down control for the SmartCutAI product-photo editor.",
+      "metaphor": "chevron down",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Chevron Down",
+        "title": "Chevron Down",
+        "desc": "Chevron Down icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-chevron-down-24.svg",
+        "svg16": "icons/svg/icon-chevron-down-16.svg",
+        "png24": "icons/png/icon-chevron-down-24.png"
+      }
+    },
+    {
+      "name": "menu",
+      "slug": "icon-menu",
+      "category": "ui",
+      "purpose": "Menu control for the SmartCutAI product-photo editor.",
+      "metaphor": "menu",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Menu",
+        "title": "Menu",
+        "desc": "Menu icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-menu-24.svg",
+        "svg16": "icons/svg/icon-menu-16.svg",
+        "png24": "icons/png/icon-menu-24.png"
+      }
+    },
+    {
+      "name": "sun",
+      "slug": "icon-sun",
+      "category": "ui",
+      "purpose": "Sun control for the SmartCutAI product-photo editor.",
+      "metaphor": "sun",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Sun",
+        "title": "Sun",
+        "desc": "Sun icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-sun-24.svg",
+        "svg16": "icons/svg/icon-sun-16.svg",
+        "png24": "icons/png/icon-sun-24.png"
+      }
+    },
+    {
+      "name": "moon",
+      "slug": "icon-moon",
+      "category": "ui",
+      "purpose": "Moon control for the SmartCutAI product-photo editor.",
+      "metaphor": "moon",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Moon",
+        "title": "Moon",
+        "desc": "Moon icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-moon-24.svg",
+        "svg16": "icons/svg/icon-moon-16.svg",
+        "png24": "icons/png/icon-moon-24.png"
+      }
+    },
+    {
+      "name": "monitor",
+      "slug": "icon-monitor",
+      "category": "ui",
+      "purpose": "Monitor control for the SmartCutAI product-photo editor.",
+      "metaphor": "monitor",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Monitor",
+        "title": "Monitor",
+        "desc": "Monitor icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-monitor-24.svg",
+        "svg16": "icons/svg/icon-monitor-16.svg",
+        "png24": "icons/png/icon-monitor-24.png"
+      }
+    },
+    {
+      "name": "check",
+      "slug": "icon-check",
+      "category": "ui",
+      "purpose": "Check control for the SmartCutAI product-photo editor.",
+      "metaphor": "check",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Check",
+        "title": "Check",
+        "desc": "Check icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-check-24.svg",
+        "svg16": "icons/svg/icon-check-16.svg",
+        "png24": "icons/png/icon-check-24.png"
+      }
+    },
+    {
+      "name": "sparkles",
+      "slug": "icon-sparkles",
+      "category": "ui",
+      "purpose": "Sparkles control for the SmartCutAI product-photo editor.",
+      "metaphor": "sparkles",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Sparkles",
+        "title": "Sparkles",
+        "desc": "Sparkles icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-sparkles-24.svg",
+        "svg16": "icons/svg/icon-sparkles-16.svg",
+        "png24": "icons/png/icon-sparkles-24.png"
+      }
+    },
+    {
+      "name": "bolt",
+      "slug": "icon-bolt",
+      "category": "ui",
+      "purpose": "Bolt control for the SmartCutAI product-photo editor.",
+      "metaphor": "bolt",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Bolt",
+        "title": "Bolt",
+        "desc": "Bolt icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-bolt-24.svg",
+        "svg16": "icons/svg/icon-bolt-16.svg",
+        "png24": "icons/png/icon-bolt-24.png"
+      }
+    },
+    {
+      "name": "browser-monitor",
+      "slug": "icon-browser-monitor",
+      "category": "ui",
+      "purpose": "Browser Monitor control for the SmartCutAI product-photo editor.",
+      "metaphor": "browser monitor",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Browser Monitor",
+        "title": "Browser Monitor",
+        "desc": "Browser Monitor icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-browser-monitor-24.svg",
+        "svg16": "icons/svg/icon-browser-monitor-16.svg",
+        "png24": "icons/png/icon-browser-monitor-24.png"
+      }
+    },
+    {
+      "name": "server",
+      "slug": "icon-server",
+      "category": "ui",
+      "purpose": "Server rack control for the SmartCutAI product-photo editor.",
+      "metaphor": "server rack",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Server rack",
+        "title": "Server rack",
+        "desc": "Server rack icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-server-24.svg",
+        "svg16": "icons/svg/icon-server-16.svg",
+        "png24": "icons/png/icon-server-24.png"
+      }
+    },
+    {
+      "name": "chip",
+      "slug": "icon-chip",
+      "category": "ui",
+      "purpose": "Chip control for the SmartCutAI product-photo editor.",
+      "metaphor": "chip",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Chip",
+        "title": "Chip",
+        "desc": "Chip icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-chip-24.svg",
+        "svg16": "icons/svg/icon-chip-16.svg",
+        "png24": "icons/png/icon-chip-24.png"
+      }
+    },
+    {
+      "name": "grid-plus",
+      "slug": "icon-grid-plus",
+      "category": "ui",
+      "purpose": "Add images control for the SmartCutAI product-photo editor.",
+      "metaphor": "add images",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Add images",
+        "title": "Add images",
+        "desc": "Add images icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-grid-plus-24.svg",
+        "svg16": "icons/svg/icon-grid-plus-16.svg",
+        "png24": "icons/png/icon-grid-plus-24.png"
+      }
+    },
+    {
+      "name": "trash",
+      "slug": "icon-trash",
+      "category": "ui",
+      "purpose": "Trash control for the SmartCutAI product-photo editor.",
+      "metaphor": "trash",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Trash",
+        "title": "Trash",
+        "desc": "Trash icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-trash-24.svg",
+        "svg16": "icons/svg/icon-trash-16.svg",
+        "png24": "icons/png/icon-trash-24.png"
+      }
+    },
+    {
+      "name": "layers",
+      "slug": "icon-layers",
+      "category": "ui",
+      "purpose": "Layers control for the SmartCutAI product-photo editor.",
+      "metaphor": "layers",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Layers",
+        "title": "Layers",
+        "desc": "Layers icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-layers-24.svg",
+        "svg16": "icons/svg/icon-layers-16.svg",
+        "png24": "icons/png/icon-layers-24.png"
+      }
+    },
+    {
+      "name": "eye",
+      "slug": "icon-eye",
+      "category": "ui",
+      "purpose": "Eye control for the SmartCutAI product-photo editor.",
+      "metaphor": "eye",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Eye",
+        "title": "Eye",
+        "desc": "Eye icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-eye-24.svg",
+        "svg16": "icons/svg/icon-eye-16.svg",
+        "png24": "icons/png/icon-eye-24.png"
+      }
+    },
+    {
+      "name": "eye-off",
+      "slug": "icon-eye-off",
+      "category": "ui",
+      "purpose": "Hide layer control for the SmartCutAI product-photo editor.",
+      "metaphor": "hide layer",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Hide layer",
+        "title": "Hide layer",
+        "desc": "Hide layer icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-eye-off-24.svg",
+        "svg16": "icons/svg/icon-eye-off-16.svg",
+        "png24": "icons/png/icon-eye-off-24.png"
+      }
+    },
+    {
+      "name": "pencil",
+      "slug": "icon-pencil",
+      "category": "ui",
+      "purpose": "Pencil control for the SmartCutAI product-photo editor.",
+      "metaphor": "pencil",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Pencil",
+        "title": "Pencil",
+        "desc": "Pencil icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-pencil-24.svg",
+        "svg16": "icons/svg/icon-pencil-16.svg",
+        "png24": "icons/png/icon-pencil-24.png"
+      }
+    },
+    {
+      "name": "undo",
+      "slug": "icon-undo",
+      "category": "ui",
+      "purpose": "Undo control for the SmartCutAI product-photo editor.",
+      "metaphor": "undo",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Undo",
+        "title": "Undo",
+        "desc": "Undo icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-undo-24.svg",
+        "svg16": "icons/svg/icon-undo-16.svg",
+        "png24": "icons/png/icon-undo-24.png"
+      }
+    },
+    {
+      "name": "redo",
+      "slug": "icon-redo",
+      "category": "ui",
+      "purpose": "Redo control for the SmartCutAI product-photo editor.",
+      "metaphor": "redo",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Redo",
+        "title": "Redo",
+        "desc": "Redo icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-redo-24.svg",
+        "svg16": "icons/svg/icon-redo-16.svg",
+        "png24": "icons/png/icon-redo-24.png"
+      }
+    },
+    {
+      "name": "crop",
+      "slug": "icon-crop",
+      "category": "ui",
+      "purpose": "Crop control for the SmartCutAI product-photo editor.",
+      "metaphor": "crop",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Crop",
+        "title": "Crop",
+        "desc": "Crop icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-crop-24.svg",
+        "svg16": "icons/svg/icon-crop-16.svg",
+        "png24": "icons/png/icon-crop-24.png"
+      }
+    },
+    {
+      "name": "resize",
+      "slug": "icon-resize",
+      "category": "ui",
+      "purpose": "Resize control for the SmartCutAI product-photo editor.",
+      "metaphor": "resize",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Resize",
+        "title": "Resize",
+        "desc": "Resize icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-resize-24.svg",
+        "svg16": "icons/svg/icon-resize-16.svg",
+        "png24": "icons/png/icon-resize-24.png"
+      }
+    },
+    {
+      "name": "text",
+      "slug": "icon-text",
+      "category": "ui",
+      "purpose": "Text control for the SmartCutAI product-photo editor.",
+      "metaphor": "text",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Text",
+        "title": "Text",
+        "desc": "Text icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-text-24.svg",
+        "svg16": "icons/svg/icon-text-16.svg",
+        "png24": "icons/png/icon-text-24.png"
+      }
+    },
+    {
+      "name": "compare",
+      "slug": "icon-compare",
+      "category": "ui",
+      "purpose": "Compare control for the SmartCutAI product-photo editor.",
+      "metaphor": "compare",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Compare",
+        "title": "Compare",
+        "desc": "Compare icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-compare-24.svg",
+        "svg16": "icons/svg/icon-compare-16.svg",
+        "png24": "icons/png/icon-compare-24.png"
+      }
+    },
+    {
+      "name": "retouch-wand",
+      "slug": "icon-retouch-wand",
+      "category": "ui",
+      "purpose": "Retouch wand control for the SmartCutAI product-photo editor.",
+      "metaphor": "retouch wand",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Retouch wand",
+        "title": "Retouch wand",
+        "desc": "Retouch wand icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-retouch-wand-24.svg",
+        "svg16": "icons/svg/icon-retouch-wand-16.svg",
+        "png24": "icons/png/icon-retouch-wand-24.png"
+      }
+    },
+    {
+      "name": "brush-sliders",
+      "slug": "icon-brush-sliders",
+      "category": "ui",
+      "purpose": "Brush settings control for the SmartCutAI product-photo editor.",
+      "metaphor": "brush settings",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Brush settings",
+        "title": "Brush settings",
+        "desc": "Brush settings icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-brush-sliders-24.svg",
+        "svg16": "icons/svg/icon-brush-sliders-16.svg",
+        "png24": "icons/png/icon-brush-sliders-24.png"
+      }
+    },
+    {
+      "name": "hand",
+      "slug": "icon-hand",
+      "category": "ui",
+      "purpose": "Hand control for the SmartCutAI product-photo editor.",
+      "metaphor": "hand",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Hand",
+        "title": "Hand",
+        "desc": "Hand icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-hand-24.svg",
+        "svg16": "icons/svg/icon-hand-16.svg",
+        "png24": "icons/png/icon-hand-24.png"
+      }
+    },
+    {
+      "name": "align-left",
+      "slug": "icon-align-left",
+      "category": "ui",
+      "purpose": "Align Left control for the SmartCutAI product-photo editor.",
+      "metaphor": "align left",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Align Left",
+        "title": "Align Left",
+        "desc": "Align Left icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-align-left-24.svg",
+        "svg16": "icons/svg/icon-align-left-16.svg",
+        "png24": "icons/png/icon-align-left-24.png"
+      }
+    },
+    {
+      "name": "align-center",
+      "slug": "icon-align-center",
+      "category": "ui",
+      "purpose": "Align Center control for the SmartCutAI product-photo editor.",
+      "metaphor": "align center",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Align Center",
+        "title": "Align Center",
+        "desc": "Align Center icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-align-center-24.svg",
+        "svg16": "icons/svg/icon-align-center-16.svg",
+        "png24": "icons/png/icon-align-center-24.png"
+      }
+    },
+    {
+      "name": "align-right",
+      "slug": "icon-align-right",
+      "category": "ui",
+      "purpose": "Align Right control for the SmartCutAI product-photo editor.",
+      "metaphor": "align right",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Align Right",
+        "title": "Align Right",
+        "desc": "Align Right icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-align-right-24.svg",
+        "svg16": "icons/svg/icon-align-right-16.svg",
+        "png24": "icons/png/icon-align-right-24.png"
+      }
+    },
+    {
+      "name": "sync",
+      "slug": "icon-sync",
+      "category": "ui",
+      "purpose": "Sync control for the SmartCutAI product-photo editor.",
+      "metaphor": "sync",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Sync",
+        "title": "Sync",
+        "desc": "Sync icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-sync-24.svg",
+        "svg16": "icons/svg/icon-sync-16.svg",
+        "png24": "icons/png/icon-sync-24.png"
+      }
+    },
+    {
+      "name": "unsaved",
+      "slug": "icon-unsaved",
+      "category": "ui",
+      "purpose": "Unsaved changes control for the SmartCutAI product-photo editor.",
+      "metaphor": "unsaved changes",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Unsaved changes",
+        "title": "Unsaved changes",
+        "desc": "Unsaved changes icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-unsaved-24.svg",
+        "svg16": "icons/svg/icon-unsaved-16.svg",
+        "png24": "icons/png/icon-unsaved-24.png"
+      }
+    },
+    {
+      "name": "shadow",
+      "slug": "icon-shadow",
+      "category": "ui",
+      "purpose": "Shadow control for the SmartCutAI product-photo editor.",
+      "metaphor": "shadow",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Shadow",
+        "title": "Shadow",
+        "desc": "Shadow icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-shadow-24.svg",
+        "svg16": "icons/svg/icon-shadow-16.svg",
+        "png24": "icons/png/icon-shadow-24.png"
+      }
+    },
+    {
+      "name": "effects",
+      "slug": "icon-effects",
+      "category": "ui",
+      "purpose": "Effects control for the SmartCutAI product-photo editor.",
+      "metaphor": "effects",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Effects",
+        "title": "Effects",
+        "desc": "Effects icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-effects-24.svg",
+        "svg16": "icons/svg/icon-effects-16.svg",
+        "png24": "icons/png/icon-effects-24.png"
+      }
+    },
+    {
+      "name": "scene",
+      "slug": "icon-scene",
+      "category": "ui",
+      "purpose": "Scene control for the SmartCutAI product-photo editor.",
+      "metaphor": "scene",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Scene",
+        "title": "Scene",
+        "desc": "Scene icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-scene-24.svg",
+        "svg16": "icons/svg/icon-scene-16.svg",
+        "png24": "icons/png/icon-scene-24.png"
+      }
+    },
+    {
+      "name": "reset",
+      "slug": "icon-reset",
+      "category": "ui",
+      "purpose": "Reset control for the SmartCutAI product-photo editor.",
+      "metaphor": "reset",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Reset",
+        "title": "Reset",
+        "desc": "Reset icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-reset-24.svg",
+        "svg16": "icons/svg/icon-reset-16.svg",
+        "png24": "icons/png/icon-reset-24.png"
+      }
+    },
+    {
+      "name": "refresh",
+      "slug": "icon-refresh",
+      "category": "ui",
+      "purpose": "Refresh control for the SmartCutAI product-photo editor.",
+      "metaphor": "refresh",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Refresh",
+        "title": "Refresh",
+        "desc": "Refresh icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-refresh-24.svg",
+        "svg16": "icons/svg/icon-refresh-16.svg",
+        "png24": "icons/png/icon-refresh-24.png"
+      }
+    },
+    {
+      "name": "remove",
+      "slug": "icon-remove",
+      "category": "ui",
+      "purpose": "Remove control for the SmartCutAI product-photo editor.",
+      "metaphor": "remove",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Remove",
+        "title": "Remove",
+        "desc": "Remove icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-remove-24.svg",
+        "svg16": "icons/svg/icon-remove-16.svg",
+        "png24": "icons/png/icon-remove-24.png"
+      }
+    },
+    {
+      "name": "compare-grip",
+      "slug": "icon-compare-grip",
+      "category": "ui",
+      "purpose": "Compare grip control for the SmartCutAI product-photo editor.",
+      "metaphor": "compare grip",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Compare grip",
+        "title": "Compare grip",
+        "desc": "Compare grip icon",
+        "mirrorInRtl": true,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-compare-grip-24.svg",
+        "svg16": "icons/svg/icon-compare-grip-16.svg",
+        "png24": "icons/png/icon-compare-grip-24.png"
+      }
+    },
+    {
+      "name": "zoom-in",
+      "slug": "icon-zoom-in",
+      "category": "ui",
+      "purpose": "Zoom in control for the SmartCutAI product-photo editor.",
+      "metaphor": "zoom in",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Zoom in",
+        "title": "Zoom in",
+        "desc": "Zoom in icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-zoom-in-24.svg",
+        "svg16": "icons/svg/icon-zoom-in-16.svg",
+        "png24": "icons/png/icon-zoom-in-24.png"
+      }
+    },
+    {
+      "name": "zoom-out",
+      "slug": "icon-zoom-out",
+      "category": "ui",
+      "purpose": "Zoom out control for the SmartCutAI product-photo editor.",
+      "metaphor": "zoom out",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Zoom out",
+        "title": "Zoom out",
+        "desc": "Zoom out icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-zoom-out-24.svg",
+        "svg16": "icons/svg/icon-zoom-out-16.svg",
+        "png24": "icons/png/icon-zoom-out-24.png"
+      }
+    },
+    {
+      "name": "restore",
+      "slug": "icon-restore",
+      "category": "ui",
+      "purpose": "Restore control for the SmartCutAI product-photo editor.",
+      "metaphor": "restore",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Restore",
+        "title": "Restore",
+        "desc": "Restore icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-restore-24.svg",
+        "svg16": "icons/svg/icon-restore-16.svg",
+        "png24": "icons/png/icon-restore-24.png"
+      }
+    },
+    {
+      "name": "erase",
+      "slug": "icon-erase",
+      "category": "ui",
+      "purpose": "Erase control for the SmartCutAI product-photo editor.",
+      "metaphor": "erase",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Erase",
+        "title": "Erase",
+        "desc": "Erase icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-erase-24.svg",
+        "svg16": "icons/svg/icon-erase-16.svg",
+        "png24": "icons/png/icon-erase-24.png"
+      }
+    },
+    {
+      "name": "cleanup",
+      "slug": "icon-cleanup",
+      "category": "ui",
+      "purpose": "Automatic cleanup control for the SmartCutAI product-photo editor.",
+      "metaphor": "automatic cleanup",
+      "contexts": [],
+      "aliases": [],
+      "viewBox": "0 0 24 24",
+      "strokeWidth": 1.75,
+      "fill": "none",
+      "sizes": [
+        16,
+        20,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256,
+        512,
+        1024
+      ],
+      "colors": [
+        "currentColor"
+      ],
+      "states": [
+        "default",
+        "hover",
+        "focus",
+        "disabled"
+      ],
+      "a11y": {
+        "decorativeInApp": true,
+        "role": "img",
+        "label": "Automatic cleanup",
+        "title": "Automatic cleanup",
+        "desc": "Automatic cleanup icon",
+        "mirrorInRtl": false,
+        "minTouchTarget": "44x44",
+        "contrast": "3:1",
+        "forcedColors": "currentColor",
+        "reducedMotion": "static"
+      },
+      "version": "1.0.0",
+      "author": "SmartCutAI",
+      "license": "Proprietary work for hire",
+      "files": {
+        "svg24": "icons/svg/icon-cleanup-24.svg",
+        "svg16": "icons/svg/icon-cleanup-16.svg",
+        "png24": "icons/png/icon-cleanup-24.png"
+      }
+    }
+  ],
+  "brand": {
+    "productName": "SmartCutAI",
+    "tagline": "Make every product photo ready to sell",
+    "mark": {
+      "concept": "circular aperture with a diagonal cut-out",
+      "gradient": [
+        "#50D0E0",
+        "#5090F0",
+        "#A070F0"
+      ],
+      "minSizePx": 16,
+      "clearSpace": "25% of mark width",
+      "variants": [
+        "gradient",
+        "mono-dark"
+      ]
+    },
+    "horizontalLockup": {
+      "minWidthPx": 96,
+      "variants": [
+        "light",
+        "dark"
+      ]
+    },
+    "verticalLockup": {
+      "minWidthPx": 64,
+      "variants": [
+        "light",
+        "dark"
+      ]
+    },
+    "wordmark": {
+      "minWidthPx": 72,
+      "variants": [
+        "light",
+        "dark"
+      ]
+    },
+    "favicon": {
+      "sizes": [
+        16,
+        32,
+        48
+      ],
+      "format": [
+        "svg",
+        "ico"
+      ],
+      "noText": true
+    },
+    "appleTouch": {
+      "size": 180,
+      "opaque": true,
+      "preRounded": false
+    },
+    "pwa": {
+      "any": [
+        192,
+        512
+      ],
+      "maskable": [
+        512
+      ],
+      "safeZone": "80%"
+    },
+    "openGraph": {
+      "size": "1200x630",
+      "colorSpace": "sRGB",
+      "opaque": true,
+      "maxBytes": 307200
+    }
+  },
+  "assets": {
+    "brandSvg": [
+      "brand/brand-lockup-horizontal-dark.svg",
+      "brand/brand-wordmark-light.svg",
+      "brand/brand-wordmark-dark.svg",
+      "brand/brand-lockup-horizontal-light.svg",
+      "brand/brand-mark-mono-dark.svg",
+      "brand/brand-lockup-vertical-light.svg",
+      "brand/brand-mark.svg",
+      "brand/brand-lockup-vertical-dark.svg"
+    ],
+    "favicon": [
+      "favicon/favicon.svg",
+      "favicon/favicon.ico"
+    ],
+    "appleTouch": "favicon/apple-touch-icon-180.png",
+    "pwa": [
+      "pwa/pwa-192.png",
+      "pwa/pwa-512.png",
+      "pwa/pwa-maskable-512.png"
+    ],
+    "openGraph": "social/og-smartcutai-1200x630.png",
+    "contactSheet": "contact-sheet/icon-contact-sheet.png"
+  },
+  "tokens": {
+    "iconStroke24": "1.75px",
+    "iconStroke16": "1.5px",
+    "iconSizeXs": "14px",
+    "iconSizeSm": "16px",
+    "iconSizeMd": "20px",
+    "iconSizeLg": "24px",
+    "iconSizeXl": "32px",
+    "iconRadius": "2.5px",
+    "brandCyan": "#50D0E0",
+    "brandBlue": "#5090F0",
+    "brandPurple": "#A070F0",
+    "brandInk": "#0F172A",
+    "actionBlue": "#2563EB"
+  }
+}

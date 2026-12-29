@@ -129,7 +129,7 @@ in two places:
 - `scripts/write-headers.mjs` adds its origin to the CSP `connect-src`.
 
 With it **empty** (the default), analytics is fully disabled: no banner, no
-events, and `connect-src 'self'`.
+events, and `connect-src 'self'` plus the fixed VIP model origins.
 
 ### Allow the Worker origin in the deployed CSP
 
@@ -343,7 +343,7 @@ execute` commands in `docs/quality-reporting.md`.
 ## Disabling analytics
 
 - **Frontend:** clear `VITE_ANALYTICS_ENDPOINT` and redeploy. No banner, no
-  events, `connect-src 'self'`.
+  events, `connect-src 'self'` plus the fixed VIP model origins.
 - **Worker:** set `ANALYTICS_DISABLED = "1"` and redeploy. The endpoint keeps
   answering but writes nothing.
 - **A visitor** can decline or withdraw at any time.

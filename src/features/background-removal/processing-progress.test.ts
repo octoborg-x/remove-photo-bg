@@ -7,6 +7,7 @@ import {
   phaseExpectedMs,
   phaseTerm,
   timeFraction,
+  initialProcPhase,
   type ProcPhase,
 } from './processing-progress';
 
@@ -103,5 +104,28 @@ describe('phaseTerm', () => {
     expect(phaseTerm('prepare')).toBe('Build inference files');
     expect(phaseTerm('inference')).toBe('Remove background');
     expect(phaseTerm('finalize')).toBe('Remove background');
+  });
+});
+
+describe('initialProcPhase', () => {
+  it('starts a model that still needs fetching in the download band', () => {
+    expect(initialProcPhase({ modelReady: false, modelError: false, modelCached: false })).toBe(
+      'download',
+    );
+  });
+
+  it('starts a cached or already loaded model in the prepare band', () => {
+    expect(initialProcPhase({ modelReady: false, modelError: false, modelCached: true })).toBe(
+      'prepare',
+    );
+    expect(initialProcPhase({ modelReady: true, modelError: false, modelCached: false })).toBe(
+      'prepare',
+    );
+  });
+
+  it('never re-enters the download band after a model error', () => {
+    expect(initialProcPhase({ modelReady: false, modelError: true, modelCached: false })).toBe(
+      'prepare',
+    );
   });
 });

@@ -5,6 +5,54 @@
 
 import type { ModelManifestEntry, ModelsManifest } from './types';
 
+const MANIFEST_CACHE_KEY = 'remove-bg:models-manifest';
+
+/** The tiny slice of Storage the manifest cache needs (injectable for tests). */
+export interface ManifestStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function defaultStorage(): ManifestStorage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Validates the manifest shape, so a corrupt cache is ignored instead of crashing boot. */
+export function parseModelsManifest(value: unknown): ModelsManifest | null {
+  if (!value || typeof value !== 'object') return null;
+  const candidate = value as Partial<ModelsManifest>;
+  if (!Array.isArray(candidate.models) || candidate.models.length === 0) return null;
+  return { version: Number(candidate.version) || 1, models: candidate.models };
+}
+
+export function readCachedModelsManifest(
+  storage: ManifestStorage | null = defaultStorage(),
+): ModelsManifest | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(MANIFEST_CACHE_KEY);
+    return raw ? parseModelsManifest(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedModelsManifest(
+  manifest: ModelsManifest,
+  storage: ManifestStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(MANIFEST_CACHE_KEY, JSON.stringify(manifest));
+  } catch {
+    // Storage can be full or disabled; the network copy still works.
+  }
+}
+
 /** Fails fast so callers can show a real error instead of an empty dropdown. */
 export async function fetchModelsManifest(): Promise<ModelsManifest> {
   const res = await fetch('/models-manifest.json', { cache: 'no-store' });
@@ -16,6 +64,34 @@ export async function fetchModelsManifest(): Promise<ModelsManifest> {
     throw new Error('Model manifest lists no models. Run "npm run fetch-models".');
   }
   return manifest;
+}
+
+export type ManifestSource = 'network' | 'cache';
+
+export interface LoadedModelsManifest {
+  manifest: ModelsManifest;
+  source: ManifestSource;
+}
+
+/**
+ * Network first, then the last good copy from this device. The manifest is a
+ * few hundred bytes, so caching it costs nothing and lets an offline launch
+ * know which model it already has instead of failing at boot.
+ */
+export async function loadModelsManifest(opts: {
+  storage?: ManifestStorage | null;
+  fetcher?: () => Promise<ModelsManifest>;
+} = {}): Promise<LoadedModelsManifest> {
+  const storage = opts.storage === undefined ? defaultStorage() : opts.storage;
+  try {
+    const manifest = await (opts.fetcher ?? fetchModelsManifest)();
+    writeCachedModelsManifest(manifest, storage);
+    return { manifest, source: 'network' };
+  } catch (err) {
+    const cached = readCachedModelsManifest(storage);
+    if (cached) return { manifest: cached, source: 'cache' };
+    throw err;
+  }
 }
 
 export function defaultModelId(models: ModelManifestEntry[]): string {

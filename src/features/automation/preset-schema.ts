@@ -8,6 +8,7 @@ import {
   type BackgroundChoice,
 } from '../background-removal/background-color';
 import { DEFAULT_EXPORT_FORMAT, isExportFormat } from '../background-removal/export-image';
+import { isIslandCleanup } from '../background-removal/island-cleanup';
 import { DEFAULT_MASK_ADJUST, type MaskAdjust } from '../background-removal/mask-postprocess';
 import {
   SOCIAL_PLATFORMS,
@@ -15,12 +16,7 @@ import {
   socialPlatformById,
   type SocialFormat,
 } from '../social/social-formats';
-import {
-  PREMIUM_SCENES,
-  defaultScene,
-  sceneById,
-  type Scene,
-} from '../scenes/catalog';
+import { defaultScene, sceneById, type Scene } from '../scenes/catalog';
 import { clampEffects } from '../scenes/effects/effect-state';
 import { defaultEffects, type SceneEffectsState } from '../scenes/effects/effect-types';
 import {
@@ -36,9 +32,11 @@ import {
   isSceneExportFormat,
 } from '../scenes/scene-editor';
 import {
+  DEFAULT_ENGINE_SETTINGS,
   PRESET_KINDS,
   PRESET_NAME_MAX,
   PRESET_SCHEMA_VERSION,
+  type AutomationEngineSettings,
   type AutomationPresetSettings,
   type CustomSceneBackgroundRef,
   type PhotoPresetSettings,
@@ -50,6 +48,7 @@ import {
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 const MAX_MASK_FEATHER = 64;
+const MAX_CUSTOM_SIDE = 8192;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -88,6 +87,33 @@ export function newPresetId(now: number = Date.now()): string {
 
 // ——— Per-kind normalisers ———
 
+function normalizeEngineSettings(input: unknown): AutomationEngineSettings {
+  const src = isRecord(input) ? input : {};
+  const grid = Math.round(clampNumber(src.tileGrid, 1, 4, DEFAULT_ENGINE_SETTINGS.tileGrid));
+  return {
+    tileGrid: Math.min(4, Math.max(1, grid)) as AutomationEngineSettings['tileGrid'],
+    refineEnabled:
+      typeof src.refineEnabled === 'boolean'
+        ? src.refineEnabled
+        : DEFAULT_ENGINE_SETTINGS.refineEnabled,
+    refineStrength: clampNumber(
+      src.refineStrength,
+      0,
+      1,
+      DEFAULT_ENGINE_SETTINGS.refineStrength,
+    ),
+    refineEdgeSensitivity: clampNumber(
+      src.refineEdgeSensitivity,
+      0.05,
+      4,
+      DEFAULT_ENGINE_SETTINGS.refineEdgeSensitivity,
+    ),
+    islandCleanup: isIslandCleanup(src.islandCleanup)
+      ? src.islandCleanup
+      : DEFAULT_ENGINE_SETTINGS.islandCleanup,
+  };
+}
+
 export function normalizePhotoSettings(input: unknown): PhotoPresetSettings {
   const src = isRecord(input) ? input : {};
   const maskSrc = isRecord(src.mask) ? src.mask : {};
@@ -106,6 +132,7 @@ export function normalizePhotoSettings(input: unknown): PhotoPresetSettings {
     mask,
     background,
     format: isExportFormat(src.format) ? src.format : DEFAULT_EXPORT_FORMAT,
+    engine: normalizeEngineSettings(src.engine),
   };
 }
 
@@ -153,7 +180,6 @@ export function normalizeSceneSettings(input: unknown): ScenePresetSettings {
 export function normalizeSocialSettings(input: unknown): SocialPresetSettings {
   const src = isRecord(input) ? input : {};
   const platformId = isNonEmptyString(src.platformId) ? src.platformId : SOCIAL_PLATFORMS[0].id;
-  const platform = socialPlatformById(platformId);
   const rawIds = Array.isArray(src.formatIds) ? src.formatIds : [];
   const seen = new Set<string>();
   const formatIds: string[] = [];
@@ -164,11 +190,15 @@ export function normalizeSocialSettings(input: unknown): SocialPresetSettings {
     // of silently applying a different one.
     formatIds.push(id);
   }
-  if (formatIds.length === 0 && platform) formatIds.push(platform.formats[0].id);
+  const customWidth = finiteNumber(src.customWidth);
+  const customHeight = finiteNumber(src.customHeight);
   return {
     platformId,
     formatIds,
-    source: src.source === 'scene' ? 'scene' : 'photo',
+    customWidth:
+      customWidth === null ? null : Math.round(Math.min(MAX_CUSTOM_SIDE, Math.max(1, customWidth))),
+    customHeight:
+      customHeight === null ? null : Math.round(Math.min(MAX_CUSTOM_SIDE, Math.max(1, customHeight))),
   };
 }
 
@@ -278,23 +308,22 @@ export function presetSummary(preset: Preset): string {
     }
     case 'scene': {
       const scene = sceneById(preset.settings.sceneId);
-      const premium = scene
-        ? undefined
-        : PREMIUM_SCENES.find((entry) => entry.id === preset.settings.sceneId);
       const size = sizePresetById(preset.settings.sizePresetId);
       const name = preset.settings.customBackground
         ? `Custom: ${preset.settings.customBackground.name}`
         : scene
           ? sceneLabel(scene)
-          : premium
-            ? `${premium.name} (premium)`
-            : 'Missing scene';
+          : 'Missing scene';
       return `${name} · ${size.label}`;
     }
     case 'social': {
       const platform = socialPlatformById(preset.settings.platformId);
       const count = preset.settings.formatIds.length;
-      return `${platform?.label ?? 'Unknown platform'} · ${count} size${count === 1 ? '' : 's'} · ${preset.settings.source}`;
+      const custom =
+        preset.settings.customWidth && preset.settings.customHeight
+          ? ` · custom ${preset.settings.customWidth}×${preset.settings.customHeight}`
+          : '';
+      return `${platform?.label ?? 'Unknown platform'} · ${count} size${count === 1 ? '' : 's'}${custom}`;
     }
     case 'automation': {
       const social = preset.settings.socialPresetIds.length;
@@ -335,15 +364,8 @@ export function validatePreset(
       break;
     case 'scene': {
       const scene = sceneById(preset.settings.sceneId);
-      const premium = scene
-        ? undefined
-        : PREMIUM_SCENES.find((entry) => entry.id === preset.settings.sceneId);
       if (!scene && !preset.settings.customBackground) {
-        issues.push(
-          premium
-            ? `Scene "${premium.name}" is a premium collection that is not available yet.`
-            : `Scene "${preset.settings.sceneId}" is no longer in the catalogue.`,
-        );
+        issues.push(`Scene "${preset.settings.sceneId}" is no longer in the catalogue.`);
       }
       if (preset.settings.customBackground) {
         warnings.push(

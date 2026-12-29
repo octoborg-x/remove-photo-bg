@@ -195,7 +195,7 @@ redraw.
 - Thumbnails are `loading="lazy"` `<img>` tags; only the visible cards fetch.
 - Full backgrounds are decoded on demand and held in a 4-entry LRU
   (`SceneAssetCache`), so revisiting a scene does not re-download it while the
-  twelve 1600 px images never all sit in memory.
+  fifteen 1600 px images never all sit in memory.
 - The preview renders at most 960 px on the long side and reuses one
   downscaled `ImageBitmap` of the cut-out per result.
 - Rendering is coalesced into one `requestAnimationFrame`, and identical
@@ -208,19 +208,16 @@ redraw.
 - The worker path avoids blocking the UI; if module workers or `OffscreenCanvas`
   are unavailable, the same code runs on the main thread.
 
-## Premium packs
+## Event and interior scenes
 
-`PREMIUM_PACKS` lists five collections (Luxury, Seasonal, Moroccan,
-Professional Studio, Lifestyle) with `PRO`/`SOON` badges and one-line copy. They
-are rendered as disabled cards with a lock icon and a gradient placeholder, so
-clicking them cannot change the editor.
+The catalog has 15 free scenes in six categories: two cosmetics, three
+electronics, three fashion, two food, one event and four interiors. The event set
+is the seasonal botanical backdrop; the interiors set covers a Moroccan riad, a
+professional studio, a lifestyle home and a luxury editorial room. The Ramadan,
+Eid and national-celebration concepts were removed. All remaining scenes are
+ordinary `FREE_SCENES` entries with the same placement/shadow defaults and are
+fully selectable.
 
-`PREMIUM_SCENES` holds eight concept backgrounds for the same collections,
-including Ramadan, Eid and national-celebration artwork grouped under Seasonal.
-The individual WebPs live in `public/scenes/premium/` with thumbnails in
-`public/scenes/thumbnails/premium-*.webp`. Every entry has
-`status: 'coming-soon'`, is kept out of `FREE_SCENES`, and is not wired into
-selection. The landing page does not show them; they remain a locked Studio
-preview. Nothing is purchasable and there is no checkout flow; the collections
-stay Coming Soon until production artwork, placement tuning, entitlement checks
-and exports are complete.
+There is no premium pack, no locked card and no `PREMIUM_*` export. The former
+concept artwork was re-rendered at 1600 × 1200 into `public/scenes/free/` and
+`public/scenes/thumbnails/`; see `docs/scenes-assets.md` for provenance.

@@ -18,7 +18,7 @@ const run = (events: Parameters<typeof reduceStudio>[1][]): StudioViewState =>
   events.reduce(reduceStudio, initialStudioView());
 
 describe('reduceStudio step transitions', () => {
-  it('starts on the step tab showing the photo drop zone', () => {
+  it('starts on the Editor tab showing the drop zone', () => {
     const s = initialStudioView();
     expect(s.tab).toBe('step');
     expect(stepPhase(s)).toBe('input');

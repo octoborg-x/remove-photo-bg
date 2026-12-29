@@ -8,7 +8,7 @@ describe('command-palette pure logic', () => {
   });
 
   it('filters by multi-word case-insensitive terms across label, description, and keywords', () => {
-    const library = filterCommands(COMMAND_ITEMS, 'library five');
+    const library = filterCommands(COMMAND_ITEMS, 'library workspace');
     expect(library.map((item) => item.id)).toEqual(['studio-library']);
 
     const dog = filterCommands(COMMAND_ITEMS, 'FUR dog');

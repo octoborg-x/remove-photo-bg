@@ -32,8 +32,13 @@ describe('model output contract is probability-only and shared across providers'
     // The only sigmoid-equivalent in the shipped worker.
     const sigmoids = WORKER.match(/1 \/ \(1 \+ Math\.exp\([^)]*\)\)/g) ?? [];
     expect(sigmoids.length).toBe(1);
-    // …and it is guarded by the probability flag, never applied unconditionally.
-    expect(WORKER).toMatch(/if \(outputIsProbability\) \{\s*mask\.set\(out\);\s*\} else \{/);
+    // …and it is selected from the per-model output contract, never applied
+    // unconditionally. The free model keeps `none`; a logits export asks for
+    // `sigmoid`; an unnormalised matte export asks for `minmax`.
+    expect(WORKER).toMatch(
+      /const mode = outputNormalization \|\| \(outputIsProbability \? 'none' : 'sigmoid'\);/,
+    );
+    expect(WORKER).toMatch(/else if \(mode === 'sigmoid'\)/);
   });
 
   it('has a single inference function shared by every provider (no per-provider mask branch)', () => {
@@ -65,12 +70,13 @@ describe('model output contract is probability-only and shared across providers'
   });
 
   it('normalises the mask in exactly one place (no per-provider duplicate)', () => {
-    // Exactly one mask-normalisation block: `outputIsProbability ? copy : sigmoid`.
-    const normalisers = WORKER.match(/if \(outputIsProbability\) \{/g) ?? [];
-    expect(normalisers.length).toBe(1);
-    // The single place that writes into the normalised mask.
-    const maskWrites = WORKER.match(/mask\.set\(out\)|mask\[i\] = 1 \/ \(1 \+ Math\.exp/g) ?? [];
-    expect(maskWrites.length).toBe(2); // one copy branch + one sigmoid branch
+    // One normaliser function, called from the one inference path.
+    expect(WORKER.match(/function normaliseMask\(/g)?.length).toBe(1);
+    expect(WORKER.match(/= normaliseMask\(out\)/g)?.length).toBe(1);
+    // Its three supported output modes, no per-provider branch.
+    expect(WORKER).toMatch(/mode === 'minmax'/);
+    expect(WORKER).toMatch(/mode === 'sigmoid'/);
+    expect(WORKER).toMatch(/mask\.set\(out\)/);
   });
 
   it('loads the SAME model artifact on every provider (no per-provider model URL)', () => {

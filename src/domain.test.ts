@@ -101,13 +101,13 @@ describe('ExportStateMachine', () => {
 describe('Entitlements', () => {
   it('free entitlement has correct limits', () => {
     expect(FREE_ENTITLEMENT.tier).toBe('free');
-    expect(FREE_ENTITLEMENT.batchLimit).toBe(5);
+    expect(FREE_ENTITLEMENT.batchLimit).toBe(Number.POSITIVE_INFINITY);
     expect(FREE_ENTITLEMENT.concurrentJobs).toBe(1);
     expect(FREE_ENTITLEMENT.models).toContain('birefnet-lite-engine-512-int8-fp16');
   });
   
-  it('vip entitlement has higher limits', () => {
-    expect(VIP_ENTITLEMENT.batchLimit).toBe(50);
+  it('vip entitlement leaves batches uncapped', () => {
+    expect(VIP_ENTITLEMENT.batchLimit).toBe(Number.POSITIVE_INFINITY);
     expect(VIP_ENTITLEMENT.models.length).toBeGreaterThanOrEqual(1);
   });
   
@@ -122,9 +122,9 @@ describe('Entitlements', () => {
   });
   
   it('checkBatchSize validates batch limits', () => {
-    expect(checkBatchSize(FREE_ENTITLEMENT, 3)).toEqual({ allowed: true, max: 5 });
-    expect(checkBatchSize(FREE_ENTITLEMENT, 5)).toEqual({ allowed: true, max: 5 });
-    expect(checkBatchSize(FREE_ENTITLEMENT, 6)).toEqual({ allowed: false, max: 5 });
+    expect(checkBatchSize(FREE_ENTITLEMENT, 3)).toEqual({ allowed: true, max: Number.POSITIVE_INFINITY });
+    expect(checkBatchSize(FREE_ENTITLEMENT, 5)).toEqual({ allowed: true, max: Number.POSITIVE_INFINITY });
+    expect(checkBatchSize(FREE_ENTITLEMENT, 6)).toEqual({ allowed: true, max: Number.POSITIVE_INFINITY });
   });
 });
 

@@ -22,6 +22,23 @@ export default defineConfig(({ mode }) => {
   plugins: [
     tailwindcss(),
     {
+      // Vite's import analysis appends `?import` to the runtime URL that
+      // onnxruntime-web uses for its public WASM loader. In dev that makes Vite
+      // treat the file in /public as a source module and return a 500. Strip the
+      // query so the static middleware serves the file exactly like preview does.
+      name: 'serve-public-wasm',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url) {
+            const [path, query] = req.url.split('?');
+            if (query && path.startsWith('/wasm/')) req.url = path;
+          }
+          next();
+        });
+      },
+    },
+    {
       name: 'build-stamp',
       transformIndexHtml(html) {
         return html.replaceAll('__BUILD_ID__', BUILD_ID);

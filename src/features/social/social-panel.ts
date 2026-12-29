@@ -1,6 +1,6 @@
 // Export panel inside the merged Photo sidebar:
 // 1. Custom dimensions (width x height, aspect lock, format, single download)
-// 2. Platform dimensions (social presets ZIP export across Photo or Scene/Composite)
+// 2. Platform dimensions (social presets ZIP export from the current canvas)
 
 import { createZipBlob, dataUrlToBytes } from '../background-removal/zip';
 import {
@@ -87,7 +87,7 @@ function template(): string {
             <span>Lock ratio</span>
           </label>
         </div>
-        <div class="exportCustomDimsRow">
+        <div class="exportCustomDimsRow" id="exportCustomDimsRow">
           <label class="socialField exportDimField" for="exportCustomWidth">
             <span>Width (px)</span>
             <input id="exportCustomWidth" class="exportDimInput" type="number" min="1" max="${CUSTOM_MAX_SIDE}" step="1" value="1080" />
@@ -98,7 +98,7 @@ function template(): string {
             <input id="exportCustomHeight" class="exportDimInput" type="number" min="1" max="${CUSTOM_MAX_SIDE}" step="1" value="1080" />
           </label>
         </div>
-        <div class="exportCustomActionRow">
+        <div class="exportCustomActionRow" id="exportCustomActionRow">
           <label class="socialField exportFormatField" for="exportCustomFormat">
             <span>Format</span>
             <select id="exportCustomFormat" class="socialSelect">${formatOptions}</select>
@@ -114,10 +114,6 @@ function template(): string {
       <section class="socialSection" aria-labelledby="socialSourceHeading">
         <div class="socialSourceHead">
           <h4 id="socialSourceHeading" class="socialSectionTitle">2. Platform dimensions</h4>
-          <div id="socialSourceSwitch" class="socialSourceSwitch" role="group" aria-label="Choose the export source">
-            <button type="button" class="socialSourceOption" data-source="photo" aria-pressed="true">Photo</button>
-            <button type="button" class="socialSourceOption" data-source="scene" aria-pressed="false">Scene</button>
-          </div>
         </div>
         <div id="socialSource" class="socialSourceCard" data-ready="false" data-source="photo">
           <span class="socialSourceThumb"><canvas id="socialSourceCanvas" width="72" height="72"></canvas></span>
@@ -185,11 +181,7 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   const sourceCanvas = must<HTMLCanvasElement>('socialSourceCanvas');
   const sourceTitleEl = must<HTMLElement>('socialSourceTitle');
   const sourceHintEl = must<HTMLElement>('socialSourceHint');
-  const sourceSwitchEl = must<HTMLElement>('socialSourceSwitch');
   const goPhotoBtn = must<HTMLButtonElement>('socialGoPhoto');
-  const sourceOptions = Array.from(
-    sourceSwitchEl.querySelectorAll<HTMLButtonElement>('.socialSourceOption'),
-  );
 
   const selected = new Set<string>();
   let platform: SocialPlatform = defaultSocialPlatform();
@@ -234,12 +226,6 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   }
 
   function syncSourceUi(): void {
-    for (const option of sourceOptions) {
-      const kind = option.dataset.source === 'scene' ? 'scene' : 'photo';
-      const available = kind === 'scene' ? Boolean(cachedScene) : Boolean(cachedProduct);
-      option.disabled = !available;
-      option.setAttribute('aria-pressed', String(kind === sourceKind));
-    }
     sourceEl.dataset.source = sourceKind;
     sourceEl.dataset.ready = String(Boolean(currentSource()));
     customExportBtn.disabled = exporting || !currentSource();
@@ -261,11 +247,9 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   function refreshSource(): void {
     cachedProduct = options.getProduct();
     cachedScene = options.getScene?.() ?? null;
-    if (options.isCompositeActive?.() && cachedScene) {
-      sourceKind = 'scene';
-    } else if (sourceKind === 'scene' && !cachedScene && cachedProduct) {
-      sourceKind = 'photo';
-    }
+    // Social exports always use what the canvas shows: the active composite
+    // when Scene/Shadow/Effects are on, otherwise the plain cut-out.
+    sourceKind = options.isCompositeActive?.() && cachedScene ? 'scene' : 'photo';
     syncSourceUi();
 
     const source = currentSource();
@@ -350,15 +334,6 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
     platform = socialPlatformById(id) ?? defaultSocialPlatform();
     selected.clear();
     renderGrid();
-  }
-
-  function chooseSource(kind: SocialSourceKind): void {
-    if (kind === 'scene' && !cachedScene) return;
-    if (kind === 'photo' && !cachedProduct) return;
-    if (sourceKind === kind) return;
-    sourceKind = kind;
-    setStatus('');
-    refreshSource();
   }
 
   async function renderAtSize(
@@ -477,11 +452,6 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
   });
   customExportBtn.addEventListener('click', () => void exportCustom());
 
-  for (const option of sourceOptions) {
-    option.addEventListener('click', () => {
-      chooseSource(option.dataset.source === 'scene' ? 'scene' : 'photo');
-    });
-  }
   platformSelect.addEventListener('change', () => choosePlatform(platformSelect.value));
   selectAllEl.addEventListener('change', () => {
     selected.clear();
@@ -498,34 +468,42 @@ export function createSocialPanel(options: SocialPanelOptions): SocialPanel {
       .map((format) => format.id);
     return {
       platformId: platform.id,
-      formatIds: formatIds.length ? formatIds : [platform.formats[0]?.id ?? ''],
-      source: sourceKind,
+      formatIds,
+      customWidth: customWidthEl.value.trim() ? clampDim(Number(customWidthEl.value), 1) : null,
+      customHeight: customHeightEl.value.trim() ? clampDim(Number(customHeightEl.value), 1) : null,
     };
   }
 
   function applyPresetSettings(settings: SocialPresetSettings): void {
-    platform = socialPlatformById(settings.platformId) ?? defaultSocialPlatform();
+    const nextPlatform = socialPlatformById(settings.platformId) ?? defaultSocialPlatform();
+    platform = nextPlatform;
     platformSelect.value = platform.id;
     selected.clear();
-    for (const formatId of settings.formatIds) {
-      if (socialFormatById(platform, formatId)) {
-        selected.add(formatId);
+    if (settings.formatIds.length > 0) {
+      for (const formatId of settings.formatIds) {
+        if (socialFormatById(platform, formatId)) {
+          selected.add(formatId);
+        }
       }
     }
-    if (selected.size === 0 && platform.formats[0]) {
-      selected.add(platform.formats[0].id);
-    }
-    if (settings.source === 'scene' && cachedScene) {
-      sourceKind = 'scene';
+    if (settings.customWidth && settings.customHeight) {
+      customWidthEl.value = String(settings.customWidth);
+      customHeightEl.value = String(settings.customHeight);
+      customAspect = settings.customWidth / settings.customHeight;
     } else {
-      sourceKind = 'photo';
+      customWidthEl.value = '';
+      customHeightEl.value = '';
+      customAspect = 1;
     }
+    customDimsSeeded = true;
     refreshSource();
-    if (settings.source === 'scene' && !cachedScene) {
-      setStatus(`Loaded ${platform.label} preset (enable Scene to switch source to Scene).`);
-    } else {
-      setStatus(`Applied ${platform.label} preset (${selected.size} size${selected.size === 1 ? '' : 's'}).`);
-    }
+    setStatus(
+      settings.formatIds.length > 0
+        ? `Applied ${platform.label} preset (${selected.size} size${selected.size === 1 ? '' : 's'}).`
+        : settings.customWidth && settings.customHeight
+          ? 'Applied custom dimensions.'
+          : 'Applied Auto dimensions.',
+    );
   }
 
   goPhotoBtn.addEventListener('click', () => options.onGoToPhoto?.());

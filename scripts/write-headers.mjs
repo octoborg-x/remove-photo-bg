@@ -1,11 +1,10 @@
 // Generates dist/_headers with a restrictive CSP for the built site.
 //
 // Why a generator: the app is same-origin except when the model is served from a
-// remote asset origin (VITE_ASSET_BASE, e.g. Hugging Face). `connect-src` must
-// allow that origin or the service worker's model fetch is blocked, and the
-// origin is only known at build time. With no asset base the policy stays
-// `connect-src 'self'` (MVP §8: "Use connect-src 'self' if every required
-// runtime/model asset is self-hosted").
+// remote asset origin (VITE_ASSET_BASE, e.g. Hugging Face) or a Free account
+// downloads a VIP pack from Hugging Face on demand. `connect-src` must allow
+// those origins or the worker's model fetch is blocked. The asset origin is only
+// known at build time; the VIP catalogue origins are fixed constants below.
 //
 // Everything else is self-hosted: app shell, WASM runtime, fonts. onnxruntime-web
 // spawns its pthread workers and blob URL from the same origin, hence
@@ -17,6 +16,16 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = resolve(ROOT, 'dist');
 const TEMPLATE = resolve(ROOT, 'public', '_headers');
+
+// Hugging Face hosts every VIP demo pack (src/domain/models/vip-models.ts) and
+// redirects /resolve/ requests to a *.hf.co CDN. These stay in `connect-src`
+// even without VITE_ASSET_BASE because the picker can start a download on any
+// deployment.
+export const VIP_MODEL_ORIGINS = [
+  'https://huggingface.co',
+  'https://*.huggingface.co',
+  'https://*.hf.co',
+];
 
 // Origin(s) the browser may connect to. `VITE_ASSET_BASE` is a full URL prefix
 // (e.g. https://huggingface.co/spaces/<owner>/<repo>/resolve/main/). Hugging Face
@@ -72,10 +81,13 @@ export function contentSecurityPolicy(assetBase, analyticsEndpoint = '', webAnal
   const cf = webAnalyticsOrigins(webAnalyticsToken);
   const script = ["'self'", "'wasm-unsafe-eval'", ...cf.script].join(' ');
   const connect = [
-    "'self'",
-    ...assetOrigins(assetBase),
-    ...analyticsOrigins(analyticsEndpoint),
-    ...cf.connect,
+    ...new Set([
+      "'self'",
+      ...VIP_MODEL_ORIGINS,
+      ...assetOrigins(assetBase),
+      ...analyticsOrigins(analyticsEndpoint),
+      ...cf.connect,
+    ]),
   ].join(' ');
   return [
     "default-src 'self'",

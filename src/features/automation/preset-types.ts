@@ -4,7 +4,9 @@
 
 import type { BackgroundChoice } from '../background-removal/background-color';
 import type { ExportFormat } from '../background-removal/export-image';
+import type { IslandCleanup } from '../background-removal/island-cleanup';
 import type { MaskAdjust } from '../background-removal/mask-postprocess';
+import type { TileGrid } from '../background-removal/tiling';
 import type { SceneEffectsState } from '../scenes/effects/effect-types';
 import type { SceneAdjustments } from '../scenes/placement';
 import type { SceneExportFormat } from '../scenes/scene-editor';
@@ -24,11 +26,31 @@ export interface PresetBase {
   updatedAt: number;
 }
 
+/** Cut-out engine settings that apply to every image in a batch. */
+export interface AutomationEngineSettings {
+  tileGrid: TileGrid;
+  refineEnabled: boolean;
+  /** 0 = raw mask, 1 = fully guided-filtered. */
+  refineStrength: number;
+  /** 0.05–4; higher follows image edges more closely. */
+  refineEdgeSensitivity: number;
+  islandCleanup: IslandCleanup;
+}
+
+export const DEFAULT_ENGINE_SETTINGS: AutomationEngineSettings = {
+  tileGrid: 1,
+  refineEnabled: true,
+  refineStrength: 0.5,
+  refineEdgeSensitivity: 1,
+  islandCleanup: 'fine',
+};
+
 /** Reusable Photo settings that apply to every image in a batch. */
 export interface PhotoPresetSettings {
   mask: MaskAdjust;
   background: BackgroundChoice;
   format: ExportFormat;
+  engine: AutomationEngineSettings;
 }
 
 export interface PhotoPreset extends PresetBase {
@@ -61,13 +83,14 @@ export interface ScenePreset extends PresetBase {
   settings: ScenePresetSettings;
 }
 
-export type SocialExportSource = 'photo' | 'scene';
-
 export interface SocialPresetSettings {
   platformId: string;
-  /** Selected size ids from `social-formats.ts` for this platform. */
+  /** Selected size ids from `social-formats.ts` for this platform. Empty means
+   *  "use the scene size, or the photo size when no scene is enabled". */
   formatIds: string[];
-  source: SocialExportSource;
+  /** Custom export size; `null` follows the scene/photo size. */
+  customWidth: number | null;
+  customHeight: number | null;
 }
 
 export interface SocialExportPreset extends PresetBase {

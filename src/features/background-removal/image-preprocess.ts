@@ -93,14 +93,15 @@ export function replicateEdges(
 
 export function resizeToModel(
   source: ImageData,
+  size: number = MODEL_SIZE,
 ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const canvas = document.createElement('canvas');
-  canvas.width = MODEL_SIZE;
-  canvas.height = MODEL_SIZE;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const rect = letterboxRect(source.width, source.height);
+  const rect = letterboxRect(source.width, source.height, size);
   // Draw the fitted content, then replicate its edge pixels outward into the
   // letterbox border (see `replicateEdges` for why a flat fill fails).
   ctx.drawImage(
@@ -115,8 +116,8 @@ export function resizeToModel(
     rect.height,
   );
   const content = ctx.getImageData(rect.x, rect.y, rect.width, rect.height);
-  const padded = new ImageData(MODEL_SIZE, MODEL_SIZE);
-  padded.data.set(replicateEdges(content.data, rect));
+  const padded = new ImageData(size, size);
+  padded.data.set(replicateEdges(content.data, rect, size));
   ctx.putImageData(padded, 0, 0);
   return { canvas, ctx };
 }
@@ -130,19 +131,26 @@ function canvasFromImageData(img: ImageData): HTMLCanvasElement {
   return c;
 }
 
-export function imageDataToTensor(img: ImageData): Float32Array {
-  const { ctx } = resizeToModel(img);
-  const resized = ctx.getImageData(0, 0, MODEL_SIZE, MODEL_SIZE);
-  const N = MODEL_SIZE * MODEL_SIZE;
+export function imageDataToTensor(
+  img: ImageData,
+  size: number = MODEL_SIZE,
+  normalization: 'imagenet' | 'unit' = 'imagenet',
+): Float32Array {
+  const inputSize = Math.max(64, Math.round(size));
+  const { ctx } = resizeToModel(img, inputSize);
+  const resized = ctx.getImageData(0, 0, inputSize, inputSize);
+  const N = inputSize * inputSize;
   const tensor = new Float32Array(3 * N);
 
-  const mean = [0.485, 0.456, 0.406];
-  const std = [0.229, 0.224, 0.225];
+  // ImageNet normalization is the BiRefNet family's expected input. A "unit"
+  // export (e.g. BEN2) takes plain 0-1 RGB and must not be mean-centred.
+  const mean = normalization === 'imagenet' ? [0.485, 0.456, 0.406] : [0, 0, 0];
+  const std = normalization === 'imagenet' ? [0.229, 0.224, 0.225] : [1, 1, 1];
 
-  for (let y = 0; y < MODEL_SIZE; y++) {
-    for (let x = 0; x < MODEL_SIZE; x++) {
-      const srcIdx = (y * MODEL_SIZE + x) * 4;
-      const pxIdx = y * MODEL_SIZE + x;
+  for (let y = 0; y < inputSize; y++) {
+    for (let x = 0; x < inputSize; x++) {
+      const srcIdx = (y * inputSize + x) * 4;
+      const pxIdx = y * inputSize + x;
       for (let c = 0; c < 3; c++) {
         const val = resized.data[srcIdx + c] / 255.0;
         tensor[c * N + pxIdx] = (val - mean[c]) / std[c];

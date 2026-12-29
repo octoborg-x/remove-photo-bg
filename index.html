@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon-180.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#0F172A" />
     <title>SmartCutAI — Free Product Photo Editor &amp; In-Browser Background Remover</title>
     <meta
       name="description"
@@ -14,7 +18,7 @@
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta
       name="keywords"
-      content="product photo editor, in-browser background remover, product background, social media image export, client-side background removal, WebGPU background remover, private remove bg, BiRefNet ONNX Web, no-upload background remover"
+      content="product photo editor, in-browser background remover, product background, social media image export, background removal, private remove bg, free background remover"
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="SmartCutAI" />
@@ -56,13 +60,11 @@
             "featureList": [
               "On-device background removal",
               "Custom background controls",
+              "Professional product scenes",
               "Social-format export presets",
-              "Tiled inference",
-              "Guided-filter edge refinement",
-              "Flood-mask recovery",
-              "Island and contour cleanup",
+              "Edge refinement with brush retouch",
               "Transparent PNG, JPG and WebP export",
-              "Batch processing of up to 5 photos"
+              "Batch automation for product catalogues"
             ],
             "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
           },
@@ -74,7 +76,7 @@
                 "name": "Is there a paid VIP plan?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The product-photo editor is free. VIP adds 50-image batches and bulk image automation for larger product catalogues."
+                  "text": "The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with orders starting at $5, unlimited batch queues and bulk automation for larger catalogues."
                 }
               },
               {
@@ -90,7 +92,7 @@
                 "name": "Is my photo uploaded to any server or cloud database?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. SmartCutAI is fully client-side; the model runs in your browser's WebGPU (GPU) or SIMD WebAssembly (CPU) sandbox and you can run it offline once cached."
+                  "text": "No. SmartCutAI is fully client-side; the model runs in your browser — no image data leaves your device. Works offline once loaded."
                 }
               },
               {
@@ -98,7 +100,7 @@
                 "name": "Why is there a one-time download when opening the app?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The quantized model weights (~58 MB) download once on the first visit and persist in the browser Cache API, so later visits launch with no network download."
+                  "text": "The model (~58 MB) downloads once on your first visit and stays cached in your browser, so later visits launch instantly with no download."
                 }
               },
               {
@@ -106,7 +108,7 @@
                 "name": "Do I need a discrete graphics card (GPU)?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "No. It runs on standard CPUs via multi-threaded WebAssembly SIMD and uses hardware WebGPU (GPU) acceleration when a desktop GPU is available."
+                  "text": "No. It runs on standard CPUs and automatically uses GPU acceleration when available."
                 }
               },
               {
@@ -114,7 +116,7 @@
                 "name": "What image file formats and resolutions are supported?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "PNG, JPEG and WebP up to 20 MB & 4096 px longest side; exports include transparent PNG, white-background JPG and compressed WebP."
+                  "text": "PNG, JPEG and WebP up to 20 MB on mobile and 50 MB on desktop, with a 4096 px longest side; exports include transparent PNG, white-background JPG and compressed WebP."
                 }
               }
             ]
@@ -134,19 +136,19 @@
               {
                 "@type": "HowToStep",
                 "name": "Open the Studio",
-                "text": "Open SmartCutAI in a modern browser. The quantized BiRefNet model downloads once (~58 MB) and is cached locally for later visits.",
+                "text": "Open SmartCutAI in a modern browser. The model downloads once (~58 MB) and is cached locally for later visits.",
                 "url": "https://remove-photo-bg.vercel.app/#studio"
               },
               {
                 "@type": "HowToStep",
                 "name": "Drop in a photo",
-                "text": "Choose or drag a PNG, JPEG or WebP up to 20 MB and 4096 px. The file is read locally by the page; nothing is uploaded.",
+                "text": "Choose or drag a PNG, JPEG or WebP up to 20 MB on mobile or 50 MB on desktop, 4096 px. The file is read locally by the page; nothing is uploaded.",
                 "url": "https://remove-photo-bg.vercel.app/#studio"
               },
               {
                 "@type": "HowToStep",
                 "name": "Run the on-device model",
-                "text": "SmartCutAI segments the photo with hardware WebGPU when available, otherwise multi-threaded WebAssembly SIMD. A desktop CPU takes roughly 4 seconds per image once warm.",
+                "text": "SmartCutAI processes the photo using your device's GPU when available, otherwise CPU. Takes about 4 seconds per image on desktop.",
                 "url": "https://remove-photo-bg.vercel.app/#studio"
               },
               {
@@ -170,6 +172,78 @@
     <script src="./theme-init.js"></script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-500/15 selection:text-blue-900">
+    <svg class="iconSprite" width="0" height="0" aria-hidden="true" focusable="false">
+      <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+      <symbol id="icon-photo" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="17" rx="2.5"/><circle cx="8" cy="9" r="1.8"/><path d="m4 18 5.2-5.4 3.2 3 2.3-2.4L20 18"/></symbol>
+      <symbol id="icon-photo-tab" viewBox="0 0 24 24"><rect x="2.5" y="4" width="15.5" height="15" rx="2.2"/><circle cx="7.2" cy="8.7" r="1.7"/><path d="m4 17 4-4 3.4 3 2.2-2 4.3 3.8M8 21 20 8m-2.5.2 2.7-2.7 2 2-2.7 2.7M19.7 2v3m-1.5-1.5h3"/></symbol>
+      <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M2.5 7a2 2 0 0 1 2-2h5l2 2h8a2 2 0 0 1 2 2v9.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2Z"/><path d="M2.8 10h18.4"/></symbol>
+      <symbol id="icon-automation-tab" viewBox="0 0 24 24"><circle cx="7" cy="12" r="4.2"/><path d="M7 5.5V4m0 16v-1.5M.8 9.5 2 10m10 4 1.2.5M.8 14.5 2 14m10-4 1.2-.5"/><rect x="12.5" y="7.2" width="8" height="9.6" rx="1.2"/><path d="M14.5 7.2V5.5M18.5 7.2V5.5M14.5 16.8v1.7M18.5 16.8v1.7M14.2 13.9l1.2-3.7 1.2 3.7m-2-1.1h1.6"/></symbol>
+      <symbol id="icon-crown" viewBox="0 0 24 24"><path d="m3 8 5 3.5L12 5l4 6.5L21 8l-1.7 10H4.7Z" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1" fill="currentColor" stroke="none"/><circle cx="21" cy="8" r="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="icon-play" viewBox="0 0 24 24"><path d="M7 4.8a1 1 0 0 1 1.5-.86l11 7.1a1.1 1.1 0 0 1 0 1.86l-11 7.1A1 1 0 0 1 7 19.1Z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="icon-kebab" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.8" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 4.5v15M4.5 12h15"/></symbol>
+      <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M4.5 12h15"/></symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M4 17v3.5h16V17"/></symbol>
+      <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V4m-4.5 4.5L12 4l4.5 4.5M4 17v3.5h16V17"/></symbol>
+      <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="2"/><path d="M9 3.5v17"/></symbol>
+      <symbol id="icon-rulers" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M6 4v4m3-4v2.5m3-2.5v4m3-4v2.5m3-2.5v4"/></symbol>
+      <symbol id="icon-sliders" viewBox="0 0 24 24"><path d="M5 3v18M12 3v18M19 3v18"/><circle cx="5" cy="8" r="2" fill="white"/><circle cx="12" cy="15" r="2" fill="white"/><circle cx="19" cy="9" r="2" fill="white"/></symbol>
+      <symbol id="icon-panel-left" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="2"/><path d="M9 3.5v17"/></symbol>
+      <symbol id="icon-panel-right" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="17" rx="2"/><path d="M15 3.5v17"/></symbol>
+      <symbol id="icon-console" viewBox="0 0 24 24"><path d="m4 6 6 6-6 6m8 0h8"/></symbol>
+      <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21c.6-4.1 3-6 7.5-6s6.9 1.9 7.5 6"/></symbol>
+      <symbol id="icon-exit" viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m4-4 4-4-4-4m4 4H9"/></symbol>
+      <symbol id="icon-shield-check" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></symbol>
+      <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M10.3 4.1 2.6 18a2 2 0 0 0 1.8 3h15.2a2 2 0 0 0 1.8-3L13.7 4.1a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4.5m0 3h.01"/></symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+      <symbol id="icon-chevron-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+      <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+      <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.6 8.6 0 1 0 20.5 14.2Z"/></symbol>
+      <symbol id="icon-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="1.8"/><path d="M8 21h8m-4-4v4"/></symbol>
+      <symbol id="icon-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L20 7"/></symbol>
+      <symbol id="icon-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm7 11 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14ZM5 2l.7 1.8L7.5 4.5l-1.8.7L5 7l-.7-1.8L2.5 4.5l1.8-.7L5 2Z"/></symbol>
+      <symbol id="icon-bolt" viewBox="0 0 24 24"><path d="m13.5 2.5-9 11h6.8l-.8 8 9-11h-6.8Z"/></symbol>
+      <symbol id="icon-browser-monitor" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="14" rx="2"/><path d="M2.5 8h19M7 21h10m-5-3v3"/></symbol>
+      <symbol id="icon-server" viewBox="0 0 24 24"><rect x="3" y="3.5" width="18" height="7" rx="1.5"/><rect x="3" y="13.5" width="18" height="7" rx="1.5"/><path d="M7 7h.01M7 17h.01m4-10h6m-6 10h6"/></symbol>
+      <symbol id="icon-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5v3.5m6-3.5v3.5M9 18v3.5m6-3.5v3.5M2.5 9H6m-3.5 6H6M18 9h3.5M18 15h3.5"/><path d="M10 10h4v4h-4z"/></symbol>
+      <symbol id="icon-grid-plus" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M17.5 13v8m-4-4h8"/></symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M4 7h16m-10-3h4m-8 3 1 13h10l1-13M10 10v7m4-7v7"/></symbol>
+      <symbol id="icon-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+      <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+      <symbol id="icon-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M10.6 6.2A10.7 10.7 0 0 1 12 6c6.3 0 9.5 6 9.5 6a15 15 0 0 1-3.2 3.7M6.2 6.8C3.8 8.3 2.5 12 2.5 12s3.2 6 9.5 6c.8 0 1.6-.1 2.3-.3"/><path d="M10.1 10.1a2.7 2.7 0 0 0 3.8 3.8"/></symbol>
+      <symbol id="icon-pencil" viewBox="0 0 24 24"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.8 5.7 3.5 3.5"/></symbol>
+      <symbol id="icon-undo" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4.5 12H14a6 6 0 0 1 6 6v1"/></symbol>
+      <symbol id="icon-redo" viewBox="0 0 24 24"><path d="m15 7 5 5-5 5m4.5-5H10a6 6 0 0 0-6 6v1"/></symbol>
+      <symbol id="icon-crop" viewBox="0 0 24 24"><path d="M7 3v14a2 2 0 0 0 2 2h12M3 7h14a2 2 0 0 1 2 2v12"/></symbol>
+      <symbol id="icon-resize" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M3 8l6-5m6 0 6 5M3 16l6 5m6 0 6-5"/></symbol>
+      <symbol id="icon-text" viewBox="0 0 24 24"><path d="M4 6V4h16v2M12 4v16m-4 0h8"/></symbol>
+      <symbol id="icon-compare" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M12 4v16m-6-8 3-3m-3 3 3 3m9-3-3-3m3 3-3 3"/></symbol>
+      <symbol id="icon-retouch-wand" viewBox="0 0 24 24"><path d="m4 20 12.5-12.5M14 5l1.5-1.5M18 9l1.5-1.5M18 3v2m-1-1h2M21 13v2m-1-1h2M5 3v2M4 4h2"/></symbol>
+      <symbol id="icon-brush-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/><circle cx="8" cy="18" r="2" fill="white"/></symbol>
+      <symbol id="icon-hand" viewBox="0 0 24 24"><path d="M7 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v8c0 4-2.7 6-6.4 6h-1.2c-2.3 0-3.7-1.3-5.2-3l-3-3.4a1.8 1.8 0 0 1 2.6-2.4L7 15"/></symbol>
+      <symbol id="icon-align-left" viewBox="0 0 24 24"><path d="M4 5h16M4 10h11M4 15h16M4 20h11"/></symbol>
+      <symbol id="icon-align-center" viewBox="0 0 24 24"><path d="M4 5h16M6 10h12M4 15h16M6 20h12"/></symbol>
+      <symbol id="icon-align-right" viewBox="0 0 24 24"><path d="M4 5h16M9 10h11M4 15h16M9 20h11"/></symbol>
+      <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 1m-16 10 2 1a7 7 0 0 0 12.5-3"/></symbol>
+      <symbol id="icon-unsaved" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8m0-14.2-2.8 2.8m-8.6 8.6-2.8 2.8"/></symbol>
+      <symbol id="icon-shadow" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.5"/><path d="M3 18.5h18M6 21h12"/></symbol>
+      <symbol id="icon-effects" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8m0-14.2-2.8 2.8m-8.6 8.6-2.8 2.8"/></symbol>
+      <symbol id="icon-scene" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 18 5.5-5.5 3.5 3 2.5-2.5L20 18"/></symbol>
+      <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2.2 6M4 5v6h6"/></symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5L4 8m0-4v4h4m-4 5a8 8 0 0 0 14 5l2-2m0 4v-4h-4"/></symbol>
+      <symbol id="icon-remove" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></symbol>
+      <symbol id="icon-compare-grip" viewBox="0 0 24 24"><path d="M3 12h18m-5-5 5 5-5 5M8 7l-5 5 5 5"/></symbol>
+      <symbol id="icon-zoom-in" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5m-10-13v6m-3-3h6"/></symbol>
+      <symbol id="icon-zoom-out" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5m-13-10h6"/></symbol>
+      <symbol id="icon-restore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10m-5-5h10"/></symbol>
+      <symbol id="icon-erase" viewBox="0 0 24 24"><path d="m3.5 14 8-9a2 2 0 0 1 3 0l6 6a2 2 0 0 1 0 3l-5 5H8Z"/><path d="m9 8 8 8"/></symbol>
+      <symbol id="icon-cleanup" viewBox="0 0 24 24"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3Zm7 10 .8 2.2L22 16l-2.2.8L19 19l-.8-2.2L16 16l2.2-.8L19 13ZM4 15l.7 2L7 18l-2.3 1L4 21l-.7-2L1 18l2.3-1L4 15Z"/></symbol>
+      <symbol id="icon-automation" viewBox="0 0 24 24"><circle cx="7" cy="12" r="4.2"/><path d="M7 5.5V4m0 16v-1.5M.8 9.5 2 10m10 4 1.2.5M.8 14.5 2 14m10-4 1.2-.5"/><rect x="12.5" y="7.2" width="8" height="9.6" rx="1.2"/><path d="M14.5 7.2V5.5M18.5 7.2V5.5M14.5 16.8v1.7M18.5 16.8v1.7M14.2 13.9l1.2-3.7 1.2 3.7m-2-1.1h1.6"/></symbol>
+    </svg>
     <!-- Layer 0: parallel OffscreenCanvas background (public/bg-parallel-worker.js). -->
     <canvas id="parallel-bg-canvas" class="parallelBgCanvas" aria-hidden="true"></canvas>
     <!-- Floating notifications host. -->
@@ -247,22 +321,9 @@
             aria-label="Open command search (Command K)"
             class="hidden lg:inline-flex items-center gap-2.5 h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-100/70 hover:bg-slate-100 hover:border-slate-300 text-xs text-slate-500 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
-            <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
+            <svg class="w-3.5 h-3.5 text-slate-400" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-search" /></svg>
             <span>Quick actions</span>
             <kbd class="cmdKbd">⌘K</kbd>
-          </button>
-
-          <button id="themeToggle" type="button" class="themeToggle" aria-label="Switch colour theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
           </button>
 
           <button
@@ -270,11 +331,7 @@
             type="button"
             class="studioLaunchBtn btn-obsidian inline-flex items-center justify-center h-9 text-xs sm:text-sm font-medium rounded-lg whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
-            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="3" width="18" height="18" rx="3" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <path d="m21 15-5-5L5 21" />
-            </svg>
+            <svg class="w-4 h-4 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-photo" /></svg>
             <span class="studioLaunchText">Open Studio</span>
           </button>
 
@@ -286,9 +343,7 @@
             aria-expanded="false"
             aria-controls="menuPanel"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-              <line x1="4" y1="7" x2="20" y2="7" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="17" x2="20" y2="17" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-menu" /></svg>
           </button>
         </div>
       </div>
@@ -300,9 +355,7 @@
       <div class="menuHead">
         <span class="menuTitle">Navigation</span>
         <button id="menuClose" type="button" class="menuClose" aria-label="Close menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-            <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
-          </svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-close" /></svg>
         </button>
       </div>
       <nav class="menuNav" aria-label="Menu navigation">
@@ -358,10 +411,7 @@
               class="btn-obsidian inline-flex items-center gap-2 h-11 px-6 rounded-lg font-medium text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
             >
               <span>Open the free editor</span>
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14" />
-                <path d="m12 5 7 7-7 7" />
-              </svg>
+              <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-right" /></svg>
             </button>
             <a
               href="#showcase"
@@ -383,11 +433,11 @@
             Your photos are processed on your device.
           </p>
           <p class="mt-1 text-[11px] sm:text-xs text-slate-400">
-            Up to 20 MB &amp; 4096 px longest side · PNG, JPG &amp; WebP export
+            Up to 20 MB mobile · 50 MB desktop &amp; 4096 px · PNG, JPG &amp; WebP export
           </p>
           <div class="heroProofStrip" aria-label="Verified benchmark highlights">
             <span class="heroProofItem"><strong>59 / 64</strong><span>First-pass cut-outs</span></span>
-            <span class="heroProofItem"><strong>0.9987</strong><span>FP32 teacher parity</span></span>
+            <span class="heroProofItem"><strong>99.9%</strong><span>Model quality parity</span></span>
             <span class="heroProofItem"><strong>~4s</strong><span>Mean CPU speed</span></span>
             <span class="heroProofItem"><strong>0 B</strong><span>Image bytes uploaded</span></span>
           </div>
@@ -398,11 +448,7 @@
           <div class="heroShellBar">
             <div class="flex items-center gap-3 min-w-0">
               <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-white border border-slate-200 text-slate-700 shrink-0">
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="3" y="3" width="18" height="18" rx="3" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <path d="m21 15-5-5L5 21" />
-                </svg>
+                <svg class="w-3.5 h-3.5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-photo" /></svg>
               </span>
               <div class="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
                 <span id="heroShellMeta" class="font-mono text-xs font-medium text-slate-900 truncate">Product Silhouette · 384 × 512</span>
@@ -421,9 +467,7 @@
                 class="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-blue-600 hover:bg-blue-700 text-on-accent text-xs font-medium transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 <span>Run in Studio</span>
-                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
-                </svg>
+                <svg class="w-3.5 h-3.5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-right" /></svg>
               </button>
             </div>
           </div>
@@ -448,7 +492,7 @@
                   src="./demo/perfume-bottle-after.webp"
                   alt="Perfume bottle cut-out with background removed on transparency grid"
                 />
-                <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+                <div class="compareDivider" aria-hidden="true"><span class="compareGrip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare-grip" /></svg></span></div>
               </div>
               <div class="mt-3 flex items-center justify-between gap-4">
                 <span class="font-mono text-[11px] uppercase tracking-wider text-slate-400 shrink-0">Original</span>
@@ -500,62 +544,45 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div class="saas-well stepCard stepCard--1 p-4" data-assemble="from-top-left" style="--assemble-delay: 40ms">
                 <div class="flex items-center justify-between mb-3">
-                  <svg class="w-4 h-4 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="17 8 12 3 7 8" />
-                    <line x1="12" y1="3" x2="12" y2="15" />
-                  </svg>
+                  <svg class="w-4 h-4 text-slate-700" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-upload" /></svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">01</span>
                 </div>
                 <h4 class="text-sm font-semibold text-slate-900">Local Canvas Decode</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Reads PNG, JPG, and WebP up to 20 MB &amp; 4096 px longest side directly into ImageData, with automatic mobile memory caps.
+                  Reads PNG, JPG, and WebP up to 20 MB on mobile or 50 MB on desktop (4096 px longest side) directly into ImageData, with automatic mobile memory caps.
                 </p>
               </div>
 
               <div class="saas-well stepCard stepCard--2 p-4" data-assemble="from-top-right" style="--assemble-delay: 110ms">
                 <div class="flex items-center justify-between mb-3">
-                  <svg class="w-4 h-4 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="4" y="4" width="16" height="16" rx="2" />
-                    <rect x="9" y="9" width="6" height="6" />
-                    <path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2" />
-                  </svg>
+                  <svg class="w-4 h-4 text-blue-600" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chip" /></svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">02</span>
                 </div>
-                <h4 class="text-sm font-semibold text-slate-900">Hardware-Gated Matting</h4>
+                <h4 class="text-sm font-semibold text-slate-900">Smart Hardware Selection</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Detects real WebGPU (GPU) adapters; routes CPU-only or slow software renderers to multi-threaded SIMD WASM on the CPU automatically.
+                  Automatically detects and uses your GPU when available, otherwise runs efficiently on CPU.
                 </p>
               </div>
 
               <div class="saas-well stepCard stepCard--3 p-4" data-assemble="from-bottom-left" style="--assemble-delay: 180ms">
                 <div class="flex items-center justify-between mb-3">
-                  <svg class="w-4 h-4 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
-                    <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
-                    <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
-                    <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
-                  </svg>
+                  <svg class="w-4 h-4 text-slate-700" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-sliders" /></svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">03</span>
                 </div>
-                <h4 class="text-sm font-semibold text-slate-900">Guided Edge Refinement</h4>
+                <h4 class="text-sm font-semibold text-slate-900">Edge Refinement</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Progressive worker sharpens borders against source luminance with tunable threshold, feather, tiling, and brush retouch.
+                  Sharpens cut-out edges with adjustable threshold, feather, and brush retouch for precise results.
                 </p>
               </div>
 
               <div class="saas-well stepCard stepCard--4 p-4" data-assemble="from-bottom-right" style="--assemble-delay: 250ms">
                 <div class="flex items-center justify-between mb-3">
-                  <svg class="w-4 h-4 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="7 10 12 15 17 10" />
-                    <line x1="12" y1="15" x2="12" y2="3" />
-                  </svg>
+                  <svg class="w-4 h-4 text-slate-700" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
                   <span class="font-mono text-[11px] text-slate-400 tabular-nums">04</span>
                 </div>
-                <h4 class="text-sm font-semibold text-slate-900">Native-Res Strip Export</h4>
+                <h4 class="text-sm font-semibold text-slate-900">High-Res Export</h4>
                 <p class="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Composites off-main-thread in bounded strips so large 4K cut-outs stay responsive and export without watermarks.
+                  Exports large images efficiently in strips — responsive editing and watermark-free exports up to 4K.
                 </p>
               </div>
             </div>
@@ -608,16 +635,16 @@
 
             <div class="grid grid-cols-3 gap-3">
               <div class="border border-slate-200/80 rounded-lg p-3 bg-white">
-                <p class="font-mono text-base font-bold text-slate-900 tabular-nums">20 MB</p>
-                <p class="text-[11px] text-slate-500 mt-0.5">Max input file</p>
+                <p class="font-mono text-base font-bold text-slate-900 tabular-nums">20/50 MB</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Max input file (mobile/desktop)</p>
               </div>
               <div class="border border-slate-200/80 rounded-lg p-3 bg-white">
                 <p class="font-mono text-base font-bold text-slate-900 tabular-nums">4096 px</p>
                 <p class="text-[11px] text-slate-500 mt-0.5">Longest side</p>
               </div>
               <div class="border border-slate-200/80 rounded-lg p-3 bg-white">
-                <p class="font-mono text-base font-bold text-blue-600 tabular-nums">Up to 5</p>
-                <p class="text-[11px] text-slate-500 mt-0.5">Session library slots</p>
+                <p class="font-mono text-base font-bold text-blue-600 tabular-nums">15</p>
+                <p class="text-[11px] text-slate-500 mt-0.5">Social export presets</p>
               </div>
             </div>
           </div>
@@ -634,9 +661,7 @@
                 Benchmarked on 64 licence-verified photos.
               </h2>
               <p class="text-sm text-slate-600 mt-2 leading-relaxed">
-                Every figure comes from the repository’s real Chromium WASM harness and model parity evaluation against
-                the FP32 teacher baseline.
-              </p>
+                Every figure comes from the repository's real Chromium test harness measuring actual in-browser performance.           </p>
             </div>
             <div class="font-mono text-xs text-slate-500 tabular-nums">
               Artifact SHA-256 pinned · 8 categories × 8 images
@@ -651,9 +676,9 @@
               <p class="font-mono text-[11px] text-slate-400 mt-0.5 tabular-nums">3.6–4.0s desktop, ~6.9s on phone</p>
             </div>
             <div>
-              <p class="font-mono text-3xl sm:text-4xl font-bold text-blue-600 tracking-tight tabular-nums">0.9987</p>
-              <p class="text-xs font-medium text-slate-600 mt-1">Parity with the FP32 teacher</p>
-              <p class="font-mono text-[11px] text-slate-400 mt-0.5 tabular-nums">same architecture, INT8/FP16 vs. full precision</p>
+              <p class="font-mono text-3xl sm:text-4xl font-bold text-blue-600 tracking-tight tabular-nums">99.9%</p>
+              <p class="text-xs font-medium text-slate-600 mt-1">Model quality parity</p>
+              <p class="font-mono text-[11px] text-slate-400 mt-0.5 tabular-nums">INT8/FP16 export vs full precision baseline</p>
             </div>
             <div>
               <p class="font-mono text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight tabular-nums">0 B</p>
@@ -769,9 +794,7 @@
             class="btn-surface inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-medium shrink-0 self-start sm:self-auto"
           >
             <span>Open Studio</span>
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 12h14" /><path d="m12 5 7 7-7 7" />
-            </svg>
+            <svg class="w-3.5 h-3.5" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-right" /></svg>
           </button>
         </div>
 
@@ -799,7 +822,7 @@
               <div class="compareStage">
                 <img class="compareImg compareBefore" src="./demo/road-bicycle-before.webp" alt="Original studio photo of a black road bicycle" />
                 <img class="compareImg compareAfter" src="./demo/road-bicycle-after.webp" alt="The same bicycle with the background removed" />
-                <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+                <div class="compareDivider" aria-hidden="true"><span class="compareGrip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare-grip" /></svg></span></div>
               </div>
               <input
                 class="compareRange mt-4"
@@ -837,7 +860,7 @@
               <div class="compareStage">
                 <img class="compareImg compareBefore" src="./demo/flower-bouquet-before.webp" alt="Original photo of a colourful flower bouquet" />
                 <img class="compareImg compareAfter" src="./demo/flower-bouquet-after.webp" alt="The same bouquet with the background removed" />
-                <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+                <div class="compareDivider" aria-hidden="true"><span class="compareGrip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare-grip" /></svg></span></div>
               </div>
               <input
                 class="compareRange mt-4"
@@ -875,7 +898,7 @@
               <div class="compareStage">
                 <img class="compareImg compareBefore" src="./demo/wristwatch-before.webp" alt="Original photo of a steel wristwatch on a leather jacket" />
                 <img class="compareImg compareAfter" src="./demo/wristwatch-after.webp" alt="The same watch with the background removed" />
-                <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+                <div class="compareDivider" aria-hidden="true"><span class="compareGrip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare-grip" /></svg></span></div>
               </div>
               <input
                 class="compareRange mt-4"
@@ -913,7 +936,7 @@
               <div class="compareStage">
                 <img class="compareImg compareBefore" src="./demo/denim-jacket-before.webp" alt="Original photo of a denim jacket on a hanger" />
                 <img class="compareImg compareAfter" src="./demo/denim-jacket-after.webp" alt="The same denim jacket with the background removed" />
-                <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+                <div class="compareDivider" aria-hidden="true"><span class="compareGrip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare-grip" /></svg></span></div>
               </div>
               <input
                 class="compareRange mt-4"
@@ -951,7 +974,7 @@
               <div class="compareStage">
                 <img class="compareImg compareBefore" src="./demo/coffee-machine-before.webp" alt="Original photo of a filter coffee machine with a mug" />
                 <img class="compareImg compareAfter" src="./demo/coffee-machine-after.webp" alt="The same coffee machine with the background removed" />
-                <div class="compareDivider" aria-hidden="true"><span class="compareGrip">↔</span></div>
+                <div class="compareDivider" aria-hidden="true"><span class="compareGrip"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare-grip" /></svg></span></div>
               </div>
               <input
                 class="compareRange mt-4"
@@ -1002,8 +1025,8 @@
             Free to start. VIP for volume.
           </h2>
           <p class="text-sm sm:text-base text-slate-600 mt-2">
-            The product-photo editor is free and stays free. VIP adds higher-volume batches and bulk
-            automation for larger product catalogues.
+            The product-photo editor is free and stays free. VIP adds unlimited batch queues, priced
+            per image, and bulk automation for larger product catalogues.
           </p>
         </div>
 
@@ -1047,26 +1070,32 @@
                 <p class="planKicker">VIP</p>
                 <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
               </div>
-              <span class="planBadge">Catalogue scale</span>
+              <span class="planPrice"><small class="planPriceUnit">start at</small> $5</span>
             </div>
             <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
             <ul class="planBenefits">
               <li>Everything in Free</li>
-              <li>Process 50 images per batch</li>
-              <li>Automate anything with bulk images process</li>
+              <li>Unlimited batch queues, priced per image</li>
+              <li>Bulk automation with Photo, Scene &amp; Social presets</li>
+              <li>$5 gift credit on your first pack</li>
             </ul>
             <div class="planDetail">
               <p>
-                <strong>50-image batches.</strong> Queue a full catalogue at once, processed one image at a time to
-                protect memory.
+                <strong>Start at $5 per order, then priced per image.</strong> Queue the whole catalogue at once,
+                processed one image at a time to protect memory. <strong>Lowest</strong> $0.02 · <strong>Performance</strong>
+                $0.05 · <strong>Ultra</strong> $0.10 per image.
               </p>
               <p>
                 <strong>Bulk automation.</strong> Combine Photo, Scene and Social presets, then export the whole batch
                 as a ZIP.
               </p>
+              <p>
+                <strong>$5 gift.</strong> Your first VIP pack includes a $5 credit, so you can try the higher-quality
+                models before paying per image.
+              </p>
             </div>
             <p class="planFootnote planFootnote--vip">
-              Higher-volume batches and bulk automation for large product catalogues.
+              Pay per image with orders starting at $5. No subscription.
             </p>
             <a href="#automation" class="btn-surface planCta">Explore Automation</a>
           </article>
@@ -1085,7 +1114,7 @@
               Create reusable Photo and Social presets, then apply your preferred retouching and social export
               formats to a batch — all in one automated workflow.
             </p>
-            <p class="automationStatus">Open the Automation tab in the Studio to review your preset library and batch limits.</p>
+            <p class="automationStatus">Open the Automation tab in the Studio: queue images, apply presets and download the whole batch as a ZIP.</p>
             <div class="automationTeaserSteps" aria-label="4-step batch pipeline">
               <div class="automationTeaserStep"><span>01</span><strong>Photo Preset</strong></div>
               <div class="automationTeaserStep"><span>02</span><strong>Scene &amp; FX</strong></div>
@@ -1114,25 +1143,18 @@
             <div class="supportTrack" id="supportTrack" data-support-track>
               <article class="supportSlide is-active" id="supportSlide-1" role="tabpanel" aria-labelledby="supportDot-1" data-support-slide>
                 <span class="supportIcon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="3" />
-                    <circle cx="8.5" cy="9" r="1.6" />
-                    <path d="m21 15-4.5-4.5L6 21" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-photo" /></svg>
                 </span>
                 <h3 class="supportSlideTitle">Photos you can drop in</h3>
                 <p class="supportSlideBody">
-                  PNG, JPEG, and WebP images up to <strong>20 MB &amp; 4096 px longest side</strong>. Files are read as-is —
+                  PNG, JPEG, and WebP images up to <strong>20 MB on mobile or 50 MB on desktop, 4096 px longest side</strong>. Files are read as-is —
                   mislabelled or corrupt files are caught and explained cleanly.
                 </p>
               </article>
 
               <article class="supportSlide" id="supportSlide-2" role="tabpanel" aria-labelledby="supportDot-2" aria-hidden="true" inert data-support-slide>
                 <span class="supportIcon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2m0-12-2 2M8 16l-2 2" />
-                    <circle cx="12" cy="12" r="3.5" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-sparkles" /></svg>
                 </span>
                 <h3 class="supportSlideTitle">Images it handles well</h3>
                 <p class="supportSlideBody">
@@ -1144,24 +1166,18 @@
 
               <article class="supportSlide" id="supportSlide-3" role="tabpanel" aria-labelledby="supportDot-3" aria-hidden="true" inert data-support-slide>
                 <span class="supportIcon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="4" width="18" height="13" rx="2.5" />
-                    <path d="M8 21h8m-4-4v4" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-browser-monitor" /></svg>
                 </span>
                 <h3 class="supportSlideTitle">Where it runs</h3>
                 <p class="supportSlideBody">
-                  Runs in any modern browser. Uses WebGPU (GPU) automatically on verified hardware GPUs and falls back to
-                  multi-threaded SIMD WebAssembly on the CPU (including mobile chips), with manual override in Engine Controls.
+                  Runs in any modern browser. Uses your GPU automatically when available, otherwise runs on CPU —
+                  with a manual override in Engine Controls if needed.
                 </p>
               </article>
 
               <article class="supportSlide" id="supportSlide-4" role="tabpanel" aria-labelledby="supportDot-4" aria-hidden="true" inert data-support-slide>
                 <span class="supportIcon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3v12m0 0 4-4m-4 4-4-4" />
-                    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
                 </span>
                 <h3 class="supportSlideTitle">What you get back</h3>
                 <p class="supportSlideBody">
@@ -1172,28 +1188,22 @@
 
               <article class="supportSlide" id="supportSlide-5" role="tabpanel" aria-labelledby="supportDot-5" aria-hidden="true" inert data-support-slide>
                 <span class="supportIcon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-bolt" /></svg>
                 </span>
                 <h3 class="supportSlideTitle">Speed and the one-time download</h3>
                 <p class="supportSlideBody">
-                  Free to use, with no credit packs or per-image fees. The quantized model is ~<strong>58 MB</strong>, downloads once
-                  into your browser Cache API, and stays offline-ready. Metered mobile connections ask before downloading.
+                  Free to use, no credit packs or per-image fees. The model (~58 MB) downloads once and stays cached
+                  for offline use. Metered connections ask before downloading.
                 </p>
               </article>
 
               <article class="supportSlide" id="supportSlide-6" role="tabpanel" aria-labelledby="supportDot-6" aria-hidden="true" inert data-support-slide>
                 <span class="supportIcon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 3l7 3v5.5c0 4.3-3 8.1-7 9.5-4-1.4-7-5.2-7-9.5V6l7-3Z" />
-                    <path d="m9 12 2 2 4-4" />
-                  </svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-shield-check" /></svg>
                 </span>
-                <h3 class="supportSlideTitle">Privacy and zero upload path</h3>
+                <h3 class="supportSlideTitle">Privacy — zero uploads</h3>
                 <p class="supportSlideBody">
-                  Your photos never leave device memory — there is zero image upload code in the app, zero third-party
-                  font CDNs, and strict COOP/COEP isolation headers.
+                  Your photos never leave your device. No upload code, no third-party CDNs, no tracking.
                 </p>
               </article>
             </div>
@@ -1201,9 +1211,7 @@
 
           <div class="supportControls">
             <button class="supportNav" type="button" data-support-prev aria-label="Show the previous capability" aria-controls="supportTrack">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m15 18-6-6 6-6" />
-              </svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-left" /></svg>
             </button>
 
             <div class="supportDots" role="tablist" aria-label="Capability reference">
@@ -1216,9 +1224,7 @@
             </div>
 
             <button class="supportNav" type="button" data-support-next aria-label="Show the next capability" aria-controls="supportTrack">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m9 18 6-6-6-6" />
-              </svg>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-right" /></svg>
             </button>
           </div>
         </div>
@@ -1240,8 +1246,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              The product-photo editor is free. VIP adds 50-image batches and bulk image automation for larger product
-              catalogues.
+              The product-photo editor is free. VIP Pack is billed per image — Lowest $0.02, Performance $0.05, Ultra $0.10 — with orders starting at $5, unlimited batch queues and bulk automation for larger catalogues.
             </p>
           </details>
 
@@ -1265,8 +1270,8 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              No, never. SmartCutAI is completely client-side. The neural network runs inside your browser's WebGPU (GPU) or
-              SIMD WebAssembly (CPU) sandbox. You can verify this in the Network tab or run the tool completely offline once cached.
+              No, never. SmartCutAI is completely client-side. The model runs inside your browser — no image data leaves your device.
+              You can verify this in the Network tab or run the tool offline once loaded.
             </p>
           </details>
 
@@ -1276,8 +1281,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              The quantized model weights (~58 MB) download once on your first visit and persist in your browser's Cache
-              API, so later visits launch instantly with zero network download.
+              The model (~58 MB) downloads once on your first visit and stays cached in your browser, so later visits launch instantly.
             </p>
           </details>
 
@@ -1287,8 +1291,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              No. SmartCutAI runs reliably on standard CPUs via multi-threaded WebAssembly SIMD (CPU), and automatically uses
-              hardware WebGPU (GPU) acceleration when available on your desktop GPU.
+              No. SmartCutAI runs on standard CPUs and automatically uses GPU acceleration when available.
             </p>
           </details>
 
@@ -1298,7 +1301,7 @@
               <span class="text-slate-400 group-open:rotate-180 transition-transform">▾</span>
             </summary>
             <p class="mt-3 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
-              Inputs support PNG, JPEG, and WebP up to 20 MB &amp; 4096 px longest side (mobile devices scale oversized
+              Inputs support PNG, JPEG, and WebP up to 20 MB on mobile or 50 MB on desktop, 4096 px longest side (mobile devices scale oversized
               photos down safely in local memory). Exports include transparent PNG, studio-white JPG, and compressed WebP.
             </p>
           </details>
@@ -1324,9 +1327,8 @@
           <div class="saas-card p-5">
             <h3 class="font-semibold text-sm sm:text-base text-slate-900">Does SmartCutAI upload my photo?</h3>
             <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
-              No. SmartCutAI has no image-upload code path. The page is served with a strict Content Security Policy
-              (<code class="font-mono text-[11px]">default-src 'self'</code>), and the BiRefNet model runs inside the
-              browser's WebGPU or WebAssembly sandbox, so image pixels stay on the device.
+              No. SmartCutAI has no image-upload code path. The model runs entirely in your browser —
+              image pixels never leave your device.
             </p>
           </div>
           <div class="saas-card p-5">
@@ -1348,7 +1350,20 @@
             <h3 class="font-semibold text-sm sm:text-base text-slate-900">How accurate is the cut-out?</h3>
             <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
               On the repository's 64-image, 8-category benchmark, all 64 photos processed with no errors and 59 produced
-              a usable first-pass cut-out. The INT8/FP16 export measures IoU@0.5 0.9987 against its FP32 teacher.
+              a usable first-pass cut-out. The INT8/FP16 export measures IoU@0.5 99.9% against its FP32 teacher.
+            </p>
+          </div>
+          <div class="saas-card p-5">
+            <h3 class="font-semibold text-sm sm:text-base text-slate-900">VIP Tier: Higher-Quality Models</h3>
+            <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+              VIP unlocks access to premium models for demanding catalogues: BiRefNet HR Matting (2048×2048 alpha matte),
+              BEN2 Base (1024×1024 alpha matte), BiRefNet-V2 DIS5K (1024×1024 binary mask), and BiRefNet-V2 Lite DIS5K
+              (1024×1024 binary mask). These models run remotely and deliver significantly sharper edges on hair/fur,
+              transparent objects, and complex backgrounds — with measured MAE improvements of 30–50% over the free tier
+              on DIS5K benchmarks.
+            </p>
+            <p class="mt-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Unit pricing per image: <strong>Lowest</strong> $0.02 · <strong>Performance</strong> $0.05 · <strong>Ultra</strong> $0.10.
             </p>
           </div>
         </div>
@@ -1356,17 +1371,14 @@
         <div class="clientInference" data-assemble="from-bottom" style="--assemble-delay: 60ms">
           <div class="clientInferenceTop">
             <span class="clientInferenceShield" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.9 7.5-9.5V6L12 3Z" />
-                <path d="m8.5 12 2.5 2.5 4.5-5" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-shield-check" /></svg>
             </span>
             <div class="clientInferenceIntro">
-              <p class="clientInferenceEyebrow">Client-side inference</p>
+              <p class="clientInferenceEyebrow">Private by design</p>
               <h3>Your photos never leave this device.</h3>
               <p>
-                The model runs inside your browser's WebGPU or WebAssembly sandbox. There is no
-                image-upload code path, so pixels stay in local memory from decode to export.
+                The model runs entirely in your browser. No image-upload code, no cloud processing —
+                pixels stay on your device from start to finish.
               </p>
             </div>
             <div class="clientInferenceStat">
@@ -1378,11 +1390,7 @@
           <div class="clientInferenceFlow" aria-label="Photo to cut-out, entirely on-device">
             <div class="clientInferenceNode">
               <span class="clientInferenceNodeIcon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="3" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <path d="m21 15-5-5L5 21" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-photo" /></svg>
               </span>
               <span class="clientInferenceNodeTitle">Your photo</span>
               <span class="clientInferenceNodeMeta">Local file · PNG, JPG, WebP</span>
@@ -1390,22 +1398,15 @@
             <span class="clientInferenceConnector" aria-hidden="true"><span></span></span>
             <div class="clientInferenceNode clientInferenceNode--active">
               <span class="clientInferenceNodeIcon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                  <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chip" /></svg>
               </span>
-              <span class="clientInferenceNodeTitle">Browser sandbox</span>
-              <span class="clientInferenceNodeMeta">WebGPU · SIMD WASM</span>
+              <span class="clientInferenceNodeTitle">Browser processing</span>
+              <span class="clientInferenceNodeMeta">GPU · CPU</span>
             </div>
             <span class="clientInferenceConnector" aria-hidden="true"><span></span></span>
             <div class="clientInferenceNode">
               <span class="clientInferenceNodeIcon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
               </span>
               <span class="clientInferenceNodeTitle">Your cut-out</span>
               <span class="clientInferenceNodeMeta">PNG · JPG · WebP</span>
@@ -1414,12 +1415,12 @@
 
           <div class="clientInferencePoints">
             <div class="clientInferencePoint">
-              <strong>No upload path</strong>
-              <span>Zero image-upload code in the app.</span>
+              <strong>No uploads</strong>
+              <span>Zero image-upload code — ever.</span>
             </div>
             <div class="clientInferencePoint">
               <strong>Works offline</strong>
-              <span>Runs from the cached model with no network.</span>
+              <span>Runs from cache with no network needed.</span>
             </div>
             <div class="clientInferencePoint">
               <strong>No account</strong>
@@ -1435,10 +1436,7 @@
       <div class="cmdBackdrop" data-cmd-close></div>
       <div class="cmdDialog">
         <div class="cmdSearchRow">
-          <svg class="w-4 h-4 text-slate-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
+          <svg class="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-search" /></svg>
           <input
             id="cmdPaletteInput"
             type="search"
@@ -1469,25 +1467,12 @@
 
       <!-- Studio top bar -->
       <div class="studioTopBar shrink-0">
+        <span class="studioFullscreenGrip" aria-hidden="true"></span>
         <div class="flex items-center gap-2.5">
           <img src="./assets/brand/smartcutai-mark.png" alt="SmartCutAI" class="h-6 w-6 object-contain" />
           <span class="text-sm font-semibold text-slate-900 tracking-tight">Studio</span>
         </div>
         <div class="flex items-center gap-2">
-          <button
-            id="enginePill"
-            type="button"
-            class="aiModelPill"
-            aria-haspopup="dialog"
-            aria-expanded="false"
-            aria-controls="enginePopover"
-            aria-label="Execution runtime status"
-            title="Runtime status and usage"
-          >
-            <span id="enginePillDot" class="aiModelPillDot" aria-hidden="true"></span>
-            <span id="enginePillLabel" class="aiModelPillLabel">CPU</span>
-          </button>
-          <div id="enginePopover" class="enginePopover" role="dialog" aria-label="Runtime status and usage" hidden></div>
           <button
             id="consoleToggle"
             type="button"
@@ -1498,9 +1483,7 @@
             title="Show or hide the console"
           >
             <span id="consoleToggleIcon" class="consoleToggleIcon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
-              </svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-console" /></svg>
             </span>
           </button>
           <button
@@ -1512,25 +1495,85 @@
             aria-controls="settingsSidebar"
             title="Show or hide the settings sidebar"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <line x1="9" y1="4" x2="9" y2="20" />
-            </svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-panel" /></svg>
           </button>
-          <button id="studioThemeToggle" type="button" class="themeToggle" aria-label="Switch colour theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          </button>
-          <button id="studioClose" type="button" aria-label="Close studio" class="studioCloseBtn">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-              <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
-            </svg>
-          </button>
+          <div id="studioMenuWrap" class="studioMenuWrap">
+            <button
+              id="studioMenuBtn"
+              type="button"
+              class="studioMenuBtn studioMenuBtn--user"
+              aria-label="Local session menu"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="studioMenu"
+              title="Local session"
+            >
+              <svg class="studioMenuUserIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-user" /></svg>
+            </button>
+            <div id="studioMenu" class="studioMenu" role="menu" aria-labelledby="studioMenuBtn" hidden>
+              <div class="studioMenuProfile">
+                <span class="menuAvatar" aria-hidden="true">SC</span>
+                <span class="menuProfileText">
+                  <strong>Local Session</strong>
+                  <small>Zero-upload browser runtime</small>
+                </span>
+              </div>
+              <div id="studioUsageBlock" class="studioUsageBlock" aria-label="Demo credit usage">
+                <div class="studioUsageHead">
+                  <span class="studioUsageKicker">Demo credit</span>
+                  <span class="studioUsagePlan">Free</span>
+                </div>
+                <div class="studioUsageBalanceRow">
+                  <span id="studioUsageBalance" class="studioUsageBalance">$5.00</span>
+                  <span id="studioUsageLeft" class="studioUsageLeft">$5.00 left</span>
+                </div>
+                <div
+                  id="studioUsageTrack"
+                  class="studioUsageTrack"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                  aria-labelledby="studioUsageBalance"
+                >
+                  <span id="studioUsageBar" class="studioUsageBar"></span>
+                </div>
+                <dl class="studioUsageBreakdown">
+                  <div><dt>Automation</dt><dd id="studioUsageAutomation">$0.00</dd></div>
+                  <div><dt>Premium models</dt><dd id="studioUsageModels">$0.00</dd></div>
+                </dl>
+                <label class="studioUsageLimitRow" for="studioUsageLimit">
+                  <span>Manual limit</span>
+                  <select id="studioUsageLimit" class="studioUsageLimit" aria-label="Manual demo credit limit">
+                    <option value="0">$0.00 · paused</option>
+                    <option value="100">$1.00</option>
+                    <option value="200">$2.00</option>
+                    <option value="300">$3.00</option>
+                    <option value="500" selected>$5.00</option>
+                  </select>
+                </label>
+                <ul id="studioUsageHistory" class="studioUsageHistory" aria-label="Recent demo credit activity" hidden></ul>
+                <p id="studioUsageNote" class="studioUsageNote">
+                  Only batches and successful premium runs charge. Editing and free-model removal stay free.
+                </p>
+                <button id="studioUsageAction" type="button" class="studioUsageAction" hidden>
+                  Top up or go VIP
+                </button>
+              </div>
+              <div class="studioMenuDivider" role="separator"></div>
+              <p class="studioMenuLabel">Appearance</p>
+              <div class="studioThemeModes" role="radiogroup" aria-label="Colour theme mode">
+                <button type="button" class="studioThemeMode" data-theme-mode="light" role="menuitemradio" aria-checked="false" aria-pressed="false">Light</button>
+                <button type="button" class="studioThemeMode" data-theme-mode="dark" role="menuitemradio" aria-checked="false" aria-pressed="false">Dark</button>
+                <button type="button" class="studioThemeMode" data-theme-mode="system" role="menuitemradio" aria-checked="true" aria-pressed="true">System default</button>
+              </div>
+              <div class="studioMenuDivider" role="separator"></div>
+              <button id="studioExit" type="button" class="studioMenuItem studioMenuExit" role="menuitem">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-exit" /></svg>
+                Exit Studio
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1544,14 +1587,107 @@
           </div>
         </div>
 
+        <!-- Free demo download confirmation for a VIP model pack -->
+        <div
+          id="vipDownloadDialog"
+          class="vipDownloadDialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vipDownloadTitle"
+          hidden
+        >
+          <div class="vipDownloadCard">
+            <div class="vipDownloadHead">
+              <span class="vipDownloadCrown" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-crown" /></svg></span>
+              <h2 id="vipDownloadTitle" class="vipDownloadTitle">Download this model?</h2>
+            </div>
+            <p id="vipDownloadSummary" class="vipDownloadSummary"></p>
+            <dl class="vipDownloadMeta">
+              <div><dt>Download</dt><dd id="vipDownloadSize">—</dd></div>
+              <div><dt>Peak RAM</dt><dd id="vipDownloadRam">—</dd></div>
+              <div><dt>Demo rate</dt><dd id="vipDownloadRate">—</dd></div>
+              <div><dt>License</dt><dd id="vipDownloadLicense">—</dd></div>
+            </dl>
+            <p class="vipDownloadPrivacy">
+              The pack is downloaded once, then runs entirely on this device. No photo is uploaded.
+              A CPU-only browser can take several minutes for one 1024² image; WebGPU is much faster.
+            </p>
+            <div class="vipDownloadActions">
+              <button id="vipDownloadCancel" type="button" class="vipDownloadBtn">Not now</button>
+              <button id="vipDownloadConfirm" type="button" class="vipDownloadBtn vipDownloadBtn--primary">
+                Download &amp; use
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div class="studioGrid" data-console="hidden">
           <div class="studioEditorCol">
             <div class="studioCard">
               <div class="studioTabs">
                 <div class="studioTablist" role="tablist" aria-label="Studio editor">
-                  <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep">Editor</button>
-                  <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary">Library</button>
-                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation">Automation</button>
+                  <button id="tabStep" class="editorTab" role="tab" data-tab="step" aria-selected="true" aria-controls="panelStep"><svg class="editorTabIcon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-photo-tab" /></svg><span class="editorTabLabel">Editor</span></button>
+                  <button id="tabLibrary" class="editorTab" role="tab" data-tab="library" aria-selected="false" aria-controls="panelLibrary"><svg class="editorTabIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-folder" /></svg><span>Library</span></button>
+                  <button id="tabAutomation" class="editorTab" role="tab" data-tab="automation" aria-selected="false" aria-controls="panelAutomation"><svg class="editorTabIcon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-automation-tab" /></svg><span>Automation</span><span class="tabVipBadge" title="VIP model packs" aria-label="VIP"><svg class="tabVipCrown" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-crown" /></svg></span></button>
+                </div>
+                <div id="studioTabActions" class="studioTabActions">
+                <button
+                  id="inputProcessBtn"
+                  type="button"
+                  class="inputProcessBtn"
+                  aria-label="Process this photo"
+                  title="Remove the background"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-play" /></svg>
+                </button>
+                <div id="photoMenuWrap" class="libraryMenuWrap" hidden>
+                  <button
+                    id="photoMenuBtn"
+                    type="button"
+                    class="libraryMenuBtn"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    aria-controls="photoMenu"
+                    aria-label="Photo options"
+                    title="Photo options"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-kebab" /></svg>
+                  </button>
+                  <div id="photoMenu" class="libraryMenu" role="menu" aria-label="Photo options" hidden>
+                    <button id="photoMenuNew" type="button" class="libraryMenuItem" role="menuitem">
+                      <svg class="libraryMenuIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-plus" /></svg>
+                      <span class="libraryMenuLabel">New image</span>
+                    </button>
+                    <button id="photoMenuDownload" type="button" class="libraryMenuItem" role="menuitem">
+                      <svg class="libraryMenuIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
+                      <span class="libraryMenuLabel">Download</span>
+                    </button>
+                    <div class="libraryMenuDivider" role="separator"></div>
+                    <button
+                      id="photoEditorModeToggle"
+                      type="button"
+                      class="libraryMenuItem"
+                      role="menuitemcheckbox"
+                      aria-checked="true"
+                    >
+                      <svg class="libraryMenuIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-panel" /></svg>
+                      <span class="libraryMenuLabel">Editor mode</span>
+                      <span id="photoEditorModeState" class="libraryMenuState">On</span>
+                      <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
+                    </button>
+                    <button
+                      id="photoRulersToggle"
+                      type="button"
+                      class="libraryMenuItem"
+                      role="menuitemcheckbox"
+                      aria-checked="true"
+                    >
+                      <svg class="libraryMenuIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-rulers" /></svg>
+                      <span class="libraryMenuLabel">Rulers</span>
+                      <span id="photoRulersState" class="libraryMenuState">On</span>
+                      <span class="saveSwitchTrack" aria-hidden="true"><span class="saveSwitchKnob"></span></span>
+                    </button>
+                  </div>
                 </div>
                 <div id="libraryMenuWrap" class="libraryMenuWrap" hidden>
                   <button
@@ -1564,11 +1700,7 @@
                     aria-label="Library options"
                     title="Library options"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-                      <circle cx="12" cy="5" r="1" />
-                      <circle cx="12" cy="12" r="1" />
-                      <circle cx="12" cy="19" r="1" />
-                    </svg>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-kebab" /></svg>
                   </button>
                   <div id="libraryMenu" class="libraryMenu" role="menu" aria-label="Library options" hidden>
                     <button
@@ -1589,17 +1721,15 @@
                     </div>
                   </div>
                 </div>
+
+                </div>
               </div>
 
               <div id="studioWorkspace" class="studioWorkspace">
                 <aside id="settingsSidebar" class="settingsSidebar" data-collapsed="true" aria-label="Studio engine settings">
                   <div class="sidebarHead">
                     <div class="sidebarHeadTitle">
-                      <svg class="w-3.5 h-3.5 text-slate-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
-                        <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
-                        <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
-                      </svg>
+                      <svg class="w-3.5 h-3.5 text-slate-600 shrink-0" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-sliders" /></svg>
                       <h4 class="text-[10.5px] font-semibold text-slate-900 uppercase tracking-[0.04em] whitespace-nowrap">Engine Controls</h4>
                       <span class="sidebarBadge" title="These controls are experimental and may change">Experimental</span>
                     </div>
@@ -1607,15 +1737,12 @@
                       id="sidebarCollapse"
                       type="button"
                       class="sidebarToggle"
-                      aria-label="Expand settings sidebar"
+                      aria-label="Close settings sidebar"
                       aria-pressed="false"
                       aria-controls="settingsSidebarBody"
-                      title="Expand the settings sidebar"
+                      title="Close the settings sidebar"
                     >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="3" y="4" width="18" height="16" rx="2" />
-                        <line x1="9" y1="4" x2="9" y2="20" />
-                      </svg>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-close" /></svg>
                     </button>
                   </div>
 
@@ -1635,6 +1762,56 @@
                         <div id="providerInfo" class="infoPanel" hidden>
                           <p><strong>Where inference runs.</strong> GPU (WebGPU) uses your graphics card; CPU (WASM SIMD) always works. The app picks the faster, safer option for this device.</p>
                           <p id="providerHint"></p>
+                        </div>
+                      </div>
+
+                      <!-- Free model + planned VIP packs in one picker -->
+                      <div class="sidebarField" id="vipModelsField">
+                        <div class="sidebarFieldHead">
+                          <label for="vipModelSelect" class="font-semibold text-slate-700">Model</label>
+                          <button type="button" class="infoBubble" aria-label="About the model picker" aria-expanded="false" aria-controls="vipModelsInfo" data-info-target="vipModelsInfo">?</button>
+                        </div>
+                        <select id="vipModelSelect" class="sidebarSelect" aria-describedby="vipModelsPlan"></select>
+                        <p id="vipModelsPlan" class="vipModelsPlan"></p>
+                        <div id="vipModelsInfo" class="infoPanel" hidden>
+                          <p><strong>Free model active.</strong> The free on-device model is selected and ready for every photo and batch.</p>
+                          <p><strong>VIP packs, free to try.</strong> Higher-resolution models (2048² matting, portrait, general and a fast fallback) can be downloaded to this device from the Free account. Selecting one asks before the download and states its exact size.</p>
+                          <p><strong>Pay per use.</strong> Downloading is free. A premium model uses the $5 demo credit at its per-image rate — Lowest $0.02, Performance $0.05, Ultra $0.10 — and an Automation batch adds a small $0.20 handling fee.</p>
+                          <p><strong>Browser-only.</strong> Every model is a WebAssembly build that runs on this device, so a batch keeps the same privacy guarantee as the free model — nothing is uploaded.</p>
+                          <p><strong>The figures.</strong> Download sizes are the exact published artifact sizes; peak RAM is an estimate for one 1024/2048px image.</p>
+                        </div>
+                      </div>
+
+                      <!-- Model location switch (planned) -->
+                      <div class="sidebarField" id="computeModeField">
+                        <div class="sidebarFieldHead">
+                          <span class="font-semibold text-slate-700" id="computeModeLabel">Model location</span>
+                          <button type="button" class="infoBubble" aria-label="About the model location switch" aria-expanded="false" aria-controls="computeModeInfo" data-info-target="computeModeInfo">?</button>
+                        </div>
+                        <button
+                          id="computeModeToggle"
+                          type="button"
+                          class="computeModeToggle"
+                          role="switch"
+                          aria-checked="false"
+                          aria-labelledby="computeModeLabel"
+                          disabled
+                          title="Server-side models are not available yet"
+                        >
+                          <span class="computeModeSide computeModeSide--on">
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-monitor" /></svg>
+                            Browser
+                          </span>
+                          <span class="computeModeTrack" aria-hidden="true"><span class="computeModeKnob"></span></span>
+                          <span class="computeModeSide">
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-server" /></svg>
+                            Server
+                          </span>
+                        </button>
+                        <p class="vipModelsPlan">Every model, including the free demo VIP packs, runs in this browser. A server-side option is not available.</p>
+                        <div id="computeModeInfo" class="infoPanel" hidden>
+                          <p><strong>Model location.</strong> Browser runs the model on this device and never uploads the photo. Server-side would send the photo to a GPU host for heavier models.</p>
+                          <p><strong>Not available yet.</strong> The switch is disabled until the server path and its privacy consent exist; the browser-only setting is the only one that runs.</p>
                         </div>
                       </div>
 
@@ -1742,17 +1919,16 @@
                         </div>
                       </div>
                     </div>
+                  </div>
 
-                    <div class="sidebarFooter">
+                  <div class="sidebarFooter">
                     <button
                       id="reprocessBtn"
                       type="button"
                       hidden
                       class="btn-obsidian w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                     >
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
-                      </svg>
+                      <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-reset" /></svg>
                       Re-process with these settings
                     </button>
 
@@ -1762,12 +1938,9 @@
                       class="resetEngineBtn"
                       title="Reset every engine option to its default"
                     >
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
-                      </svg>
+                      <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-reset" /></svg>
                       Reset engine options
                     </button>
-                    </div>
                   </div>
 
                   <div
@@ -1784,6 +1957,128 @@
                 </aside>
 
                 <div class="studioTabBody">
+                  <div id="stepResultHead" class="stepResultHead" hidden>
+                    <div class="resultActionsShell">
+                      <div class="resultActions" role="group" aria-label="Photo actions">
+                      <div class="resultActionsFixed">
+                      <button
+                        id="photoUndoBtn"
+                        type="button"
+                        class="resultIconBtn photoHistoryBtn"
+                        aria-label="Undo the last photo edit"
+                        title="Undo"
+                        hidden
+                        disabled
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-undo" /></svg>
+                      </button>
+                      <button
+                        id="photoRedoBtn"
+                        type="button"
+                        class="resultIconBtn photoHistoryBtn"
+                        aria-label="Redo the last photo edit"
+                        title="Redo"
+                        hidden
+                        disabled
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-redo" /></svg>
+                      </button>
+                      </div>
+                      <div class="resultActionsScroll" role="group" aria-label="Photo tools" data-overflow-left="false" data-overflow-right="false">
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="resultEditToggle"
+                        type="button"
+                        class="resultEditToggle resultIconBtn"
+                        aria-label="Retouch the cut-out"
+                        title="Retouch the cut-out"
+                        hidden
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-retouch-wand" /></svg>
+                      </button>
+                      <button
+                        id="cropButton"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-label="Crop the cut-out"
+                        title="Crop"
+                        hidden
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-crop" /></svg>
+                      </button>
+                      <button
+                        id="resizeButton"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-label="Resize the cut-out"
+                        title="Resize"
+                        hidden
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-resize" /></svg>
+                      </button>
+                      <button
+                        id="textButton"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-label="Add text to the cut-out"
+                        title="Add text"
+                        hidden
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-text" /></svg>
+                      </button>
+                      <button
+                        id="resultCompareToggle"
+                        type="button"
+                        class="resultCompareToggle resultIconBtn"
+                        aria-label="Compare with the original photo"
+                        aria-pressed="false"
+                        title="Compare with the original photo"
+                        hidden
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-compare" /></svg>
+                      </button>
+                      </div>
+                      <div class="resultActionsFixed">
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="bgColorButton"
+                        type="button"
+                        class="bgColorButton resultIconBtn"
+                        aria-haspopup="dialog"
+                        aria-expanded="false"
+                        aria-label="Background colour"
+                        title="Background colour"
+                      >
+                        <span id="bgColorSwatch" class="colorButtonSwatch" aria-hidden="true"></span>
+                      </button>
+                      <button
+                        id="downloadMenuBtn"
+                        type="button"
+                        class="resultIconBtn"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                        aria-controls="downloadMenu"
+                        aria-label="Download options"
+                        title="Download"
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
+                      </button>
+                      <span class="toolbarSep" aria-hidden="true"></span>
+                      <button
+                        id="photoSidebarToggle"
+                        type="button"
+                        class="resultIconBtn photoSidebarToggle"
+                        aria-label="Show or hide the photo tools"
+                        aria-pressed="true"
+                        aria-controls="photoSidebar"
+                        title="Show or hide the photo tools"
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-panel" /></svg>
+                      </button>
+                      </div>
+                      </div>
+                    </div>
+                  </div>
                   <div id="panelStep" class="editorPanel stepPanel" role="tabpanel" aria-labelledby="tabStep">
                     <div id="stepInput" class="stepView">
                       <div
@@ -1795,20 +2090,9 @@
                         aria-label="Selected photo — click to choose a different image"
                         title="Click to choose a different image"
                       >
-                        <img id="inputPreviewImg" class="inputPreviewImg" alt="Selected photo" />
+                        <img id="inputPreviewImg" class="inputPreviewImg" alt="Selected photo" draggable="false" />
                         <span class="inputPreviewBadge">Selected photo</span>
                         <span class="inputPreviewHint">Click to change image</span>
-                        <button
-                          id="inputProcessBtn"
-                          type="button"
-                          class="inputProcessBtn"
-                          aria-label="Process this photo"
-                          title="Remove the background"
-                        >
-                          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.3-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z" />
-                          </svg>
-                        </button>
                       </div>
 
                       <div
@@ -1819,11 +2103,7 @@
                         aria-label="Drop your image here, or browse"
                       >
                         <div class="dzIcon w-14 h-14 rounded-xl bg-white border border-slate-200 flex items-center justify-center mb-4 group-hover:border-slate-300 transition-colors">
-                          <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect x="3" y="3" width="18" height="18" rx="3" />
-                            <circle cx="8.5" cy="8.5" r="1.5" />
-                            <path d="m21 15-5-5L5 21" />
-                          </svg>
+                          <svg class="w-6 h-6 text-slate-700" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-photo" /></svg>
                         </div>
 
                         <p class="text-base sm:text-lg font-semibold text-slate-900 mb-1">
@@ -1855,124 +2135,6 @@
                     <div id="stepResult" class="stepView" hidden>
                       <div id="photoWorkspace" class="photoWorkspace" data-sidebar-open="true">
                         <div class="photoPreviewCol">
-                          <div class="stepResultHead">
-                            <div class="resultActions" role="group" aria-label="Photo actions">
-                              <button
-                                id="newPhotoBtn"
-                                type="button"
-                                class="newPhotoBtn resultIconBtn"
-                                aria-label="Choose another photo"
-                                title="Choose another photo"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <rect x="3" y="3" width="18" height="18" rx="3" />
-                                  <circle cx="8.5" cy="8.5" r="1.5" />
-                                  <path d="m21 15-5-5L5 21" />
-                                </svg>
-                              </button>
-                              <span class="toolbarSep" aria-hidden="true"></span>
-                              <button
-                                id="resultCompareToggle"
-                                type="button"
-                                class="resultCompareToggle resultIconBtn"
-                                aria-label="Compare with the original photo"
-                                aria-pressed="false"
-                                title="Compare with the original photo"
-                                hidden
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <rect x="3" y="5" width="18" height="14" rx="2" />
-                                  <line x1="12" y1="5" x2="12" y2="19" />
-                                  <polyline points="7 10 5 12 7 14" />
-                                  <polyline points="17 10 19 12 17 14" />
-                                </svg>
-                              </button>
-                              <button
-                                id="resultEditToggle"
-                                type="button"
-                                class="resultEditToggle resultIconBtn"
-                                aria-label="Retouch the cut-out"
-                                title="Retouch the cut-out"
-                                hidden
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="M12 20h9" />
-                                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
-                                </svg>
-                              </button>
-                              <button
-                                id="cropButton"
-                                type="button"
-                                class="resultIconBtn"
-                                aria-label="Crop the cut-out"
-                                title="Crop"
-                                hidden
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="M6 2v14a2 2 0 0 0 2 2h14" />
-                                  <path d="M18 22V8a2 2 0 0 0-2-2H2" />
-                                </svg>
-                              </button>
-                              <button
-                                id="resizeButton"
-                                type="button"
-                                class="resultIconBtn"
-                                aria-label="Resize the cut-out"
-                                title="Resize"
-                                hidden
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <polyline points="15 3 21 3 21 9" />
-                                  <polyline points="9 21 3 21 3 15" />
-                                  <line x1="21" x2="14" y1="3" y2="10" />
-                                  <line x1="3" x2="10" y1="21" y2="14" />
-                                </svg>
-                              </button>
-                              <span class="toolbarSep" aria-hidden="true"></span>
-                              <button
-                                id="bgColorButton"
-                                type="button"
-                                class="bgColorButton resultIconBtn"
-                                aria-haspopup="dialog"
-                                aria-expanded="false"
-                                aria-label="Background colour"
-                                title="Background colour"
-                              >
-                                <span id="bgColorSwatch" class="colorButtonSwatch" aria-hidden="true"></span>
-                              </button>
-                              <button
-                                id="downloadMenuBtn"
-                                type="button"
-                                class="resultIconBtn"
-                                aria-haspopup="menu"
-                                aria-expanded="false"
-                                aria-controls="downloadMenu"
-                                aria-label="Download options"
-                                title="Download"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="M4 16v1a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1" />
-                                  <path d="m8 11 4 4 4-4" />
-                                  <path d="M12 4v11" />
-                                </svg>
-                              </button>
-                              <span class="toolbarSep" aria-hidden="true"></span>
-                              <button
-                                id="photoSidebarToggle"
-                                type="button"
-                                class="resultIconBtn photoSidebarToggle"
-                                aria-label="Show or hide the photo tools"
-                                aria-pressed="true"
-                                aria-controls="photoSidebar"
-                                title="Show or hide the photo tools"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <rect x="3" y="4" width="18" height="16" rx="2" />
-                                  <path d="M15 4v16" />
-                                </svg>
-                              </button>
-                            </div>
-                          </div>
                           <div class="photoStageShell">
                             <div id="photoRulerLeft" class="photoRuler photoRulerLeft" aria-hidden="true"></div>
                             <div class="photoStageWrap">
@@ -2003,52 +2165,72 @@
                         <aside id="photoSidebar" class="photoSidebar" aria-label="Editor tools" data-collapsed="false">
                           <div class="photoSidebarHead">
                             <span class="photoSidebarTitle">Editor Tools</span>
-                            <button
-                              id="photoSidebarCollapse"
-                              type="button"
-                              class="photoSidebarCollapse"
-                              aria-label="Collapse photo tools"
-                              title="Collapse photo tools"
-                            >
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                <path d="m15 6-6 6 6 6" />
-                              </svg>
-                            </button>
+                            <div class="photoSidebarHeadActions">
+                              <button
+                                id="photoSidebarReload"
+                                type="button"
+                                class="photoSidebarClose photoSidebarReload"
+                                aria-label="Reload scene images"
+                                title="Reload scene images"
+                              >
+                                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-refresh" /></svg>
+                              </button>
+                              <button
+                                id="photoSidebarClose"
+                                type="button"
+                                class="photoSidebarClose"
+                                aria-label="Close photo tools"
+                                title="Close photo tools"
+                              >
+                                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-close" /></svg>
+                              </button>
+                            </div>
+                          </div>
+                          <div
+                            id="photoSidebarResize"
+                            class="photoSidebarResize"
+                            role="separator"
+                            aria-orientation="horizontal"
+                            aria-label="Resize photo tools panel"
+                            tabindex="0"
+                            title="Drag to resize the photo tools panel"
+                          >
+                            <span class="photoSidebarResizeGrip" aria-hidden="true"></span>
                           </div>
                           <div class="photoSidebarBody">
                             <details id="sidebarLayersAcc" class="studioToolAcc" open>
                               <summary class="studioToolAccHead">
                                 <span class="studioToolIcon" aria-hidden="true">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="m12 3 9 5-9 5-9-5 9-5Z" />
-                                    <path d="m3 12 9 5 9-5" />
-                                    <path d="m3 17 9 5 9-5" />
-                                  </svg>
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-layers" /></svg>
                                 </span>
                                 <span class="studioToolTitle">Layers</span>
-                                <span id="sidebarLayersState" class="studioToolState">2 / 5</span>
-                                <svg class="studioToolChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="m6 9 6 6 6-6" />
-                                </svg>
+                                <span id="sidebarLayersState" class="studioToolState">2 / 2</span>
+                                <svg class="studioToolChevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-down" /></svg>
                               </summary>
                               <div class="studioToolAccBody">
                                 <div class="photoLayerList" role="group" aria-label="Layer visibility">
-                                  <div class="photoLayerRow" data-layer="effects" data-visible="false">
+                                  <div class="photoLayerRow" data-layer="text" data-visible="true" hidden>
                                     <button
-                                      id="layerEffectsToggle"
+                                      id="photoLayerTextToggle"
                                       type="button"
                                       class="photoLayerEye"
-                                      aria-pressed="false"
-                                      aria-label="Enable photography effect layer"
-                                      title="Toggle photography effect layer"
+                                      aria-pressed="true"
+                                      aria-label="Hide text layer"
+                                      title="Toggle text layer"
                                     >
-                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                      </svg>
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-eye" /></svg>
                                     </button>
-                                    <span class="photoLayerSwatch photoLayerSwatchEffects" aria-hidden="true"></span>
-                                    <span class="photoLayerName">Photography Effect</span>
+                                    <span class="photoLayerSwatch photoLayerSwatchText" aria-hidden="true">T</span>
+                                    <span class="photoLayerName">Text</span>
+                                    <button
+                                      id="photoLayerTextEdit"
+                                      type="button"
+                                      class="photoLayerEdit"
+                                      aria-label="Edit text layer"
+                                      title="Edit text"
+                                    >
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-pencil" /></svg>
+                                    </button>
                                   </div>
                                   <div class="photoLayerRow" data-layer="product" data-visible="true">
                                     <button
@@ -2059,17 +2241,28 @@
                                       aria-label="Hide product"
                                       title="Toggle product layer"
                                     >
-                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                      </svg>
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-eye" /></svg>
                                     </button>
                                     <span class="photoLayerSwatch photoLayerSwatchProduct" aria-hidden="true">
                                       <img id="photoLayerThumb" alt="" />
                                     </span>
                                     <span class="photoLayerName">Product</span>
                                   </div>
-                                  <div class="photoLayerRow" data-layer="shadow" data-visible="false">
+                                  <div class="photoLayerRow" data-layer="effects" data-visible="false" hidden>
+                                    <button
+                                      id="layerEffectsToggle"
+                                      type="button"
+                                      class="photoLayerEye"
+                                      aria-pressed="false"
+                                      aria-label="Enable photography effect layer"
+                                      title="Toggle photography effect layer"
+                                    >
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-eye" /></svg>
+                                    </button>
+                                    <span class="photoLayerSwatch photoLayerSwatchEffects" aria-hidden="true"></span>
+                                    <span class="photoLayerName">Photography Effect</span>
+                                  </div>
+                                  <div class="photoLayerRow" data-layer="shadow" data-visible="false" hidden>
                                     <button
                                       id="layerShadowToggle"
                                       type="button"
@@ -2078,15 +2271,12 @@
                                       aria-label="Enable shadow layer"
                                       title="Toggle shadow layer"
                                     >
-                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                      </svg>
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-eye" /></svg>
                                     </button>
                                     <span class="photoLayerSwatch photoLayerSwatchShadow" aria-hidden="true"></span>
                                     <span class="photoLayerName">Shadow</span>
                                   </div>
-                                  <div class="photoLayerRow" data-layer="scene" data-visible="false">
+                                  <div class="photoLayerRow" data-layer="scene" data-visible="false" hidden>
                                     <button
                                       id="layerSceneToggle"
                                       type="button"
@@ -2095,13 +2285,19 @@
                                       aria-label="Enable scene layer"
                                       title="Toggle scene layer"
                                     >
-                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                      </svg>
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-eye" /></svg>
                                     </button>
-                                    <span class="photoLayerSwatch photoLayerSwatchScene" aria-hidden="true"></span>
+                                    <span class="photoLayerSwatch photoLayerSwatchScene" aria-hidden="true"><img id="photoLayerSceneThumb" alt="" /></span>
                                     <span class="photoLayerName">Scene</span>
+                                    <button
+                                      id="photoLayerSceneEdit"
+                                      type="button"
+                                      class="photoLayerEdit"
+                                      aria-label="Edit scene layer"
+                                      title="Edit scene"
+                                    >
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-pencil" /></svg>
+                                    </button>
                                   </div>
                                   <div class="photoLayerRow" data-layer="background" data-visible="true">
                                     <button
@@ -2112,10 +2308,7 @@
                                       aria-label="Hide transparent background"
                                       title="Toggle background layer"
                                     >
-                                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-                                        <circle cx="12" cy="12" r="3" />
-                                      </svg>
+                                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-eye" /></svg>
                                     </button>
                                     <span class="photoLayerSwatch photoLayerSwatchBg" aria-hidden="true"></span>
                                     <span class="photoLayerName">Background</span>
@@ -2124,22 +2317,14 @@
                               </div>
                             </details>
 
-                            <section id="photoToolPanel" class="photoToolPanel" aria-label="Photo tool" hidden></section>
-
                             <details id="sidebarSceneAcc" class="studioToolAcc">
                               <summary class="studioToolAccHead">
                                 <span class="studioToolIcon" aria-hidden="true">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                                    <circle cx="8.5" cy="8.5" r="1.5" />
-                                    <path d="m21 15-5-5L5 21" />
-                                  </svg>
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-scene" /></svg>
                                 </span>
                                 <span class="studioToolTitle">Scene</span>
                                 <span id="sidebarSceneState" class="studioToolState">Off</span>
-                                <svg class="studioToolChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="m6 9 6 6 6-6" />
-                                </svg>
+                                <svg class="studioToolChevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-down" /></svg>
                               </summary>
                               <div class="studioToolAccBody studioToolAccBody--scene">
                                 <div id="sceneEditor"></div>
@@ -2151,16 +2336,11 @@
                             <details id="sidebarShadowAcc" class="studioToolAcc">
                               <summary class="studioToolAccHead">
                                 <span class="studioToolIcon" aria-hidden="true">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                    <circle cx="12" cy="12" r="7.5" />
-                                    <path d="M4.5 19.5h15" opacity=".55" />
-                                  </svg>
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-shadow" /></svg>
                                 </span>
                                 <span class="studioToolTitle">Shadow</span>
                                 <span id="sidebarShadowState" class="studioToolState">Off</span>
-                                <svg class="studioToolChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="m6 9 6 6 6-6" />
-                                </svg>
+                                <svg class="studioToolChevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-down" /></svg>
                               </summary>
                               <div class="studioToolAccBody">
                                 <div id="sceneMenuShadow" class="sceneMenu"></div>
@@ -2170,16 +2350,11 @@
                             <details id="sidebarEffectsAcc" class="studioToolAcc">
                               <summary class="studioToolAccHead">
                                 <span class="studioToolIcon" aria-hidden="true">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
-                                    <circle cx="12" cy="12" r="3.2" />
-                                  </svg>
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-effects" /></svg>
                                 </span>
                                 <span class="studioToolTitle">Photography Effects</span>
                                 <span id="sidebarEffectsState" class="studioToolState">Off</span>
-                                <svg class="studioToolChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="m6 9 6 6 6-6" />
-                                </svg>
+                                <svg class="studioToolChevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-down" /></svg>
                               </summary>
                               <div class="studioToolAccBody">
                                 <div id="sceneMenuEffects" class="sceneMenu sceneMenuEffects"></div>
@@ -2189,17 +2364,11 @@
                             <details id="sidebarExportAcc" class="studioToolAcc">
                               <summary class="studioToolAccHead">
                                 <span class="studioToolIcon" aria-hidden="true">
-                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                    <polyline points="7 10 12 15 17 10" />
-                                    <line x1="12" y1="15" x2="12" y2="3" />
-                                  </svg>
+                                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
                                 </span>
                                 <span class="studioToolTitle">Export</span>
                                 <span class="studioToolState">Custom · Platform</span>
-                                <svg class="studioToolChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                  <path d="m6 9 6 6 6-6" />
-                                </svg>
+                                <svg class="studioToolChevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-chevron-down" /></svg>
                               </summary>
                               <div class="studioToolAccBody">
                                 <div id="socialPanel"></div>
@@ -2207,11 +2376,16 @@
                             </details>
                           </div>
                         </aside>
+
+                        <aside id="photoActionDock" class="photoActionDock" aria-label="Active photo tool" hidden>
+                          <section id="photoToolPanel" class="photoToolPanel" aria-label="Photo tool" hidden></section>
+                          <section id="photoTextPanel" class="photoToolPanel" aria-label="Text tool" hidden></section>
+                        </aside>
                       </div>
                     </div>
                   </div>
 
-                  <!-- Library Tab: up to 5 session photos -->
+                  <!-- Library Tab: session photos -->
                   <div id="panelLibrary" class="editorPanel" role="tabpanel" aria-labelledby="tabLibrary" hidden>
                     <div class="libraryPanel">
                       <input id="libraryFileInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden />
@@ -2221,60 +2395,33 @@
                             <input id="librarySelectAll" type="checkbox" aria-label="Select all items" />
                           </label>
                           <div class="libraryFilterWrap" title="Filter by name">
-                            <svg class="libraryFilterIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-                            </svg>
+                            <svg class="libraryFilterIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-search" /></svg>
                             <input id="libraryFilter" type="search" placeholder="Filter by name..." autocomplete="off" aria-label="Filter by name" />
                           </div>
                         </div>
                         <div class="libraryToolbarRight">
-                          <span id="libraryCountBadge" class="libraryCountBadge" aria-live="polite">0 / 5</span>
-                          <button id="libraryAddImages" type="button" class="libraryIconBtn" aria-label="Add images (max 5)" title="Add images (max 5)">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <rect x="3" y="3" width="6.5" height="6.5" rx="1.4" />
-                              <rect x="3" y="14.5" width="6.5" height="6.5" rx="1.4" />
-                              <rect x="14.5" y="3" width="6.5" height="6.5" rx="1.4" />
-                              <path d="M17.75 13.4v7M14.25 16.9h7" />
-                            </svg>
+                          <button id="libraryAddImages" type="button" class="libraryIconBtn" aria-label="Add images" title="Add images">
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-grid-plus" /></svg>
                           </button>
                           <button id="librarySendAutomation" type="button" class="librarySendBtn" aria-label="Send selected to Automation" title="Send selected to Automation" disabled>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M5 12h14" /><path d="m13 6 6 6-6 6" />
+                            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                              <use href="#icon-automation-tab" />
                             </svg>
-                            <span>To Automation</span>
                           </button>
                           <button id="libraryExportSelected" type="button" class="libraryIconBtn" aria-label="Export selected as ZIP" disabled title="Export selected as ZIP">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                              <polyline points="7 10 12 15 17 10" />
-                              <line x1="12" y1="15" x2="12" y2="3" />
-                            </svg>
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
                           </button>
                           <button id="libraryClear" type="button" class="libraryIconBtn" aria-label="Delete selected" title="Delete selected" disabled>
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <polyline points="3 6 5 6 21 6" />
-                              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                            </svg>
+                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-trash" /></svg>
                           </button>
                         </div>
                       </div>
                       <div id="libraryGrid" class="libraryGrid"></div>
                       <div id="libraryEmpty" class="emptyState">
-                        <div class="bulkSlotGrid" role="group" aria-label="Add up to 5 photos">
-                          <button id="libraryEmptyPick" type="button" class="bulkSlot bulkSlot--add" aria-label="Add up to 5 images" title="Add up to 5 images">
-                            <svg class="bulkSlotGlyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <rect x="3" y="3" width="6.5" height="6.5" rx="1.4" />
-                              <rect x="3" y="14.5" width="6.5" height="6.5" rx="1.4" />
-                              <rect x="14.5" y="3" width="6.5" height="6.5" rx="1.4" />
-                              <path d="M17.75 13.4v7M14.25 16.9h7" />
-                            </svg>
+                        <button id="libraryEmptyPick" type="button" class="bulkSlot bulkSlot--add" aria-label="Add images" title="Add images">
+                            <svg class="bulkSlotGlyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-grid-plus" /></svg>
                           </button>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                          <span class="bulkSlot" aria-hidden="true"></span>
-                        </div>
-                        <p id="libraryEmptyText" class="emptyStateText">Add up to 5 images, then click the edit icon on any card to open it in Photo.</p>
+                        <p id="libraryEmptyText" class="emptyStateText">Add images, then click the edit icon on any card to open it in Photo.</p>
                       </div>
                     </div>
                   </div>
@@ -2293,16 +2440,10 @@
 
                       <div class="retouchGroup" role="group" aria-label="Brush tool">
                         <button id="retouchRestore" type="button" class="retouchIconBtn" aria-pressed="true" title="Restore" aria-label="Restore">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <circle cx="12" cy="12" r="9" />
-                            <path d="M12 8v8M8 12h8" />
-                          </svg>
+                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-restore" /></svg>
                         </button>
                         <button id="retouchErase" type="button" class="retouchIconBtn" aria-pressed="false" title="Erase" aria-label="Erase">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
-                            <path d="M22 21H7" /><path d="m5 11 9 9" />
-                          </svg>
+                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-erase" /></svg>
                         </button>
                       </div>
 
@@ -2310,34 +2451,23 @@
 
                       <div class="retouchGroup">
                         <button id="retouchBrushToggle" type="button" class="retouchIconBtn" aria-haspopup="true" aria-expanded="false" title="Brush settings" aria-label="Brush settings">
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" />
-                            <line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" />
-                            <line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" />
-                            <line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" />
-                          </svg>
+                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-brush-sliders" /></svg>
                         </button>
                       </div>
 
                       <span class="retouchDivider" aria-hidden="true"></span>
 
                       <button id="retouchAutoCleanup" type="button" class="retouchIconBtn" title="Auto color contour cleanup" aria-label="Auto color contour cleanup">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
-                        </svg>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-cleanup" /></svg>
                       </button>
 
                       <span class="retouchDivider" aria-hidden="true"></span>
 
                       <button id="retouchUndo" type="button" class="retouchIconBtn" disabled title="Undo" aria-label="Undo">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
-                        </svg>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-undo" /></svg>
                       </button>
                       <button id="retouchRedo" type="button" class="retouchIconBtn" disabled title="Redo" aria-label="Redo">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <path d="m15 14 5-5-5-5" /><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13" />
-                        </svg>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-redo" /></svg>
                       </button>
 
                     </div>
@@ -2346,14 +2476,10 @@
                     <div class="retouchActions">
                       <span class="retouchDivider" aria-hidden="true"></span>
                       <button id="retouchCancel" type="button" class="retouchIconBtn" title="Cancel" aria-label="Cancel">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-                        </svg>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-close" /></svg>
                       </button>
                       <button id="retouchSave" type="button" class="retouchIconBtn retouchSave" title="Save" aria-label="Save">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                          <path d="M20 6 9 17l-5-5" />
-                        </svg>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-check" /></svg>
                       </button>
                     </div>
                     <span id="retouchHintText" class="retouchHint">Edits the mask only.</span>
@@ -2391,16 +2517,12 @@
               <div class="consoleHead">
                 <div class="flex items-center gap-2 min-w-0">
                   <span id="consoleHeadIcon" class="consoleHeadIcon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" />
-                    </svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-console" /></svg>
                   </span>
                   <h3 class="text-sm font-semibold text-slate-800">Console</h3>
                   <span class="privacyAnchor">
                     <button id="privacyToggle" type="button" class="privacyToggle" aria-expanded="false" aria-controls="privacyStatement" aria-label="Show privacy statement" title="Zero-upload privacy">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                      </svg>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-shield-check" /></svg>
                     </button>
                     <div id="privacyStatement" class="privacyStatement" hidden>
                       <h5 class="text-xs font-bold text-slate-900">Zero-Upload Privacy Assurance</h5>
@@ -2418,21 +2540,26 @@
                     aria-controls="qualityReportModal"
                     title="Report a quality problem"
                   >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M12 9v4" /><path d="M12 17h.01" />
-                      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
-                    </svg>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-warning" /></svg>
                     <span class="reportProblemLabel">Report a quality problem</span>
                   </button>
                 </div>
                 <div class="flex items-center gap-2">
+                  <button
+                    id="enginePill"
+                    type="button"
+                    class="aiModelPill consoleEnginePill"
+                    aria-label="Execution runtime status"
+                    title="Toggle the runtime label and live usage"
+                  >
+                    <span id="enginePillDot" class="aiModelPillDot" aria-hidden="true"></span>
+                    <span id="enginePillLabel" class="aiModelPillLabel">CPU</span>
+                  </button>
                   <button id="copyReport" type="button" class="copyReportBtn" title="Copy a diagnostic report for support" aria-label="Copy diagnostic report">
                     Copy report
                   </button>
                   <button id="consoleClose" type="button" class="consoleCloseBtn" aria-label="Hide console" title="Hide console">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-                      <line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" />
-                    </svg>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-close" /></svg>
                   </button>
                 </div>
               </div>
@@ -2456,11 +2583,7 @@
           <select id="exportFormatSelect" class="downloadMenuSelect" aria-label="Image type"></select>
         </label>
         <a id="downloadImage" class="downloadMenuAction" download hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M4 16v1a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-1" />
-            <path d="m8 11 4 4 4-4" />
-            <path d="M12 4v11" />
-          </svg>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><use href="#icon-download" /></svg>
           <span id="downloadImageLabel">Download</span>
         </a>
       </div>
@@ -2499,7 +2622,7 @@
             <h4 id="reportModalTitle" class="reportModalTitle">Report a quality problem</h4>
             <p class="reportModalSub">Tell us what went wrong. No name or email is collected.</p>
           </div>
-          <button id="reportClose" type="button" class="reportCloseBtn" data-report-close aria-label="Close report form">×</button>
+          <button id="reportClose" type="button" class="reportCloseBtn" data-report-close aria-label="Close report form"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#icon-close" /></svg></button>
         </div>
 
         <div class="reportField">

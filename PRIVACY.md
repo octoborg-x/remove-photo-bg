@@ -79,8 +79,11 @@ is in `PHASE1_REPORT.md` §4.
 ## Upload limits
 
 - Accepted formats: JPEG, PNG, WebP (MIME checked, extension never trusted).
-- **20 MB** maximum file size; **4096 px** maximum longest side. Both are
-  disclosed in the UI and enforced before/after decoding.
+- **20 MB** maximum file size on phones and **50 MB** on desktops; **4096 px**
+  maximum longest side. Both are disclosed in the UI and enforced before and
+  after decoding. The declared dimensions are read from the file header before
+  decoding, so a small file that would decode to enormous dimensions is rejected
+  before the browser allocates it.
 - A photo larger than the device's source cap is reduced on this device before
   it is read into memory (4096 px on desktop; 3072 px on a phone, or 2048 px on
   a phone reporting ≤ 2 GB of memory). The Console states the reduction, and the

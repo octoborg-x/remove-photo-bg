@@ -642,6 +642,12 @@ Rules:
 
 ### 5.8 Current-asset migration
 
+> Status note (2026-12-27): the owner chose to keep the existing C-and-diamond
+> figure. The app now uses the retained PNG lockups for the header, footer and
+> Studio mark, and the favicon/Apple/PWA set is generated from that same C mark.
+> The package SVG brand masters are not installed; do not add a second brand
+> mark without an owner decision.
+
 The current repo has these brand assets:
 
 ```text

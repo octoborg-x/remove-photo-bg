@@ -29,9 +29,12 @@ than pasting paths into components. The Photo tab uses `#icon-photo-tab` and
 Automation uses `#icon-automation-tab`; `#icon-photo` is the plain photo glyph
 and `#icon-automation` remains a compatibility alias. The v1.0.0 masters,
 manifest and contact sheet live in `docs/icon-manifest.json`,
-`docs/icon-system-contact-sheet.png`, and the icon brief. Brand SVGs are in
-`public/assets/brand/` with the PNG fallbacks beside them; the shell, favicon,
-Apple touch icon and PWA manifest all point at the self-hosted assets.
+`docs/icon-system-contact-sheet.png`, and the icon brief. The runtime header,
+footer and Studio mark use the retained C-and-diamond PNG lockups in
+`public/assets/brand/` (`smartcutai-lockup.png`, `smartcutai-mark.png`, etc.);
+do not add a second SVG brand mark there without an owner decision. The
+favicon, Apple touch icon and PWA icons are generated from that same C mark, and
+the shell, favicon and manifest all point at self-hosted assets.
 
 ## Studio chrome
 

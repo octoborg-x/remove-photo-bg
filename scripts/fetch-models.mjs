@@ -1,7 +1,7 @@
 // Downloads the pinned ground-truth/background-removal ONNX artifacts and
 // verifies their SHA-256 before writing the model manifest.
 //
-// All models are served from the Octoborg/remove-photo-bg Hugging Face space
+// All models are served from the Octoborg/remove-photo-bg Hugging Face model repo
 // (free hosting, CORS-enabled), which is exactly what the deployed service
 // worker proxies (VITE_ASSET_BASE). Every artifact is pinned by URL and SHA-256;
 // the generated `public/models-manifest.json` is the single source of truth the
@@ -41,10 +41,10 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 
-// All model files live under `models/` in the HF space so the deployed service
-// worker (which only proxies `models/` and `wasm/`) serves them the same way
-// the local build does.
-const HF_SPACE = 'https://huggingface.co/spaces/Octoborg/remove-photo-bg/resolve/main';
+// All model files live under `models/` in the HF model repo so the deployed
+// service worker (which only proxies `models/` and `wasm/`) serves them the same
+// way the local build does.
+const HF_ASSET_BASE = 'https://huggingface.co/Octoborg/remove-photo-bg/resolve/main';
 
 const MODELS = [
   {
@@ -55,7 +55,7 @@ const MODELS = [
     id: 'birefnet-lite-engine-512-int8-fp16',
     aliases: ['qmix-cut-512'],
     file: 'models/model_512_int8_fp16.onnx',
-    url: `${HF_SPACE}/models/model_512_int8_fp16.onnx`,
+    url: `${HF_ASSET_BASE}/models/model_512_int8_fp16.onnx`,
     size: 60763193,
     sha256: '10f1cf12d614b8b9db8a8dc9183c8525cbf6e020bb230e9b15daaf127012bc26',
     label: 'Background Model 512 (INT8/FP16)',

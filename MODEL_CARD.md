@@ -38,7 +38,7 @@ Current record for the model served by this project. See also
   **weight-only quantised storage materialised back to fp32 compute**, so the
   runtime kernels, the input/output contract, and the model behaviour are
   unchanged; only the on-disk size differs. It is served from the
-  `Octoborg/remove-photo-bg` Hugging Face Space and pinned by SHA-256 in
+  `Octoborg/remove-photo-bg` Hugging Face model repo and pinned by SHA-256 in
   `public/models-manifest.json`.
 
   | id (manifest) | file | size | method | role |
@@ -116,7 +116,7 @@ question about training data has been adjudicated. Date checked: 2026-10-24
 
 ## Distribution note
 
-- Served from the `Octoborg/remove-photo-bg` Hugging Face Space and proxied
+- Served from the `Octoborg/remove-photo-bg` Hugging Face model repo and proxied
   same-origin by the app's service worker; the WASM runtime ships same-origin
   from the app itself.
 - Re-downloadable and verifiable via `npm run fetch-models` (fails on SHA-256 mismatch).

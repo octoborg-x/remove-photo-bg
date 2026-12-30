@@ -494,7 +494,7 @@ Deploy (one-time manual steps in the dashboard):
 3. Framework preset: **Vite** (or leave auto-detect). Build command will be
    `npm run vercel:build` (from `vercel.json`), output `dist`.
 4. **Add an environment variable**: `VITE_ASSET_BASE =
-   https://huggingface.co/spaces/Octoborg/remove-photo-bg/resolve/main/`.
+   https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/`.
    Without it the app compiles `ASSET_BASE=''` and tries to fetch
    `/models/*.onnx` same-origin, which fails — see `src/asset-cache.ts`.
 5. **Deploy**; the build runs `fetch-models --webgpu --no-models` (bakes the

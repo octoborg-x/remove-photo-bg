@@ -9,12 +9,12 @@ worker.
 | Artifact | Location | Reason |
 |---|---|---|
 | App shell and WebGPU-capable ONNX Runtime assets | Vercel | Same-origin delivery supports the threaded runtime and cross-origin isolation headers. |
-| Model weights | Hugging Face Space: `Octoborg/remove-photo-bg` | Keeps large model files out of the application build; the service worker fetches and caches the selected model. |
+| Model weights | Hugging Face model repo: `Octoborg/remove-photo-bg` | Keeps large model files out of the application build; the service worker fetches and caches the selected model. |
 
 The Hugging Face base URL is:
 
 ```text
-https://huggingface.co/spaces/Octoborg/remove-photo-bg/resolve/main/
+https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/
 ```
 
 ## Branch deployments and domains
@@ -53,7 +53,7 @@ do the same from the CLI.
 4. Set the project environment variable:
 
    ```text
-   VITE_ASSET_BASE=https://huggingface.co/spaces/Octoborg/remove-photo-bg/resolve/main/
+   VITE_ASSET_BASE=https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/
    ```
 
 5. Add the domains from the table above (production domain plus one branch

@@ -1,8 +1,11 @@
 // The VIP model pack catalogue. Every entry is a real, openly licensed ONNX
-// artifact published on Hugging Face, pinned by byte size and SHA-256. The
-// engine sidebar lets a Free account download a pack to this device for free;
-// once cached it becomes the active model. Nothing is uploaded: inference runs
-// in the same browser worker as the free model.
+// artifact published on Hugging Face, pinned by byte size and SHA-256. The bytes
+// are mirrored under `models/vip/` in this project's own model repo
+// (Octoborg/remove-photo-bg) and `url` is that mirror; `sourceUrl` keeps the
+// upstream repository the mirror was taken from. The engine sidebar lets a Free
+// account download a pack to this device for free; once cached it becomes the
+// active model. Nothing is uploaded: inference runs in the same browser worker as
+// the free model.
 //
 // The byte figures are the exact published artifact sizes and the SHA-256 values
 // are the Hugging Face LFS object ids, so the worker's existing integrity check
@@ -53,7 +56,7 @@ export const VIP_MODELS: readonly VipModelPlan[] = [
     weightsBytes: 471320622,
     peakRamBytes: 3072 * MB,
     execution: 'browser-wasm',
-    url: 'https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/main/model_fp16.onnx',
+    url: 'https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/models/vip/birefnet-hr-matting-2048-fp16.onnx',
     sha256: 'c0216070c15542b7197bcf13eb3ea07af0fc5595c591037b7c9766c3cc6470f0',
     license: 'MIT',
     sourceLabel: 'PinkPixel/birefnet-hr-matting-onnx',
@@ -72,7 +75,7 @@ export const VIP_MODELS: readonly VipModelPlan[] = [
     weightsBytes: 489666272,
     peakRamBytes: 2450 * MB,
     execution: 'browser-wasm',
-    url: 'https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/main/onnx/model_fp16.onnx',
+    url: 'https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/models/vip/birefnet-general-1024-fp16.onnx',
     sha256: '3654c741eb80bd926ada8fed1713b506ccf8d30eb1f6487e87eb9f234f33df09',
     license: 'MIT',
     sourceLabel: 'onnx-community/BiRefNet-ONNX',
@@ -91,7 +94,7 @@ export const VIP_MODELS: readonly VipModelPlan[] = [
     weightsBytes: 222932053,
     peakRamBytes: 1220 * MB,
     execution: 'browser-wasm',
-    url: 'https://huggingface.co/moonbox-dev/BEN2-ONNX/resolve/main/fp16/model.onnx',
+    url: 'https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/models/vip/ben2-base-1024-fp16.onnx',
     sha256: '22cea62108ff53b7ccc20f7a008bf30494228d84b1687f29ecbe76936a998101',
     license: 'MIT',
     sourceLabel: 'moonbox-dev/BEN2-ONNX',
@@ -110,7 +113,7 @@ export const VIP_MODELS: readonly VipModelPlan[] = [
     weightsBytes: 114538221,
     peakRamBytes: 980 * MB,
     execution: 'browser-wasm',
-    url: 'https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model_fp16.onnx',
+    url: 'https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/models/vip/birefnet-lite-1024-fp16.onnx',
     sha256: 'd39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402',
     license: 'MIT',
     sourceLabel: 'onnx-community/BiRefNet_lite-ONNX',

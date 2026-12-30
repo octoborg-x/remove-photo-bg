@@ -161,7 +161,7 @@ Only **Photo tab is active** (others hidden with `data-empty-tab="true"`):
 | Output | Probability map (0-1) |
 | Default | Yes |
 | License | Apache-2.0 (from BiRefNet) |
-| Source | Hugging Face: `Octoborg/remove-photo-bg` space |
+| Source | Hugging Face model repo: `Octoborg/remove-photo-bg` |
 
 ### 4.2 WASM Runtime Assets
 

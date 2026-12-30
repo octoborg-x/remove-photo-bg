@@ -10,7 +10,7 @@ Cases 1–8 were produced by running the **shipped model** (`qmix-cut-512`, `mod
 python3 -m pip install onnxruntime pillow numpy
 # the shipped artefact (sha256 10f1cf12…)
 curl -L -o /tmp/model.onnx \
-  https://huggingface.co/spaces/Octoborg/remove-photo-bg/resolve/main/models/model_512_int8_fp16.onnx
+  https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/models/model_512_int8_fp16.onnx
 python3 scripts/eval/build-failure-gallery.py --model /tmp/model.onnx
 ```
 

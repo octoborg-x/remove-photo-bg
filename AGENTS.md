@@ -60,6 +60,49 @@ browser's local GPU, so a tunnel from a GPU-less machine cannot test it** — ru
 GPU host. `scripts/colab-webgpu.sh` scripts the whole Colab T4 run (drivers, flags,
 build, eval). See README "WebGPU on a real GPU".
 
+## Deployment, Worker and VIP billing
+
+The site deploys as **one Cloudflare Worker** (`src/worker-entry.ts`), not as a
+static Vercel project. The Worker serves `dist/` through `env.ASSETS` and owns
+`/api/*`; `run_worker_first = ["/api/*"]` in `wrangler.toml` is what keeps the SPA
+fallback from swallowing an API 404. Inference still runs only in the browser:
+there is no server-side inference, upload bucket, queue or result store, and the
+`no-upload-path` test still enforces that (the only network writes are text-only
+JSON from `src/adapters/billing/` and `src/features/analytics/`).
+
+`npm run cf:build` = `vite build` + legal docs + `scripts/write-headers.mjs`
+(generates `public/_headers` with COOP/COEP and the CSP) + `strip-large-assets`.
+Deploy with `npm run cf:deploy`; `cf:deploy:preview` targets `[env.preview]`.
+D1 schema lives in `migrations/` (`cf:d1:migrate:*`), and `schema.sql` is the
+readable reference copy — keep the two in sync.
+
+VIP packs are the one enforceable gate: the ONNX bytes sit in a private R2 bucket
+(`MODEL_ASSETS`) and `src/worker/model-gate.ts` is the only reader. `GET
+/api/v1/models/:modelId` checks the entitlement and returns a single-use token;
+`GET /api/v1/models/:modelId/file?token=…` streams the bytes and spends the token
+only after the final byte, so a multi-Range resume still works. The client uses
+`/api/v1/models/<id>/file` as the **stable on-device cache key** and the token URL
+only as the one-shot fetch target (`pendingModelDirectUrl` in `main.ts`), which is
+why a re-download hits the same cache entry. `npm run models:upload` puts the
+packs in R2 and refuses to upload bytes whose SHA-256 does not match the
+catalogue.
+
+Pricing is `src/domain/pricing/packs.ts`: three one-time packs plus
+`STUDIO_MONTHLY`. Billing is PayPal only — Orders for a pack, Subscriptions for
+the monthly tier — behind `src/adapters/billing/` (`client.ts` is the browser
+side, `paypal-provider.ts` the server side). The Worker's webhook is the only
+writer of entitlements and subscription state, and it verifies the signature
+before trusting anything. Access rules are pure and unit-tested in
+`src/domain/entitlements/access.ts`: a lapsed pack or subscription stops granting
+*new* downloads, while a model already downloaded keeps working.
+
+The account id is a per-device UUID in `localStorage`, sent as `X-Account-Id`. It
+is **not authentication**; it is the seam where real sessions go later. Every
+client call is best-effort: with no API (plain `vite dev`, static preview) the
+Automation tab stays available and VIP packs fall back to the public demo URLs, so
+a missing backend never takes a feature away. Setup checklists are
+`docs/operations/PAYPAL_SETUP.md` and `docs/operations/DEPLOYMENT_RUNBOOK.md`.
+
 ## Analytics & quality reporting
 
 Privacy-first product analytics live in `src/features/analytics/` (consent-gated,

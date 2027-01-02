@@ -64,8 +64,12 @@ describe('self-hosted assets (no third-party resource loads)', () => {
     expect(headers).toMatch(/font-src 'self'/);
     expect(headers).toMatch(/style-src 'self' 'unsafe-inline'"/);
 
-    const vercel = read('vercel.json');
-    expect(vercel).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/);
-    expect(vercel).toMatch(/font-src 'self'/);
+    // Cloudflare Workers serves the build's `_headers`; write-headers.mjs fills
+    // its `/*` block with the CSP at build time, so the template itself must
+    // carry the cross-origin isolation the threaded WASM runtime needs.
+    const served = read('public/_headers');
+    expect(served).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com/);
+    expect(served).toMatch(/Cross-Origin-Embedder-Policy: require-corp/);
+    expect(served).toMatch(/Cross-Origin-Opener-Policy: same-origin/);
   });
 });

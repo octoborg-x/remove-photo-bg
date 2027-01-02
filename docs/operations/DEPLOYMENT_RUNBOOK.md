@@ -1,271 +1,118 @@
-# Deployment Runbook
+# Deployment runbook — Cloudflare Workers
 
-Step-by-step deployment procedures for SmartCut AI Background Remover.
+SmartCutAI ships as **one Cloudflare Worker** that serves the built Vite app from
+static assets and adds three small APIs: PayPal checkout, the entitlement
+summary, and the gated VIP model download. Inference runs in the browser; there
+is no server-side inference, upload bucket, queue or result store.
 
-## Prerequisites
+`wrangler.toml` is the source of truth for bindings. This page is the sequence to
+stand a deployment up from zero.
 
-### Cloudflare Account Setup
+## 1. Prerequisites
 
-1. **Account created** with Workers, Pages, R2, D1, Queues enabled
-2. **Custom domain** `smartcut-ai.com` added to Cloudflare DNS
-3. **Wrangler authenticated**: `wrangler login`
-4. **API token** created with permissions:
-   - Account: Workers Scripts, Pages, R2, D1, Queues
-   - Zone: DNS Read (for custom domain)
+- [ ] Node 20+ and `npm ci`
+- [ ] A Cloudflare account with Workers, D1 and R2 enabled
+- [ ] `npx wrangler login` (or `CLOUDFLARE_API_TOKEN` in CI)
+- [ ] A PayPal app + webhook (see `PAYPAL_SETUP.md`)
 
-### Required Secrets (Set via `wrangler secret put`)
-
-```bash
-# PayPal
-wrangler secret put PAYPAL_CLIENT_ID --env production
-wrangler secret put PAYPAL_CLIENT_SECRET --env production
-wrangler secret put PAYPAL_ENVIRONMENT --env production  # "production"
-wrangler secret put PAYPAL_WEBHOOK_ID --env production
-wrangler secret put PAYPAL_PLAN_VIP_MONTHLY --env production
-wrangler secret put PAYPAL_PLAN_VIP_YEARLY --env production
-
-# App
-wrangler secret put APP_URL --env production  # "https://smartcut-ai.com"
-```
-
-### Required Resources (Created Once)
+## 2. Create the resources once
 
 ```bash
-# D1 Database
-wrangler d1 create remove-bg-db --env production
-# Note the database_id and update wrangler.toml
+# D1 — entitlements, model grants, download tokens, subscriptions, webhook log
+npx wrangler d1 create smartcutai-db
+npx wrangler d1 create smartcutai-db-preview
 
-# R2 Buckets
-wrangler r2 bucket create model-assets --env production
-wrangler r2 bucket create user-uploads --env production
-wrangler r2 bucket create user-results --env production
-
-# Queue
-wrangler queues create remove-bg-batch-jobs --env production
-
-# Custom domain for R2 public assets
-wrangler r2 custom-domain add model-assets assets.smartcut-ai.com --env production
+# R2 — private bucket holding the VIP ONNX packs
+npx wrangler r2 bucket create smartcutai-models
+npx wrangler r2 bucket create smartcutai-models-preview
 ```
 
----
+Paste each `database_id` into `wrangler.toml` (`[[d1_databases]]` for production,
+`[[env.preview.d1_databases]]` for preview).
 
-## Deployment Steps
-
-### 1. Pre-Deployment Checklist
+Apply the schema:
 
 ```bash
-# Verify clean working tree
-git status
-
-# Run full verification
-npm run verify
-
-# Check bundle size
-npm run build
-ls -lh dist/assets/*.wasm dist/assets/*.onnx
-
-# Verify R2 inventory
-npm run r2:inventory
-cat scripts/r2-asset-inventory.json
+npm run cf:d1:migrate:local     # local Miniflare database
+npm run cf:d1:migrate:remote    # production D1
 ```
 
-### 2. Database Migration
+## 3. Secrets
 
 ```bash
-# Local development (test first)
-npm run cf:d1:migrate:local
-
-# Production
-npm run cf:d1:migrate:remote
-
-# Verify migration
-wrangler d1 execute remove-bg-db --env production --command "SELECT * FROM users LIMIT 1"
+npx wrangler secret put PAYPAL_CLIENT_ID
+npx wrangler secret put PAYPAL_CLIENT_SECRET
+npx wrangler secret put PAYPAL_ENVIRONMENT     # production | sandbox
+npx wrangler secret put PAYPAL_WEBHOOK_ID
+npx wrangler secret put PAYPAL_PLAN_ID         # Studio Monthly plan id
 ```
 
-### 3. Upload Model Assets to R2
+`APP_URL` and `APP_ENV` are plain `[vars]` in `wrangler.toml`. Leave `APP_URL`
+empty to return the buyer to the origin they came from (correct for both the
+`workers.dev` hostname and a custom domain); set it when PayPal must always return
+to one canonical origin.
+
+## 4. Upload the VIP packs
 
 ```bash
-# Dry run first
-npm run r2:upload:dry
-
-# Actual upload
-npm run r2:upload
-
-# Verify uploads
-wrangler r2 object list model-assets --env production
-wrangler r2 object list model-assets --env production --prefix models/
-wrangler r2 object list model-assets --env production --prefix wasm/
+npm run models:upload -- --dry-run    # list what would be uploaded
+npm run models:upload                 # upload to smartcutai-models
 ```
 
-### 4. Deploy Worker
+The script reads the catalogue in `src/domain/models/vip-models.ts`, downloads
+each artifact from its published URL, verifies its SHA-256 and writes it to R2 at
+`vip/<file>.onnx`. It also uploads the WebGPU ONNX Runtime binary to
+`wasm/ort-wasm-simd-threaded.jsep.wasm`, because that file is over Cloudflare's
+25 MiB per-asset cap: `strip-large-assets.mjs` removes it from `dist/` and the
+Worker streams it from R2 on the same origin. The bucket stays private: the only
+reader is the Worker, and the packs are served only after an entitlement check.
+
+If the runtime binary is missing, `/wasm/ort-wasm-simd-threaded.jsep.wasm`
+answers 404, `webGpuRuntimeHosted()` reports false, and the app runs on the CPU
+runtime — the deploy is still usable, just without WebGPU.
+
+## 5. Build and deploy
 
 ```bash
-# Deploy to production
-npm run cf:deploy
-
-# Or with explicit env
-wrangler deploy --env production
-
-# Verify worker
-curl https://your-worker.yourdomain.com/api/v1/health
-curl https://your-worker.yourdomain.com/models-manifest.json
+npm run cf:build          # vite build + legal docs + _headers CSP + strip models
+npx wrangler deploy       # production
+npx wrangler deploy --env preview
 ```
 
-### 5. Deploy Pages (Frontend)
+`npm run cf:build` is also what `[build] command` runs, so a bare
+`npx wrangler deploy` does the same thing.
+
+## 6. Verify
 
 ```bash
-# Deploy to production
-npm run cf:deploy:pages
-
-# Or with explicit env
-wrangler pages deploy dist --project-name=remove-photo-bg --env production
-
-# Verify deployment
-curl -I https://smartcut-ai.com
-curl -I https://smartcut-ai.com/models-manifest.json
+curl -s https://<origin>/api/v1/health
+curl -s -H 'X-Account-Id: smoke-account-0001' https://<origin>/api/v1/entitlements/summary
+curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Account-Id: smoke-account-0001' \
+  https://<origin>/api/v1/models/birefnet-hr-matting-fp16   # expect 402 before buying
 ```
 
-### 6. Configure PayPal Webhook
+Then, in a browser:
 
-1. Go to PayPal Developer Dashboard → App → Webhooks
-2. Add webhook URL: `https://your-worker.yourdomain.com/api/webhooks/paypal`
-3. Subscribe to events:
-   - `BILLING.SUBSCRIPTION.ACTIVATED`
-   - `BILLING.SUBSCRIPTION.CANCELLED`
-   - `BILLING.SUBSCRIPTION.EXPIRED`
-   - `BILLING.SUBSCRIPTION.PAYMENT.FAILED`
-   - `BILLING.SUBSCRIPTION.PAYMENT.COMPLETED`
-4. Copy Webhook ID → `wrangler secret put PAYPAL_WEBHOOK_ID`
+1. The landing page loads and the pricing card lists the three packs.
+2. A pack purchase completes in sandbox and the Automation tab unlocks.
+3. The chosen pack downloads and the cut-out runs on-device.
+4. Reloading restores the last project without re-downloading the model.
 
-### 7. Smoke Tests
+## 7. Rollback
+
+`npx wrangler rollback` returns the Worker to the previous version; static assets
+roll back with it because they are part of the same deployment. D1 migrations are
+additive (`CREATE TABLE IF NOT EXISTS`), so a rollback does not lose rows. See
+`ROLLBACK_RUNBOOK.md` for the data-side procedure.
+
+## Local development
 
 ```bash
-# Health check
-curl https://smartcut-ai.com/api/v1/health
-
-# Model manifest
-curl https://smartcut-ai.com/models-manifest.json | jq '.models | length'
-
-# Model asset redirect
-curl -I https://smartcut-ai.com/models/model_512_int8_fp16.onnx
-
-# WASM asset redirect
-curl -I https://smartcut-ai.com/wasm/ort-wasm-simd-threaded.jsep.wasm
-
-# Entitlement (requires auth)
-# curl -H "Authorization: Bearer test-user-id" https://smartcut-ai.com/api/v1/entitlement
+npm run cf:dev    # Miniflare: the real Worker, local D1/R2, static assets from dist/
+npm run dev       # plain Vite: no Worker, so checkout and the gate are unavailable
 ```
 
-### 8. Browser E2E Tests
-
-```bash
-# Run full browser test suite
-npm run test:browser
-
-# Should pass all 141+ checks
-```
-
-### 9. Post-Deployment Verification
-
-- [ ] Site loads at `https://smartcut-ai.com`
-- [ ] Free model processes image locally
-- [ ] Model manifest loads from R2
-- [ ] WASM loads from R2 custom domain
-- [ ] PayPal checkout creates session (sandbox)
-- [ ] Webhook receives test event (PayPal sandbox simulator)
-- [ ] Quota enforcement works (free=5, VIP=50)
-- [ ] Batch job creation works
-- [ ] Upload → R2 → signed URL flow works
-
----
-
-## Environment Promotion
-
-### Development → Preview → Production
-
-| Env | Command | URL |
-|-----|---------|-----|
-| Dev | `npm run cf:dev` | `https://<hash>.workers.dev` |
-| Preview | `npm run cf:deploy:preview` | `https://<branch>.smartcut-ai.pages.dev` |
-| Production | `npm run cf:deploy` | `https://smartcut-ai.com` |
-
-### Preview Deployment (Per PR)
-
-```bash
-# Automatic via GitHub Actions on PR
-# Or manual:
-wrangler pages deploy dist --project-name=remove-photo-bg --branch=feature-xyz
-```
-
----
-
-## Rollback Procedures
-
-See [ROLLBACK_RUNBOOK.md](./ROLLBACK_RUNBOOK.md)
-
-### Quick Rollback (Frontend Only)
-
-```bash
-# List recent deployments
-wrangler pages deployment list --project-name=remove-photo-bg --env production
-
-# Promote previous deployment
-wrangler pages deployment promote <deployment-id> --project-name=remove-photo-bg --env production
-```
-
-### Worker Rollback
-
-```bash
-# List versions
-wrangler versions list --env production
-
-# Rollback to previous
-wrangler rollback <version-id> --env production
-```
-
----
-
-## Monitoring & Alerts
-
-### Key Metrics to Watch
-
-| Metric | Target | Alert Threshold |
-|--------|--------|-----------------|
-| Worker CPU time | < 50ms | > 100ms |
-| Worker errors | 0% | > 1% |
-| R2 GET latency | < 100ms | > 500ms |
-| D1 query latency | < 50ms | > 200ms |
-| Queue processing lag | < 30s | > 5min |
-| PayPal webhook success | 100% | < 99% |
-
-### Log Queries
-
-```bash
-# Worker logs
-wrangler tail --env production --format=json | jq 'select(.level=="error")'
-
-# D1 queries
-wrangler d1 execute remove-bg-db --env production --command "SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 20"
-```
-
----
-
-## Emergency Contacts
-
-| Role | Contact |
-|------|---------|
-| Cloudflare Support | Enterprise portal |
-| PayPal Developer Support | developer.paypal.com/support |
-| Domain Registrar | Check domain provider |
-
----
-
-## Version History
-
-| Date | Version | Changes | Deployed By |
-|------|---------|---------|-------------|
-| 2026-01-15 | 1.0.0 | Initial deployment | - |
-
----
-
-*Keep this runbook updated. Run through it before every production deployment.*
+Under plain `vite dev` the client's entitlement calls fail softly: the Automation
+tab stays available (no cached summary means "unknown", not "locked") and VIP
+packs fall back to the public demo URLs. That is intentional — the app must never
+lock a feature because an API is missing.

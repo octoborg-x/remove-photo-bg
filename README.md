@@ -282,8 +282,9 @@ exception:
 - **Engine did not start** — reload the page and try again.
 
 To force a re-download after changing the model or upgrading ONNX Runtime, bump
-`CACHE_VERSION` in `public/sw.js`. Vercel response headers are configured in `vercel.json`; the service worker
-handles versioned asset caching.
+`CACHE_VERSION` in `public/sw.js`. Response headers (COOP/COEP + CSP) are
+generated into `public/_headers` by `scripts/write-headers.mjs` at build time;
+the service worker handles versioned asset caching.
 
 ## Browser smoke test (headless)
 
@@ -335,7 +336,7 @@ Chrome's guide, <https://developer.chrome.com/blog/supercharge-web-ai-testing>):
 The harness refuses to run on a software adapter: `assertHardwareGpu()` throws
 with the driver-fix hint rather than recording a fake WebGPU result.
 
-To drive a **deployed** URL instead (browser on Colab → Vercel), skip the build
+To drive a **deployed** URL instead (browser on Colab → the live site), skip the build
 and point the smoke driver at it:
 
 ```bash
@@ -481,53 +482,60 @@ both sources in its `sources` array so the provenance of each layer stays visibl
 
 ## Deployment
 
-### Vercel (Hobby)
+### Cloudflare Workers
 
-Vercel serves the application and WebGPU-capable ONNX Runtime assets from the
-same origin. Model weights remain hosted on Hugging Face and are fetched at
-runtime by the service worker.
+The app ships as **one Cloudflare Worker**: static assets from `dist/` plus three
+small APIs — PayPal checkout, the entitlement summary, and the gated VIP model
+download. Inference still runs entirely in the browser; there is no server-side
+inference and no upload bucket.
 
-Deploy (one-time manual steps in the dashboard):
-
-1. Sign up at vercel.com with GitHub (**Hobby, no card**).
-2. **Add New → Project → import `octoborg-x/remove-photo-bg`**.
-3. Framework preset: **Vite** (or leave auto-detect). Build command will be
-   `npm run vercel:build` (from `vercel.json`), output `dist`.
-4. **Add an environment variable**: `VITE_ASSET_BASE =
-   https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/`.
-   Without it the app compiles `ASSET_BASE=''` and tries to fetch
-   `/models/*.onnx` same-origin, which fails — see `src/asset-cache.ts`.
-5. **Deploy**; the build runs `fetch-models --webgpu --no-models` (bakes the
-   jsep runtime, skips the hundreds-of-MB model bodies — models come from HF at
-   runtime via the service worker) then `vite build` then strips `dist/models/`.
-
-That produces a WebGPU-capable site. Verify it with the smoke driver on a
-GPU host (`RUN_GPU=1 node scripts/run-smoke.mjs <page-url> --provider webgpu`).
-
-**Branch deployments.** `vercel.json` limits builds to the three release
-branches (`git.deploymentEnabled`: `main`, `staging`, `production`), so pushing
-a feature branch or opening a pull request does **not** create a preview
-deployment. Each branch keeps a stable alias:
-
-| Branch | URL |
+| Artifact | Where |
 |---|---|
-| `production` (production domain) | https://remove-photo-bg.vercel.app |
-| `main` | https://main-remove-photo-bg.vercel.app |
-| `staging` | https://staging-remove-photo-bg.vercel.app |
-| `production` | https://production-remove-photo-bg.vercel.app |
+| App shell + ONNX Runtime WASM | Worker static assets (`ASSETS`) |
+| Free model weights | Hugging Face `Octoborg/remove-photo-bg` (service-worker cached) |
+| VIP model packs | Private R2 bucket (`MODEL_ASSETS`), streamed only after an entitlement check |
+| Entitlements + subscriptions | D1 (`DB`) |
 
-Add the production domain and the three branch aliases once under **Project →
-Settings → Domains**.
+Deploy:
 
-See [`DEPLOY.md`](./DEPLOY.md) for the asset architecture and deployment details.
+```bash
+npx wrangler login
+npm run cf:d1:migrate:remote   # apply migrations/
+npm run models:upload          # put the VIP packs in R2 (verifies SHA-256)
+npm run cf:deploy              # builds, then deploys the Worker
+```
+
+Secrets (never in the repo):
+
+```bash
+npx wrangler secret put PAYPAL_CLIENT_ID
+npx wrangler secret put PAYPAL_CLIENT_SECRET
+npx wrangler secret put PAYPAL_ENVIRONMENT   # production | sandbox
+npx wrangler secret put PAYPAL_WEBHOOK_ID
+npx wrangler secret put PAYPAL_PLAN_ID       # Studio Monthly plan
+```
+
+Set `VITE_ASSET_BASE` at build time
+(`https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/`), otherwise the
+app compiles `ASSET_BASE=''` and tries to fetch `/models/*.onnx` same-origin,
+which fails — see `src/asset-cache.ts`.
+
+Verify with the smoke driver on a GPU host
+(`RUN_GPU=1 node scripts/run-smoke.mjs <page-url> --provider webgpu`).
+
+The full sequence, including resource creation and rollback, is in
+[`docs/operations/DEPLOYMENT_RUNBOOK.md`](./docs/operations/DEPLOYMENT_RUNBOOK.md);
+the PayPal Dashboard checklist is
+[`docs/operations/PAYPAL_SETUP.md`](./docs/operations/PAYPAL_SETUP.md). See
+[`DEPLOY.md`](./DEPLOY.md) for the asset architecture and route table.
 
 ## Privacy
 
 - Processing happens entirely in the browser; pixels never leave the device.
   See [`PRIVACY.md`](./PRIVACY.md).
 - A restrictive Content-Security-Policy is applied in development and preview
-  by `vite.config.ts`, and in production by Vercel response headers in
-  `vercel.json`: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`,
+  by `vite.config.ts`, and in production by the Worker's `public/_headers`:
+  `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`,
   `connect-src 'self'` plus the Hugging Face VIP model origins, and the
   asset origin when `VITE_ASSET_BASE` is set, `worker-src 'self' blob:`, `object-src 'none'`, `frame-ancestors 'none'`.
   `'wasm-unsafe-eval'` is the minimal allowance onnxruntime-web needs to compile

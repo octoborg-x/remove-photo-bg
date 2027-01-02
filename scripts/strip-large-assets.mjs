@@ -1,12 +1,15 @@
-// Removes model weights from the deployment bundle. The model is served from
-// the Hugging Face asset origin (VITE_ASSET_BASE), and the service worker
-// fetches and caches it for browser inference.
+// Removes model weights from the deployment bundle and enforces Cloudflare's
+// per-asset size cap. The model is served from the Hugging Face asset origin
+// (VITE_ASSET_BASE), and the service worker fetches and caches it for browser
+// inference.
 //
-// The WASM runtime is NOT stripped: the CPU-only bundle (
-// `ort-wasm-simd-threaded.wasm`, 13.3 MiB) fits under the per-file cap and must
-// be served same-origin for the threaded runtime to work (see fetch-models.mjs).
+// The CPU WASM runtime (`ort-wasm-simd-threaded.wasm`, 13.3 MiB) stays: it fits
+// under the cap and must be same-origin for the threaded runtime (see
+// fetch-models.mjs). The WebGPU runtime (`ort-wasm-simd-threaded.jsep.wasm`,
+// 26.5 MiB) is over the cap, so it is dropped here and served from R2 by the
+// Worker (`src/worker/runtime-assets.ts`, uploaded by `npm run models:upload`).
 //
-// Run after `vite build`; wired into `npm run vercel:build`.
+// Run after `vite build`; wired into `npm run cf:build`.
 import { rmSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +22,7 @@ if (!existsSync(DIST)) {
   process.exit(1);
 }
 
-// Only the model directory is removed; the HTML/JS shell and the WASM runtime
+// Model weights always leave the bundle; the CPU WASM runtime and the app shell
 // stay.
 const TARGETS = ['models'];
 for (const dir of TARGETS) {
@@ -29,9 +32,11 @@ for (const dir of TARGETS) {
   console.log(`Removed dist/${dir}/`);
 }
 
-// Report the largest remaining deployment asset. The WebGPU runtime
-// binary is intentionally included in the Vercel bundle.
-const MAX_OK = 30 * 1024 * 1024;
+// Cloudflare Workers static assets: 25 MiB per file. Anything above it is
+// dropped with a warning instead of failing the deploy, because the app already
+// degrades gracefully when a runtime file is missing.
+const MAX_ASSET = 25 * 1024 * 1024;
+
 function walk(dir) {
   let biggest = { size: 0, path: '' };
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -46,9 +51,23 @@ function walk(dir) {
   }
   return biggest;
 }
+function oversized(dir, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name);
+    if (entry.isDirectory()) oversized(full, out);
+    else if (statSync(full).size > MAX_ASSET) out.push(full);
+  }
+  return out;
+}
+
+for (const file of oversized(DIST)) {
+  rmSync(file, { force: true });
+  console.log(`Removed ${file.replace(ROOT + '/', '')} (over the 25 MiB asset cap)`);
+}
+
 const largest = walk(DIST);
 console.log(`Largest remaining file: ${largest.path.replace(ROOT + '/', '')} (${largest.size} bytes)`);
-if (largest.size > MAX_OK) {
-  console.error('WARNING: a remaining deployment asset exceeds the expected 30 MiB budget.');
+if (largest.size > MAX_ASSET) {
+  console.error('ERROR: a deployment asset still exceeds the 25 MiB Cloudflare cap.');
   process.exit(1);
 }

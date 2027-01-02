@@ -1025,8 +1025,8 @@
             Free to start. VIP for volume.
           </h2>
           <p class="text-sm sm:text-base text-slate-600 mt-2">
-            The product-photo editor is free and stays free. VIP adds unlimited batch queues, priced
-            per image, and bulk automation for larger product catalogues.
+            The product-photo editor is free and stays free. VIP adds the higher-resolution models and
+            the Automation tab: buy a pack once, or subscribe monthly for every pack.
           </p>
         </div>
 
@@ -1068,34 +1068,55 @@
             <div class="planCardHead">
               <div>
                 <p class="planKicker">VIP</p>
-                <h3 id="planVipTitle" class="planTitle">VIP Pack</h3>
+                <h3 id="planVipTitle" class="planTitle">VIP packs</h3>
               </div>
-              <span class="planPrice"><small class="planPriceUnit">start at</small> $5</span>
+              <span class="planPrice"><small class="planPriceUnit">from</small> $4.99</span>
             </div>
-            <p class="planDescription">More creative options and a faster workflow for product catalogues.</p>
+            <p class="planDescription">
+              Buy the higher-resolution models once. They download to this device and keep working
+              offline, forever.
+            </p>
             <ul class="planBenefits">
               <li>Everything in Free</li>
-              <li>Unlimited batch queues, priced per image</li>
-              <li>Bulk automation with Photo, Scene &amp; Social presets</li>
-              <li>$5 gift credit on your first pack</li>
+              <li>2048&sup2; matting, portrait, general and fast packs</li>
+              <li>Automation tab unlocked for good</li>
+              <li>Runs on your device — no upload, no per-image charge</li>
             </ul>
-            <div class="planDetail">
-              <p>
-                <strong>Start at $5 per order, then priced per image.</strong> Queue the whole catalogue at once,
-                processed one image at a time to protect memory. <strong>Lowest</strong> $0.02 · <strong>Performance</strong>
-                $0.05 · <strong>Ultra</strong> $0.10 per image.
-              </p>
-              <p>
-                <strong>Bulk automation.</strong> Combine Photo, Scene and Social presets, then export the whole batch
-                as a ZIP.
-              </p>
-              <p>
-                <strong>$5 gift.</strong> Your first VIP pack includes a $5 credit, so you can try the higher-quality
-                models before paying per image.
-              </p>
+            <div class="packList">
+              <button type="button" class="packOption" data-buy-product="vip_pack_lowest">
+                <span class="packOptionText">
+                  <span class="packOptionName">Lowest</span>
+                  <span class="packOptionBlurb">BiRefNet Lite &middot; 1024&sup2; &middot; fastest premium cut-out</span>
+                </span>
+                <span class="packOptionPrice">$4.99</span>
+              </button>
+              <button type="button" class="packOption" data-buy-product="vip_pack_performance">
+                <span class="packOptionText">
+                  <span class="packOptionName">Performance</span>
+                  <span class="packOptionBlurb">BiRefNet General + BEN2 Base &middot; 1024&sup2;</span>
+                </span>
+                <span class="packOptionPrice">$7.99</span>
+              </button>
+              <button type="button" class="packOption" data-buy-product="vip_pack_ultra">
+                <span class="packOptionText">
+                  <span class="packOptionName">Ultra</span>
+                  <span class="packOptionBlurb">BiRefNet HR Matting &middot; 2048&sup2; &middot; hair and glass</span>
+                </span>
+                <span class="packOptionPrice">$9.99</span>
+              </button>
+            </div>
+            <div class="packMonthly">
+              <div class="packOptionText">
+                <span class="packOptionName">Studio Monthly</span>
+                <span class="packOptionBlurb">Every pack, plus new packs while you are subscribed.</span>
+              </div>
+              <button type="button" class="packMonthlyBtn" data-buy-product="studio_monthly">
+                $19 / month
+              </button>
             </div>
             <p class="planFootnote planFootnote--vip">
-              Pay per image with orders starting at $5. No subscription.
+              One-time packs include 30 days of free re-downloads; a model you already downloaded
+              stays yours. The monthly tier cancels any time and keeps the models you downloaded.
             </p>
             <a href="#automation" class="btn-surface planCta">Explore Automation</a>
           </article>
@@ -1773,6 +1794,16 @@
                         </div>
                         <select id="vipModelSelect" class="sidebarSelect" aria-describedby="vipModelsPlan"></select>
                         <p id="vipModelsPlan" class="vipModelsPlan"></p>
+                        <button id="vipModelFileBtn" type="button" class="vipModelFileBtn">
+                          Load model from file
+                        </button>
+                        <input
+                          id="vipModelFileInput"
+                          type="file"
+                          accept=".onnx,application/octet-stream"
+                          hidden
+                        />
+                        <p id="vipModelFileStatus" class="vipModelFileStatus" role="status" hidden></p>
                         <div id="vipModelsInfo" class="infoPanel" hidden>
                           <p><strong>Free model active.</strong> The free on-device model is selected and ready for every photo and batch.</p>
                           <p><strong>VIP packs, free to try.</strong> Higher-resolution models (2048² matting, portrait, general and a fast fallback) can be downloaded to this device from the Free account. Selecting one asks before the download and states its exact size.</p>

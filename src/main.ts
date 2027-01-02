@@ -220,6 +220,16 @@ import {
   spentCents,
   type DemoAccount,
 } from './features/account/demo-credits';
+import {
+  ENTITLEMENTS_EVENT,
+  automationAccess,
+  captureCheckout,
+  checkoutReturn,
+  refreshEntitlements,
+  requestEntitledModelDownload,
+  startVipCheckout,
+} from './features/account/entitlements';
+import { isCheckoutProductId } from './domain/pricing/packs';
 import type {
   AutomationEngineSettings,
   PhotoPresetSettings,
@@ -287,6 +297,9 @@ const netWarnText = document.getElementById('netWarnText')!;
 const netWarnConfirm = document.getElementById('netWarnConfirm')! as HTMLButtonElement;
 const netWarnDismiss = document.getElementById('netWarnDismiss')! as HTMLButtonElement;
 const vipDownloadDialogEl = document.getElementById('vipDownloadDialog') as HTMLElement | null;
+const vipModelFileBtn = document.getElementById('vipModelFileBtn') as HTMLButtonElement | null;
+const vipModelFileInput = document.getElementById('vipModelFileInput') as HTMLInputElement | null;
+const vipModelFileStatusEl = document.getElementById('vipModelFileStatus') as HTMLElement | null;
 const vipDownloadTitleEl = document.getElementById('vipDownloadTitle');
 const vipDownloadSummaryEl = document.getElementById('vipDownloadSummary');
 const vipDownloadSizeEl = document.getElementById('vipDownloadSize');
@@ -924,12 +937,21 @@ function renderStudioView(): void {
   if (studioView.tab === 'library') renderLibrary();
   if (studioView.tab === 'automation') automationPanel.refresh();
   updateEnginePill();
+  applyAutomationAccess();
   updateDownloadUi();
   updateRetouchUi();
 }
 
 function setStudioTab(tab: StudioTab, force = false): void {
   if (!force && !tabEnabled(studioView, tab)) return;
+  if (tab === 'automation' && automationAccess() === 'locked') {
+    showToast('Automation is a VIP perk. Any one-time pack unlocks it for good.', {
+      kind: 'info',
+      title: 'VIP required',
+      durationMs: 6000,
+    });
+    return;
+  }
   closeDownloadMenu();
   // Retouch belongs to the step result; leaving the step tab discards an open
   // session exactly like Cancel.
@@ -937,6 +959,23 @@ function setStudioTab(tab: StudioTab, force = false): void {
   studioView = { ...studioView, tab };
   renderStudioView();
 }
+
+/** Automation is unlocked permanently by any VIP purchase. `unknown` (no cached
+ *  summary, API unreachable) keeps the tab usable: a failed fetch must not take a
+ *  feature away, only a server that explicitly says "no purchase" locks it. */
+function applyAutomationAccess(): void {
+  const locked = automationAccess() === 'locked';
+  const tab = tabButtons.automation;
+  tab.classList.toggle('editorTab--vip-locked', locked);
+  tab.setAttribute('aria-disabled', String(locked));
+  tab.title = locked ? 'VIP pack required' : 'Batch automation';
+}
+
+window.addEventListener(ENTITLEMENTS_EVENT, () => {
+  applyAutomationAccess();
+  renderModelPicker();
+  renderDemoUsage();
+});
 
 // Unified Photo tab handles Scene, Shadow, Photography Effects and Export
 // directly in the collapsible Photo Tools sidebar (#photoSidebar).
@@ -1248,6 +1287,30 @@ if (studioTopBarEl) {
 }
 document.addEventListener('fullscreenchange', syncStudioFullscreen);
 syncStudioFullscreen();
+
+// Landing pricing: each pack row and the monthly button start a real PayPal
+// checkout. The buyer is sent to PayPal's approval page; the entitlement is only
+// written by the Worker after the capture, never by this page.
+document.querySelectorAll<HTMLElement>('[data-buy-product]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const productId = btn.dataset.buyProduct;
+    if (!isCheckoutProductId(productId)) return;
+    if (btn.getAttribute('aria-busy') === 'true') return;
+    btn.setAttribute('aria-busy', 'true');
+    void startVipCheckout(productId)
+      .then((approveUrl) => {
+        if (approveUrl) {
+          window.location.assign(approveUrl);
+          return;
+        }
+        showToast('Checkout is not available right now. Please try again shortly.', {
+          kind: 'warn',
+          title: 'VIP packs',
+        });
+      })
+      .finally(() => btn.removeAttribute('aria-busy'));
+  });
+});
 
 document.querySelectorAll<HTMLElement>('[data-studio-launch]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -6474,11 +6537,13 @@ function loadSelectedModel(): void {
   window.smokeModelPaused = false;
   window.smokeModelId = selectedModel.id;
   window.smokeProvider = selectedProvider;
-  const directModelUrl = /^https?:/i.test(selectedModel.url)
-    ? selectedModel.url
-    : ASSET_BASE
-      ? assetUrl(selectedModel.url)
-      : null;
+  const directModelUrl = pendingModelDirectUrl
+    ? pendingModelDirectUrl
+    : /^https?:/i.test(selectedModel.url)
+      ? selectedModel.url
+      : ASSET_BASE
+        ? assetUrl(selectedModel.url)
+        : null;
   window.smokeModelUrl = selectedModel.url;
   window.smokeModelDirectUrl = directModelUrl;
   window.smokeModelSha256 = selectedModel.sha256 ?? null;
@@ -6499,7 +6564,9 @@ function loadSelectedModel(): void {
   else if (force === 'wasm') log('Provider: CPU (WASM)');
   setSelectorsDisabled(true);
   const deviceMobile = readDeviceMobile();
-  worker.postMessage({
+  const localBytes = pendingModelBytes;
+  pendingModelBytes = null;
+  const message = {
     kind: 'set-model',
     modelUrl: selectedModel.url,
     // The worker tries this absolute URL first so the model no longer waits for
@@ -6513,6 +6580,9 @@ function loadSelectedModel(): void {
     outputNormalization: selectedModel.outputNormalization,
     forceProvider: force,
     modelId: selectedModel.id,
+    // Present only for "Load model from file": the worker verifies these bytes
+    // against sha256 and caches them under the canonical URL key.
+    bytes: localBytes ?? undefined,
     // Lets the worker use a shorter warm-run watchdog on a phone (see
     // MOBILE_WEBGPU_TIMEOUT_MS in public/inference-worker.js).
     mobile: deviceMobile,
@@ -6522,7 +6592,11 @@ function loadSelectedModel(): void {
     lowMemory:
       deviceMobile ||
       ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4,
-  });
+  };
+  // A local file is transferred instead of copied: a 471 MB structured clone
+  // would double peak memory for no reason.
+  if (localBytes) worker.postMessage(message, [localBytes]);
+  else worker.postMessage(message);
 
   // The worker answers a set-model with a 'queued' progress message immediately,
   // so silence here means it never started. Say so instead of leaving the stage
@@ -6628,12 +6702,19 @@ let vipDownloadStatus: { id: string; text: string } | null = null;
 const downloadedVipIds = new Set<string>();
 let pendingVipModel: VipModelPlan | null = null;
 let bypassDownloadPromptOnce = false;
+// Bytes the user picked from disk. Sent with the next set-model so the worker
+// verifies them against the published SHA-256 and installs them under the same
+// canonical cache key a network download would use.
+let pendingModelBytes: ArrayBuffer | null = null;
+// One-shot fetch target for a gated pack: the Worker's token URL, while the
+// model's own URL stays the stable on-device cache key.
+let pendingModelDirectUrl: string | null = null;
 
-function vipEngineModel(plan: VipModelPlan): ModelManifestEntry {
+function vipEngineModel(plan: VipModelPlan, url: string = plan.url): ModelManifestEntry {
   return {
     id: plan.id,
-    file: plan.url,
-    url: plan.url,
+    file: url,
+    url,
     size: plan.weightsBytes,
     sha256: plan.sha256,
     label: `${plan.label} (VIP demo)`,
@@ -6720,14 +6801,27 @@ function updateVipDownloadStatus(status: { id: string; text: string } | null): v
   if (activeVipPlan()) renderModelPicker();
 }
 
+/** Stable on-device cache key for a gated pack: the Worker path without its
+ *  single-use token, so every download of one pack shares one cache entry. */
+function vipGateUrl(plan: VipModelPlan): string {
+  return `/api/v1/models/${encodeURIComponent(plan.id)}/file`;
+}
+
+/** True when the pack is already on this device, under either key: the gated
+ *  path (current) or the public demo URL (before the gate shipped). */
+async function isPackCached(plan: VipModelPlan): Promise<boolean> {
+  const gate = await isUrlCached(vipGateUrl(plan), plan.sha256).catch(() => false);
+  if (gate) return true;
+  return isUrlCached(plan.url, plan.sha256).catch(() => false);
+}
+
 /** Marks packs already cached by an earlier visit so they skip the confirmation. */
 async function refreshDownloadedVipModels(): Promise<void> {
   let changed = false;
   await Promise.all(
     VIP_MODELS.map(async (plan) => {
       if (downloadedVipIds.has(plan.id)) return;
-      const cached = await isUrlCached(plan.url, plan.sha256).catch(() => false);
-      if (cached) {
+      if (await isPackCached(plan)) {
         downloadedVipIds.add(plan.id);
         changed = true;
       }
@@ -6773,10 +6867,41 @@ function activateFreeModel(): void {
   void ensureModelLoaded(true);
 }
 
-function activateVipModel(plan: VipModelPlan): void {
-  selectedModel = vipEngineModel(plan);
+async function activateVipModel(plan: VipModelPlan, cachedUrl?: string): Promise<void> {
+  let url = cachedUrl ?? null;
+  let directUrl: string | null = null;
+
+  if (!url) {
+    // Not on this device: the Worker decides. A purchase (or the monthly tier)
+    // returns a short-lived, single-use URL; a refusal is a real "no".
+    vipDownloadStatus = { id: plan.id, text: `authorising ${plan.label}…` };
+    renderModelPicker();
+    const grant = await requestEntitledModelDownload(plan.id);
+    if (grant && 'denied' in grant) {
+      vipDownloadStatus = null;
+      renderModelPicker();
+      showToast(`${plan.label} is a VIP pack. One-time packs start at $4.99.`, {
+        kind: 'info',
+        title: 'VIP pack required',
+        durationMs: 7000,
+      });
+      activateFreeModel();
+      return;
+    }
+    if (grant && 'grant' in grant) {
+      url = vipGateUrl(plan);
+      directUrl = grant.grant.url;
+    } else {
+      // No API on this host (static preview, `vite dev`): keep the demo copy
+      // working exactly as before.
+      url = plan.url;
+    }
+  }
+
+  selectedModel = vipEngineModel(plan, url);
   savePref(LS_MODEL, plan.id);
   vipDownloadStatus = { id: plan.id, text: `preparing ${formatVipBytes(plan.weightsBytes)} download` };
+  pendingModelDirectUrl = directUrl;
   renderModelPicker();
   // The user just answered the download confirmation, so the metered-link prompt
   // must not ask a second time for the same transfer.
@@ -6790,14 +6915,15 @@ function activateVipModel(plan: VipModelPlan): void {
     })
     .finally(() => {
       bypassDownloadPromptOnce = false;
+      pendingModelDirectUrl = null;
     });
 }
 
 async function selectVipModel(plan: VipModelPlan): Promise<void> {
-  const cached = await isUrlCached(plan.url, plan.sha256).catch(() => false);
-  if (cached) {
+  if (await isPackCached(plan)) {
     downloadedVipIds.add(plan.id);
-    activateVipModel(plan);
+    const gated = await isUrlCached(vipGateUrl(plan), plan.sha256).catch(() => false);
+    void activateVipModel(plan, gated ? vipGateUrl(plan) : plan.url);
     return;
   }
   renderModelPicker();
@@ -6855,12 +6981,90 @@ vipDownloadConfirmBtn?.addEventListener('click', () => {
   const plan = pendingVipModel;
   if (!plan) return;
   hideVipDownloadDialog();
-  activateVipModel(plan);
+  void activateVipModel(plan);
 });
 
 vipDownloadCancelBtn?.addEventListener('click', hideVipDownloadDialog);
 vipDownloadDialogEl?.addEventListener('pointerdown', (event) => {
   if (event.target === vipDownloadDialogEl) hideVipDownloadDialog();
+});
+
+function setModelFileStatus(text: string | null, state: 'info' | 'error' = 'info'): void {
+  if (!vipModelFileStatusEl) return;
+  vipModelFileStatusEl.hidden = !text;
+  vipModelFileStatusEl.dataset.state = state;
+  vipModelFileStatusEl.textContent = text ?? '';
+}
+
+async function sha256Hex(bytes: ArrayBuffer): Promise<string | null> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return null;
+  const digest = await subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Re-install a pack the buyer already owns from a file on disk (cleared cache,
+ * a different device). This is integrity verification, not a licence check: the
+ * bytes are matched against the published SHA-256, and anything that matches a
+ * known-good model loads. No server round-trip is needed.
+ */
+async function loadModelFromFile(file: File): Promise<void> {
+  setModelFileStatus(`Reading ${file.name}…`);
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch {
+    setModelFileStatus(`Could not read ${file.name}.`, 'error');
+    return;
+  }
+  const sha = await sha256Hex(bytes);
+  if (!sha) {
+    setModelFileStatus('SHA-256 is unavailable in this browser context; use the download instead.', 'error');
+    return;
+  }
+  const plan = VIP_MODELS.find((model) => model.sha256 === sha) ?? null;
+  const free = models.find((model) => model.sha256 === sha) ?? null;
+  if (!plan && !free) {
+    setModelFileStatus(
+      `${file.name} is not a known model (SHA-256 ${sha.slice(0, 12)}…). Nothing was loaded.`,
+      'error',
+    );
+    showToast('That file does not match a published SmartCutAI model hash.', {
+      kind: 'error',
+      title: 'Unknown model file',
+      durationMs: 6000,
+    });
+    return;
+  }
+
+  setModelFileStatus(`SHA-256 verified · starting ${plan?.label ?? free?.label ?? 'model'}…`);
+  await ensureEngineStarted();
+  if (modelLoadInFlight) await waitForModel().catch(() => {});
+  if (!worker) {
+    pendingModelBytes = null;
+    setModelFileStatus('The engine is not available on this device.', 'error');
+    return;
+  }
+  if (plan) {
+    selectedModel = vipEngineModel(plan);
+    downloadedVipIds.add(plan.id);
+  } else if (free) {
+    selectedModel = free;
+  }
+  if (!selectedModel) return;
+  savePref(LS_MODEL, selectedModel.id);
+  renderModelPicker();
+  pendingModelBytes = bytes;
+  loadSelectedModel();
+}
+
+vipModelFileBtn?.addEventListener('click', () => vipModelFileInput?.click());
+vipModelFileInput?.addEventListener('change', () => {
+  const file = vipModelFileInput.files?.[0] ?? null;
+  // Reset the input so picking the same file twice still fires `change`.
+  vipModelFileInput.value = '';
+  if (file) void loadModelFromFile(file);
 });
 
 /** Called after a successful load so the picker can mark a pack as on-device. */
@@ -8650,7 +8854,7 @@ async function startEngine(): Promise<void> {
   // multi-hundred-MB transfer just because the Studio opened; the user can pick
   // the pack again (and confirm the download) in Engine controls.
   const savedVip = forcedModel ? null : activeVipPlan();
-  if (savedVip && !(await isUrlCached(savedVip.url, savedVip.sha256).catch(() => false))) {
+  if (savedVip && !(await isPackCached(savedVip))) {
     const free = freeManifestModel();
     if (free) {
       selectedModel = free;
@@ -8767,6 +8971,40 @@ async function boot(): Promise<void> {
   // moment the link becomes metered (the periodic loop already handles the
   // reverse, Wi-Fi returning).
   watchConnectionChanges();
+
+  // The Worker owns the entitlement rows; the cached answer decides whether the
+  // Automation tab is locked. A failed fetch keeps the cache, and an empty cache
+  // keeps the tab available.
+  void refreshEntitlements();
+  void settleCheckoutReturn();
+}
+
+/** PayPal sends the buyer back with `?checkout=success&token=<orderId>`. The
+ *  capture is asked for once, then the query is cleaned so a reload cannot
+ *  replay it. */
+async function settleCheckoutReturn(): Promise<void> {
+  const { orderId, cancelled } = checkoutReturn(window.location.search);
+  if (cancelled) {
+    showToast('Checkout cancelled. Nothing was charged.', { kind: 'info', title: 'VIP pack' });
+  }
+  if (!orderId) return;
+  const clean = new URL(window.location.href);
+  for (const key of ['checkout', 'token', 'PayerID']) clean.searchParams.delete(key);
+  window.history.replaceState({}, '', `${clean.pathname}${clean.search}${clean.hash}`);
+  const summary = await captureCheckout(orderId);
+  if (summary) {
+    showToast(
+      summary.automation
+        ? 'Payment confirmed. Your pack and the Automation tab are unlocked.'
+        : 'Payment confirmed. Your pack is being prepared.',
+      { kind: 'success', title: 'VIP pack' },
+    );
+  } else {
+    showToast('Payment is still being confirmed. It will appear in your account shortly.', {
+      kind: 'warn',
+      title: 'VIP pack',
+    });
+  }
 }
 
 // The default model is downloaded once and then served from this device, so a

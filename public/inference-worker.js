@@ -1054,6 +1054,18 @@ self.onmessage = async (e) => {
       loadStartedAt = performance.now();
       lastStage = null;
       lastReportAt = 0;
+      // "Load model from file": the main thread sends the bytes it already
+      // matched against the published SHA-256. Verify them here too (the hash is
+      // the authority, not the page), then cache them under the canonical URL
+      // key so the next visit behaves exactly like a completed download.
+      if (msg.bytes) {
+        const fileBytes = toArrayBuffer(msg.bytes);
+        if (!fileBytes) throw new Error('The selected model file could not be read.');
+        reportProgress('cache-check', PCT.CACHE_DONE, {
+          detail: 'verifying the selected model file',
+        });
+        modelBytes = await acceptModelBytes(fileBytes, modelCacheKey());
+      }
       reportProgress('queued', PCT.START);
       // Attempt WebGPU whenever the browser exposes it; a failed webgpu
       // candidate falls back to WASM inside createSession (no hang).

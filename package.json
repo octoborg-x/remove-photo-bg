@@ -32,17 +32,17 @@
     "analytics:deploy": "npx wrangler deploy --config cloudflare/analytics-worker/wrangler.toml",
     "analytics:migrate:local": "npx wrangler d1 migrations apply smartcutai-reports --local --config cloudflare/analytics-worker/wrangler.toml",
     "analytics:migrate:remote": "npx wrangler d1 migrations apply smartcutai-reports --remote --config cloudflare/analytics-worker/wrangler.toml",
-    "vercel:build": "node scripts/fetch-models.mjs --webgpu --no-models && npm run build && node scripts/copy-legal-docs.mjs && node scripts/strip-large-assets.mjs",
     "cf:dev": "npx wrangler dev",
     "cf:deploy": "npx wrangler deploy",
     "cf:deploy:preview": "npx wrangler deploy --env preview",
-    "cf:d1:migrate:local": "npx wrangler d1 migrations apply remove-bg-db --local",
-    "cf:d1:migrate:remote": "npx wrangler d1 migrations apply remove-bg-db --remote",
-    "cf:d1:execute:local": "npx wrangler d1 execute remove-bg-db --local --file=./schema.sql",
-    "cf:d1:execute:remote": "npx wrangler d1 execute remove-bg-db --remote --file=./schema.sql",
+    "cf:d1:migrate:local": "npx wrangler d1 migrations apply smartcutai-db --local",
+    "cf:d1:migrate:remote": "npx wrangler d1 migrations apply smartcutai-db --remote",
     "r2:inventory": "npx tsx scripts/r2-asset-inventory.ts",
     "r2:upload": "npx tsx scripts/r2-upload-assets.ts",
-    "r2:upload:dry": "npx tsx scripts/r2-upload-assets.ts --dry-run"
+    "r2:upload:dry": "npx tsx scripts/r2-upload-assets.ts --dry-run",
+    "cf:build": "npm run build && node scripts/copy-legal-docs.mjs && node scripts/write-headers.mjs && node scripts/strip-large-assets.mjs",
+    "cf:d1:migrate:preview": "npx wrangler d1 migrations apply smartcutai-db-preview --remote --env preview",
+    "models:upload": "npx tsx scripts/upload-vip-models.ts"
   },
   "dependencies": {
     "onnxruntime-web": "1.29.0",

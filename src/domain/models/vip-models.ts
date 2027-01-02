@@ -180,3 +180,9 @@ export function vipQualityLabel(tier: VipQualityTier): string {
       return 'Lowest';
   }
 }
+
+/** Private R2 key the Worker streams the pack from. The bucket is never public,
+ *  so this key is only reachable through the entitlement-gated route. */
+export function vipModelR2Key(model: VipModelPlan): string {
+  return `vip/${model.url.slice(model.url.lastIndexOf('/') + 1)}`;
+}

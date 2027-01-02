@@ -1,0 +1,74 @@
+name: deploy-cloudflare
+
+# Deploys the Worker that serves the app shell plus the checkout, entitlement and
+# gated-model APIs. Release branches only, matching DEPLOY.md.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN   – Workers Scripts, D1, R2 edit on the account
+#   CLOUDFLARE_ACCOUNT_ID
+# Without them the job reports a skip instead of failing every push.
+
+on:
+  push:
+    branches: [main, staging, production]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-cloudflare-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Check credentials
+        id: creds
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "ready=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CLOUDFLARE_API_TOKEN is not set; skipping the deploy."
+            echo "ready=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install
+        if: steps.creds.outputs.ready == 'yes'
+        run: npm ci
+
+      - name: Verify
+        if: steps.creds.outputs.ready == 'yes'
+        run: npm run verify
+
+      - name: Apply D1 migrations
+        if: steps.creds.outputs.ready == 'yes'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "${{ github.ref_name }}" = "staging" ]; then
+            npx wrangler d1 migrations apply smartcutai-db-preview --remote --env preview
+          else
+            npx wrangler d1 migrations apply smartcutai-db --remote
+          fi
+
+      - name: Deploy
+        if: steps.creds.outputs.ready == 'yes'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VITE_ASSET_BASE: https://huggingface.co/Octoborg/remove-photo-bg/resolve/main/
+        run: |
+          if [ "${{ github.ref_name }}" = "staging" ]; then
+            npx wrangler deploy --env preview
+          else
+            npx wrangler deploy
+          fi

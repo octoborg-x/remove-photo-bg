@@ -121,9 +121,8 @@ Note the deployed URL (`https://smartcutai-analytics.<account>.workers.dev`).
 
 ## 7. Point the frontend at the Worker
 
-Set `VITE_ANALYTICS_ENDPOINT` for the build. On Vercel, add it as an environment
-variable (Production + Preview + Development), then redeploy. The build reads it
-in two places:
+Set `VITE_ANALYTICS_ENDPOINT` for the build (`.env`, or the Worker's build
+variables), then redeploy. The build reads it in two places:
 
 - `src/main.ts` passes it to the analytics client;
 - `scripts/write-headers.mjs` adds its origin to the CSP `connect-src`.
@@ -133,22 +132,16 @@ events, and `connect-src 'self'` plus the fixed VIP model origins.
 
 ### Allow the Worker origin in the deployed CSP
 
-The Vercel deployment serves the CSP from `vercel.json` (the `vercel:build`
-command does not run `write-headers.mjs`), so when you enable analytics you must
-add the Worker origin to `connect-src` there by hand:
+The CSP is generated at build time by `scripts/write-headers.mjs` (run by
+`npm run cf:build`) into `public/_headers`, which the Cloudflare Worker serves
+with every static asset. With `VITE_ANALYTICS_ENDPOINT` set, the build appends
+that one origin to `connect-src` by itself — there is no second copy of the policy
+to edit by hand.
 
-```jsonc
-// vercel.json  ->  headers[0].headers[]  ->  Content-Security-Policy
-// before:
-"connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co;"
-// after (append the Worker origin):
-"connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://smartcutai-analytics.<account>.workers.dev;"
-```
-
-Other hosts that read a generated `dist/_headers` (e.g. Cloudflare Pages) get the
-right `connect-src` automatically from `VITE_ANALYTICS_ENDPOINT` via
-`scripts/write-headers.mjs`. **Do not** widen `connect-src` to `*`; add only the
-one Worker origin.
+**Do not** widen `connect-src` to `*`; `analyticsOrigins()` in
+`scripts/write-headers.mjs` accepts a single well-formed origin and ignores
+anything else (a malformed value is logged and dropped, see
+`src/features/analytics/csp.test.ts`).
 
 ## 8. Cloudflare Web Analytics
 
@@ -160,8 +153,9 @@ after the visitor allows analytics (see
 1. Cloudflare dashboard → **Web Analytics** → **Add a site**.
 2. Enter the site hostname; open **Manage site** and copy the **token** value from
    the snippet (the `"token"` field inside `data-cf-beacon`).
-3. Set `VITE_CF_WEB_ANALYTICS_TOKEN` to that token (Vercel → Settings →
-   Environment Variables, all environments) and redeploy. The build then:
+3. Set `VITE_CF_WEB_ANALYTICS_TOKEN` to that token (Cloudflare → Workers →
+   your Worker → Settings → Variables, or `.env` for a local build) and redeploy.
+   The build then:
    - injects the beacon after consent at runtime, and
    - adds `https://static.cloudflareinsights.com` to `script-src` and
      `https://cloudflareinsights.com` to `connect-src` in the generated CSP.
@@ -176,11 +170,12 @@ If the site is proxied through Cloudflare, Web Analytics can be enabled
 automatically instead of via the beacon. **Do not** collect full URLs with
 query parameters in any page-view tracking.
 
-### Vercel CSP for the beacon
+### Beacon origins in the generated CSP
 
-The deployed CSP comes from `vercel.json` (the `vercel:build` command does not run
-`write-headers.mjs`), so the beacon origins are already added there. If you deploy
-without Web Analytics, remove them to keep the policy minimal.
+`scripts/write-headers.mjs` adds `https://static.cloudflareinsights.com` to
+`script-src` and `https://cloudflareinsights.com` to `connect-src` only when
+`VITE_CF_WEB_ANALYTICS_TOKEN` is set. Leave the token empty and the policy stays
+minimal.
 
 ## Free-tier limits (checked 2026-11-14)
 
